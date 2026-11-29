@@ -2,9 +2,29 @@ import { NextRequest, NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 function apiOrigin() {
-  const value = process.env.INTERNAL_API_URL || 'http://127.0.0.1:3001';
+  // R10_3D39_UPSTREAM_CONFIGURATION
+  const value = process.env.INTERNAL_API_URL ||
+    (process.env.NODE_ENV === 'production'
+      ? ''
+      : 'http://127.0.0.1:3001');
+
+  if (!value.trim()) {
+    throw new Error('INTERNAL_API_URL is required');
+  }
+
   const url = new URL(value);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error('Invalid INTERNAL_API_URL');
+
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname !== '/'
+  ) {
+    throw new Error('Invalid INTERNAL_API_URL');
+  }
+
   return url.origin;
 }
 export async function GET(request: NextRequest) {

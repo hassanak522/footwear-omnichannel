@@ -4,9 +4,29 @@ export const dynamic = 'force-dynamic';
 const allowed = new Set(['finance-reconciliation','finance-verification','finance-operations','finance-casework','finance-command-center','hq','orders','transfers','catalog','inventory','purchasing','stock-counts','governance','staff','staff-management','replenishment','retail','retail-ops','pos','payment-exceptions','payment-reports','finance-management','drawer-movements','settlements']);
 const methods = ['GET','POST','PATCH'];
 function upstreamOrigin() {
-  const value = process.env.INTERNAL_API_URL || 'http://127.0.0.1:3001';
+  // R10_3D39_UPSTREAM_CONFIGURATION
+  const value = process.env.INTERNAL_API_URL ||
+    (process.env.NODE_ENV === 'production'
+      ? ''
+      : 'http://127.0.0.1:3001');
+
+  if (!value.trim()) {
+    throw new Error('INTERNAL_API_URL is required');
+  }
+
   const url = new URL(value);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('Invalid INTERNAL_API_URL');
+
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname !== '/'
+  ) {
+    throw new Error('Invalid INTERNAL_API_URL');
+  }
+
   return url.origin;
 }
 async function proxy(request: NextRequest, context: { params: { path: string[] } }) {
@@ -24,14 +44,47 @@ async function proxy(request: NextRequest, context: { params: { path: string[] }
     const body = request.method === 'GET' ? undefined : await request.text();
     if (body && body.length > 65536) return NextResponse.json({ message: 'Payload too large' }, { status: 413 });
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    const timeout = setTimeout(() => controller.abort(), 45000);
     let upstream: Response;
-    try { upstream = await fetch(url, { method: request.method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body, cache: 'no-store', signal: controller.signal, redirect: 'manual' }); }
-    finally { clearTimeout(timeout); }
-    const text = await upstream.text();
+    let text: string;
+
+    try {
+      upstream = await fetch(url, {
+        method: request.method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(body ? {
+            'Content-Type': 'application/json'
+          } : {})
+        },
+        body,
+        cache: 'no-store',
+        signal: controller.signal,
+        redirect: 'manual'
+      });
+
+      text = await upstream.text();
+    } finally {
+      clearTimeout(timeout);
+    }
     const response = new NextResponse(text, { status: upstream.status, headers: { 'Content-Type': upstream.headers.get('content-type')?.startsWith('application/json') ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
     if (upstream.status === 401) response.cookies.set('rs_admin_session', '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/', maxAge: 0 });
     return response;
-  } catch { return NextResponse.json({ message: 'Royal Step API unavailable' }, { status: 502 }); }
+  } catch (error) {
+    const timedOut =
+      error instanceof Error &&
+      error.name === 'AbortError';
+
+    return NextResponse.json({
+      message: timedOut
+        ? 'API request timed out. Check the operation status before retrying.'
+        : 'Royal Step API unavailable'
+    }, {
+      status: timedOut ? 504 : 502,
+      headers: {
+        'Cache-Control': 'no-store'
+      }
+    });
+  }
 }
 export { proxy as GET, proxy as POST, proxy as PATCH };
