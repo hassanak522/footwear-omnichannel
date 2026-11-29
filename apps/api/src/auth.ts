@@ -6,23 +6,95 @@ import { PassportStrategy } from '@nestjs/passport';
 import { Strategy, ExtractJwt } from 'passport-jwt';
 import { IsEmail, IsString, MinLength } from 'class-validator';
 import * as bcrypt from 'bcryptjs';
+import { createHmac, timingSafeEqual } from 'crypto';
 import { Db } from './db';
+
+// R10_3D37_CREDENTIAL_BOUND_SESSION
+
+function credentialVersion(
+ userId:string,
+ passwordHash:string
+):string{
+ const secret=process.env.JWT_SECRET;
+
+ if(!secret){
+  throw new Error('JWT_SECRET is not configured');
+ }
+
+ return createHmac('sha256',secret)
+  .update('royal-step:credential-version:v1:')
+  .update(userId)
+  .update(':')
+  .update(passwordHash)
+  .digest('hex');
+}
+
+function credentialVersionMatches(
+ supplied:unknown,
+ expected:string
+):boolean{
+ if(typeof supplied!=='string'){
+  return false;
+ }
+
+ if(!/^[a-f0-9]{64}$/.test(supplied)){
+  return false;
+ }
+
+ return timingSafeEqual(
+  Buffer.from(supplied,'hex'),
+  Buffer.from(expected,'hex')
+ );
+}
 export class LoginDto { @IsEmail() email!:string; @IsString() @MinLength(1) password!:string; }
 @Injectable()
 export class AuthService {
  constructor(private db:Db,private jwt:JwtService){}
  async login(dto:LoginDto){
-  const user=await this.db.user.findUnique({where:{email:dto.email.toLowerCase()},include:{roles:{include:{role:true}},locations:true}});
-  if(!user || user.status!=='ACTIVE' || !(await bcrypt.compare(dto.password,user.passwordHash))) throw new UnauthorizedException('Invalid credentials');
-  return {accessToken:await this.jwt.signAsync({sub:user.id}),tokenType:'Bearer',expiresIn:'1h'};
+  const user=await this.db.user.findUnique({where:{email:dto.email.trim().toLowerCase()},include:{roles:{include:{role:true}},locations:true}});
+  if(!user || user.status!=='ACTIVE' ||
+     !(await bcrypt.compare(dto.password,user.passwordHash))){
+   throw new UnauthorizedException('Invalid credentials');
+  }
+
+  if(!user.roles.length){
+   throw new UnauthorizedException('Invalid credentials');
+  }
+  return {
+   accessToken:await this.jwt.signAsync({
+    sub:user.id,
+    cv:credentialVersion(user.id,user.passwordHash)
+   }),
+   tokenType:'Bearer',
+   expiresIn:'1h'
+  };
  }
 }
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy){
- constructor(private db:Db){super({jwtFromRequest:ExtractJwt.fromAuthHeaderAsBearerToken(),ignoreExpiration:false,secretOrKey:process.env.JWT_SECRET!});}
- async validate(payload:{sub:string}){
+ constructor(private db:Db){super({jwtFromRequest:ExtractJwt.fromAuthHeaderAsBearerToken(),ignoreExpiration:false,algorithms:['HS256'],secretOrKey:process.env.JWT_SECRET!});}
+ async validate(payload:{sub:string;cv?:string}){
+  if(!payload || typeof payload.sub!=='string' ||
+     !payload.sub.trim()){
+   throw new UnauthorizedException();
+  }
   const user=await this.db.user.findUnique({where:{id:payload.sub},include:{roles:{include:{role:true}},locations:true}});
-  if(!user || user.status!=='ACTIVE') throw new UnauthorizedException();
+  if(!user || user.status!=='ACTIVE'){
+   throw new UnauthorizedException();
+  }
+
+  if(!user.roles.length){
+   throw new UnauthorizedException();
+  }
+
+  if(!credentialVersionMatches(
+   payload.cv,
+   credentialVersion(user.id,user.passwordHash)
+  )){
+   throw new UnauthorizedException(
+    'Session expired. Please sign in again.'
+   );
+  }
   return {id:user.id,email:user.email,roles:user.roles.map(r=>r.role.code),locations:user.locations.map(l=>l.locationId)};
  }
 }

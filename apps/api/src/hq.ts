@@ -32,7 +32,7 @@ export class HqController {
    this.db.posSale.aggregate({where:{...locationFilter,status:'ACCEPTED',soldAt:{gte:from,lt:to}},_count:{_all:true},_sum:{total:true}}),
    this.db.posSale.count({where:{...locationFilter,status:'STOCK_CONFLICT',soldAt:{gte:from,lt:to}}}),
    this.db.posShift.count({where:{...locationFilter,status:'OPEN'}}),
-   this.db.stockTransfer.count({where:{status:'DISPATCHED',...(q.locationId?{OR:[{sourceId:q.locationId},{destinationId:q.locationId}]}:{})}}),
+   this.db.stockTransfer.count({where:{status:{in:['DISPATCHED','PARTIALLY_RECEIVED']},...(q.locationId?{OR:[{sourceId:q.locationId},{destinationId:q.locationId}]}:{})}}),
    this.db.posReturn.aggregate({where:{...(q.locationId?{locationId:q.locationId}:{}),createdAt:{gte:from,lt:to}},_count:{_all:true}}),
   ]);
   const stock=balances.reduce((a,b)=>{a.onHand+=b.onHand;a.reservedOnline+=b.reservedOnline;a.reservedReplenish+=b.reservedReplenish;a.quarantined+=b.quarantined;a.safetyBuffer+=b.safetyBuffer;return a;},{onHand:0,reservedOnline:0,reservedReplenish:0,quarantined:0,safetyBuffer:0});
@@ -906,13 +906,244 @@ export class HqController {
   const balances=await this.db.stockBalance.findMany({where:locationId?{locationId}:{},include:{location:{select:{code:true,name:true,type:true}},variant:{select:{sku:true}}},orderBy:[{locationId:'asc'},{variantId:'asc'}]});
   return balances.map(b=>({locationId:b.locationId,location:b.location.name,locationCode:b.location.code,locationType:b.location.type,variantId:b.variantId,sku:b.variant.sku,onHand:b.onHand,reservedOnline:b.reservedOnline,reservedReplenish:b.reservedReplenish,quarantined:b.quarantined,safetyBuffer:b.safetyBuffer,available:b.onHand-b.reservedOnline-b.reservedReplenish-b.quarantined-b.safetyBuffer,version:b.version}));
  }
+ // R10_3D36_OPERATIONAL_CONTROL_SUMMARY
+ @Get('operational-control-summary')
+ async operationalControlSummary(){
+
+  return this.db.$transaction(async tx=>{
+
+   const [
+    activeLocations,
+    inactiveLocations,
+    activeStaff,
+    inactiveStaff,
+    rolelessStaff,
+    activeDevices,
+    inactiveDevices,
+    activeDevicesAtInactiveLocations,
+    openShifts,
+    openShiftsWithInactiveDevices,
+    openShiftsWithInactiveCashiers,
+    openShiftsAtInactiveLocations,
+    stockConflicts,
+    dispatchedTransfers,
+    partiallyReceivedTransfers,
+    openPaymentExceptions,
+    paymentExceptionsUnderReview,
+    submittedReconciliations,
+    disputedReconciliations,
+    inventoryAttention
+   ]=await Promise.all([
+
+    tx.location.count({
+     where:{active:true}
+    }),
+
+    tx.location.count({
+     where:{active:false}
+    }),
+
+    tx.user.count({
+     where:{status:'ACTIVE'}
+    }),
+
+    tx.user.count({
+     where:{status:{not:'ACTIVE'}}
+    }),
+
+    tx.user.count({
+     where:{
+      status:'ACTIVE',
+      roles:{none:{}}
+     }
+    }),
+
+    tx.posDevice.count({
+     where:{active:true}
+    }),
+
+    tx.posDevice.count({
+     where:{active:false}
+    }),
+
+    tx.posDevice.count({
+     where:{
+      active:true,
+      location:{active:false}
+     }
+    }),
+
+    tx.posShift.count({
+     where:{status:'OPEN'}
+    }),
+
+    tx.posShift.count({
+     where:{
+      status:'OPEN',
+      device:{active:false}
+     }
+    }),
+
+    tx.posShift.count({
+     where:{
+      status:'OPEN',
+      cashier:{status:{not:'ACTIVE'}}
+     }
+    }),
+
+    tx.posShift.count({
+     where:{
+      status:'OPEN',
+      location:{active:false}
+     }
+    }),
+
+    tx.posSale.count({
+     where:{status:'STOCK_CONFLICT'}
+    }),
+
+    tx.stockTransfer.count({
+     where:{status:'DISPATCHED'}
+    }),
+
+    tx.stockTransfer.count({
+     where:{status:'PARTIALLY_RECEIVED'}
+    }),
+
+    tx.paymentException.count({
+     where:{status:'OPEN'}
+    }),
+
+    tx.paymentException.count({
+     where:{status:'UNDER_REVIEW'}
+    }),
+
+    tx.cashReconciliation.count({
+     where:{status:'SUBMITTED'}
+    }),
+
+    tx.cashReconciliation.count({
+     where:{status:'DISPUTED'}
+    }),
+
+    tx.$queryRaw<Array<{
+     lowAvailability:bigint;
+     negativeAvailability:bigint;
+    }>>`
+     SELECT
+      COUNT(*) FILTER (
+       WHERE b."onHand"
+        - b."reservedOnline"
+        - b."reservedReplenish"
+        - b."quarantined"
+        - b."safetyBuffer"
+        <= b."safetyBuffer"
+      ) AS "lowAvailability",
+
+      COUNT(*) FILTER (
+       WHERE b."onHand"
+        - b."reservedOnline"
+        - b."reservedReplenish"
+        - b."quarantined"
+        - b."safetyBuffer"
+        < 0
+      ) AS "negativeAvailability"
+
+     FROM "StockBalance" b
+     JOIN "Location" l
+      ON l."id"=b."locationId"
+     WHERE l."active"=true
+    `
+
+   ]);
+
+   return {
+    generatedAt:new Date().toISOString(),
+    aggregationMode:'COMPLETE_DATABASE_COUNTS',
+
+    locations:{
+     active:activeLocations,
+     inactive:inactiveLocations
+    },
+
+    staff:{
+     active:activeStaff,
+     inactive:inactiveStaff,
+     activeWithoutRoles:rolelessStaff
+    },
+
+    devices:{
+     active:activeDevices,
+     inactive:inactiveDevices,
+     activeAtInactiveLocations:
+      activeDevicesAtInactiveLocations
+    },
+
+    shifts:{
+     open:openShifts,
+     openWithInactiveDevices:
+      openShiftsWithInactiveDevices,
+     openWithInactiveCashiers:
+      openShiftsWithInactiveCashiers,
+     openAtInactiveLocations:
+      openShiftsAtInactiveLocations
+    },
+
+    inventory:{
+     lowAvailability:Number(
+      inventoryAttention[0]?.lowAvailability??0
+     ),
+     negativeAvailability:Number(
+      inventoryAttention[0]?.negativeAvailability??0
+     ),
+     stockConflicts
+    },
+
+    transfers:{
+     dispatched:dispatchedTransfers,
+     partiallyReceived:partiallyReceivedTransfers,
+     inTransit:
+      dispatchedTransfers+partiallyReceivedTransfers
+    },
+
+    payments:{
+     open:openPaymentExceptions,
+     underReview:paymentExceptionsUnderReview,
+     unresolved:
+      openPaymentExceptions+paymentExceptionsUnderReview
+    },
+
+    reconciliation:{
+     submitted:submittedReconciliations,
+     disputed:disputedReconciliations,
+     awaitingAttention:
+      submittedReconciliations+disputedReconciliations
+    },
+
+    notes:[
+     'Counts are current database observations.',
+     'Device active status is not live network connectivity.',
+     'Stock conflict counts include all recorded STOCK_CONFLICT sales.',
+     'Low availability counts stock balance records, not distinct products.',
+     'Exception categories may overlap and must not be summed.',
+     'This report does not modify operational records.'
+    ]
+   };
+
+  },{
+   isolationLevel:
+    Prisma.TransactionIsolationLevel.RepeatableRead,
+   timeout:30000
+  });
+ }
+
  @Get('attention')
  async attention(){
   const [balances,shifts,conflicts,transfers]=await Promise.all([
    this.db.stockBalance.findMany({include:{location:{select:{code:true}},variant:{select:{sku:true}}}}),
    this.db.posShift.findMany({where:{status:'OPEN'},select:{id:true,locationId:true,deviceId:true,openedAt:true},orderBy:{openedAt:'asc'},take:100}),
    this.db.posSale.findMany({where:{status:'STOCK_CONFLICT'},select:{id:true,locationId:true,deviceId:true,localSaleId:true,conflictReason:true,syncedAt:true},orderBy:{syncedAt:'desc'},take:100}),
-   this.db.stockTransfer.findMany({where:{status:'DISPATCHED'},select:{id:true,transferNumber:true,sourceId:true,destinationId:true,dispatchedAt:true},orderBy:{dispatchedAt:'asc'},take:100})
+   this.db.stockTransfer.findMany({where:{status:{in:['DISPATCHED','PARTIALLY_RECEIVED']}},select:{id:true,transferNumber:true,sourceId:true,destinationId:true,dispatchedAt:true,status:true},orderBy:{dispatchedAt:'asc'},take:100})
   ]);
   return {lowAvailability:balances.filter(b=>b.onHand-b.reservedOnline-b.reservedReplenish-b.quarantined-b.safetyBuffer<=b.safetyBuffer).map(b=>({locationId:b.locationId,locationCode:b.location.code,variantId:b.variantId,sku:b.variant.sku,onHand:b.onHand,available:b.onHand-b.reservedOnline-b.reservedReplenish-b.quarantined-b.safetyBuffer,safetyBuffer:b.safetyBuffer})),openShifts:shifts,stockConflicts:conflicts,inTransitTransfers:transfers,limits:{openShifts:100,stockConflicts:100,inTransitTransfers:100},notes:'Attention lists are operational indicators; no automated correction or financial reconciliation is performed.'};
  }

@@ -8,6 +8,7 @@ type DashboardData = {
   overview: Any;
   sales: Any;
   attention: Any;
+  controls: Any;
 };
 
 const money = (value: unknown) => {
@@ -52,7 +53,8 @@ export default function ExecutiveDashboard() {
       const paths = [
         '/api/v1/hq/overview',
         '/api/v1/hq/sales-analytics',
-        '/api/v1/hq/attention'
+        '/api/v1/hq/attention',
+        '/api/v1/hq/operational-control-summary'
       ];
 
       const responses = await Promise.all(
@@ -79,7 +81,8 @@ export default function ExecutiveDashboard() {
       setData({
         overview: results[0],
         sales: results[1],
-        attention: results[2]
+        attention: results[2],
+        controls: results[3]
       });
 
       setUpdated(new Date().toLocaleString());
@@ -128,22 +131,22 @@ export default function ExecutiveDashboard() {
   const alerts = [
     {
       label: 'Low availability',
-      count: data?.attention?.lowAvailability?.length ?? 0,
+      count: data?.controls?.inventory?.lowAvailability ?? 0,
       href: '/admin'
     },
     {
       label: 'Open POS shifts',
-      count: data?.attention?.openShifts?.length ?? 0,
+      count: data?.controls?.shifts?.open ?? 0,
       href: '/admin'
     },
     {
       label: 'POS stock conflicts',
-      count: data?.attention?.stockConflicts?.length ?? 0,
+      count: data?.controls?.inventory?.stockConflicts ?? 0,
       href: '/admin'
     },
     {
       label: 'In-transit transfers',
-      count: data?.attention?.inTransitTransfers?.length ?? 0,
+      count: data?.controls?.transfers?.inTransit ?? 0,
       href: '/admin'
     }
   ];
@@ -297,7 +300,7 @@ export default function ExecutiveDashboard() {
 
               {data.sales.truncated && (
                 <p role="alert" style={{ color: '#b45309' }}>
-                  Sales analytics reached its 5,000-record limit.
+                  Sales analytics returned incomplete results.
                   Branch comparisons may be incomplete.
                 </p>
               )}
@@ -332,8 +335,8 @@ export default function ExecutiveDashboard() {
                 color: '#64748b',
                 marginTop: 14
               }}>
-                Alert counts reflect returned records. Some backend
-                attention lists are capped at 100 records.
+                Alert counts use complete database aggregations.
+                Individual attention lists may still be capped.
               </p>
 
               <a href="/admin/finance-command-center" style={{
@@ -345,6 +348,118 @@ export default function ExecutiveDashboard() {
                 Open Finance Command Center
               </a>
             </div>
+          </div>
+
+          <div style={{...card,marginTop:18}}>
+            <h3 style={{color:'#104c72',marginTop:0}}>
+              Operational Governance & Security
+            </h3>
+
+            {data.controls ? (
+              <>
+                <div style={grid}>
+                  {[
+                    ['Active staff',
+                      data.controls.staff.active],
+                    ['Inactive staff',
+                      data.controls.staff.inactive],
+                    ['Active POS devices',
+                      data.controls.devices.active],
+                    ['Inactive POS devices',
+                      data.controls.devices.inactive],
+                    ['Unresolved payment exceptions',
+                      data.controls.payments.unresolved],
+                    ['Reconciliations awaiting attention',
+                      data.controls.reconciliation.awaitingAttention],
+                    ['Partially received transfers',
+                      data.controls.transfers.partiallyReceived]
+                  ].map(([label,value])=>(
+                    <div key={String(label)} style={card}>
+                      <div style={{color:'#64748b',fontSize:13}}>
+                        {label}
+                      </div>
+                      <strong style={{
+                        display:'block',
+                        fontSize:22,
+                        color:'#104c72',
+                        marginTop:8
+                      }}>
+                        {number(value)}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+
+                <h4>Access & Inventory Integrity</h4>
+
+                {[
+                  ['Active staff without roles',
+                    data.controls.staff.activeWithoutRoles],
+                  ['Active devices at inactive locations',
+                    data.controls.devices.activeAtInactiveLocations],
+                  ['Open shifts with inactive devices',
+                    data.controls.shifts.openWithInactiveDevices],
+                  ['Open shifts with inactive cashiers',
+                    data.controls.shifts.openWithInactiveCashiers],
+                  ['Open shifts at inactive locations',
+                    data.controls.shifts.openAtInactiveLocations],
+                  ['Negative stock availability records',
+                    data.controls.inventory.negativeAvailability]
+                ].map(([label,value])=>(
+                  <div key={String(label)} style={{
+                    display:'flex',
+                    justifyContent:'space-between',
+                    gap:12,
+                    padding:'12px 0',
+                    borderBottom:'1px solid #e2e8f0'
+                  }}>
+                    <span>{label}</span>
+                    <strong style={{
+                      color:Number(value)>0
+                        ?'#b91c1c':'#166534'
+                    }}>
+                      {number(value)}
+                    </strong>
+                  </div>
+                ))}
+
+                <p style={{fontSize:12,color:'#64748b'}}>
+                  Device activation does not indicate live
+                  network connectivity. Exception categories
+                  may overlap.
+                </p>
+
+                <div style={{
+                  display:'flex',
+                  gap:18,
+                  flexWrap:'wrap',
+                  marginTop:16
+                }}>
+                  <a href="/admin/payment-reconciliation">
+                    Payment Reconciliation
+                  </a>
+                  <a href="/admin/closing-oversight">
+                    Closing Oversight
+                  </a>
+                  <a href="/admin/finance-command-center">
+                    Finance Command Center
+                  </a>
+                  <a href="/retail-ops/corrective-actions">
+                    Corrective Actions
+                  </a>
+                </div>
+
+                <p style={{fontSize:12,color:'#64748b'}}>
+                  Observed at: {
+                    new Date(
+                      data.controls.generatedAt
+                    ).toLocaleString()
+                  }
+                </p>
+              </>
+            ):(
+              <p>Operational governance data is unavailable.</p>
+            )}
           </div>
 
           <div style={{

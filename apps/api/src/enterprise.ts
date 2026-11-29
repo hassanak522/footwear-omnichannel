@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { ForbiddenException, BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMinSize, IsArray, IsBoolean, IsEmail, IsInt, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { Prisma } from '@prisma/client';
@@ -479,6 +479,13 @@ export class GovernanceController {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`price:${id}`}))`;
   const r=await tx.priceChangeRequest.findUniqueOrThrow({where:{id}});
   if(r.status!=='PENDING')throw new ConflictException('Already reviewed');
+
+  // R10_3D37_INDEPENDENT_PRICE_APPROVAL
+  if(r.requestedById===u.id){
+   throw new ForbiddenException(
+    'Price changes require an independent approver'
+   );
+  }
   const before=await tx.productVariant.findUniqueOrThrow({where:{id:r.variantId}});
   await tx.productVariant.update({where:{id:r.variantId},data:{price:r.proposedPrice}});
   await tx.priceChangeRequest.update({where:{id},data:{status:'APPROVED',reviewedById:u.id,reviewedAt:new Date()}});

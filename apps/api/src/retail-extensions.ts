@@ -5,16 +5,106 @@ import { IsEmail, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUUID, Min, MinLen
 import * as bcrypt from 'bcryptjs';
 import { Db } from './db';
 import { CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard, assertLocation } from './auth';
+// R10_3D35_MANAGED_PASSWORD_POLICY
+function validateManagedPassword(password:string){
+ if(typeof password!=='string' ||
+    password.length<10 ||
+    !password.trim()){
+  throw new BadRequestException(
+   'Password must contain at least 10 characters'
+  );
+ }
+
+ if(Buffer.byteLength(password,'utf8')>72){
+  throw new BadRequestException(
+   'Password must not exceed 72 UTF-8 bytes'
+  );
+ }
+}
+
 class StaffDto { @IsEmail() email!:string; @IsString() @MinLength(2) name!:string; @IsString() @MinLength(10) password!:string; @IsUUID() locationId!:string; }
 @Controller('staff') @UseGuards(JwtAuthGuard,RolesGuard) @Roles('SUPER_ADMIN')
 export class StaffController {
  constructor(private db:Db){}
  @Get('branch-users') list(){return this.db.user.findMany({where:{roles:{some:{role:{code:'BRANCH_MANAGER'}}}},select:{id:true,email:true,name:true,status:true,locations:{select:{location:{select:{id:true,name:true}}}}}});}
- @Post('branch-users') async create(@Body() d:StaffDto){
-  const loc=await this.db.location.findUniqueOrThrow({where:{id:d.locationId}});
-  if(loc.type!=='BRANCH')throw new BadRequestException('Branch required');
-  const role=await this.db.role.findUniqueOrThrow({where:{code:'BRANCH_MANAGER'}});
-  return this.db.user.create({data:{email:d.email.toLowerCase(),name:d.name,passwordHash:await bcrypt.hash(d.password,12),roles:{create:{roleId:role.id}},locations:{create:{locationId:d.locationId}}},select:{id:true,email:true,name:true}});
+ // R10_3D35_LEGACY_STAFF_GOVERNANCE
+ @Post('branch-users')
+ async create(
+  @Body() d:StaffDto,
+  @CurrentUser() actor:Principal
+ ){
+  const email=d.email.trim().toLowerCase();
+  const name=d.name.trim();
+
+  if(name.length<2){
+   throw new BadRequestException('Invalid staff name');
+  }
+
+  validateManagedPassword(d.password);
+
+  const passwordHash=await bcrypt.hash(d.password,12);
+
+  try{
+   return await this.db.$transaction(async tx=>{
+
+    const loc=await tx.location.findUnique({
+     where:{id:d.locationId}
+    });
+
+    if(!loc || !loc.active || loc.type!=='BRANCH'){
+     throw new BadRequestException(
+      'Active branch required'
+     );
+    }
+
+    const role=await tx.role.findUniqueOrThrow({
+     where:{code:'BRANCH_MANAGER'}
+    });
+
+    const user=await tx.user.create({
+     data:{
+      email,
+      name,
+      passwordHash,
+      roles:{create:{roleId:role.id}},
+      locations:{create:{locationId:d.locationId}}
+     },
+     select:{id:true,email:true,name:true}
+    });
+
+    await tx.auditLog.create({
+     data:{
+      actorId:actor.id,
+      action:'STAFF_CREATED',
+      entityType:'User',
+      entityId:user.id,
+      after:{
+       email,
+       name,
+       role:'BRANCH_MANAGER',
+       locationId:d.locationId,
+       source:'LEGACY_BRANCH_USERS'
+      }
+     }
+    });
+
+    return user;
+
+   },{
+    isolationLevel:
+     Prisma.TransactionIsolationLevel.Serializable
+   });
+  }catch(error){
+   if(error instanceof
+      Prisma.PrismaClientKnownRequestError &&
+      error.code==='P2002'){
+    throw new ConflictException(
+     'Email already registered'
+    );
+   }
+
+   throw error;
+  }
  }
 }
 class CreateManagedStaffDto {
@@ -121,6 +211,7 @@ export class StaffManagementController {
    throw new ConflictException('Email already registered');
   }
 
+  validateManagedPassword(dto.password);
   const passwordHash=await bcrypt.hash(dto.password,12);
 
   return this.db.$transaction(async tx=>{
@@ -295,6 +386,7 @@ export class StaffManagementController {
    );
   }
 
+  validateManagedPassword(dto.password);
   const passwordHash=await bcrypt.hash(dto.password,12);
 
   await this.db.$transaction(async tx=>{
