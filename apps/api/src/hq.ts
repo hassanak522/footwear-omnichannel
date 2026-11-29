@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { Controller, Get, Post, Query, UseGuards, BadRequestException } from '@nestjs/common';
 import { IsDateString, IsOptional, IsUUID } from 'class-validator';
@@ -446,22 +447,459 @@ export class HqController {
    ]
   };
  }
+ // R10_3D34_COMPLETE_EXECUTIVE_SALES_AGGREGATION
  @Get('sales-analytics')
  async salesAnalytics(@Query() q:PeriodQuery){
   const {from,to}=this.period(q);
-  const where={...(q.locationId?{locationId:q.locationId}:{}),soldAt:{gte:from,lt:to}};
-  const sales=await this.db.posSale.findMany({where,select:{id:true,locationId:true,status:true,total:true,soldAt:true,tenders:{select:{type:true,amount:true}}},orderBy:{soldAt:'desc'},take:5000});
-  const grouped=new Map<string,{locationId:string;acceptedSales:number;stockConflicts:number;gross:number;cash:number;card:number}>();
-  for(const sale of sales){
-   const row=grouped.get(sale.locationId)||{locationId:sale.locationId,acceptedSales:0,stockConflicts:0,gross:0,cash:0,card:0};
-   if(sale.status==='ACCEPTED'){
-    row.acceptedSales++;row.gross+=sale.total.toNumber();
-    for(const t of sale.tenders){if(t.type==='CASH')row.cash+=t.amount.toNumber();if(t.type==='CARD')row.card+=t.amount.toNumber();}
-   }else if(sale.status==='STOCK_CONFLICT')row.stockConflicts++;
-   grouped.set(sale.locationId,row);
-  }
-  return {period:{from,to,toExclusive:true},byLocation:[...grouped.values()].map(x=>({...x,gross:x.gross.toFixed(2),cash:x.cash.toFixed(2),card:x.card.toFixed(2)})),returned:sales.length,truncated:sales.length===5000,note:'Accepted POS gross totals only; refunds, tax and card settlement are not netted. Maximum 5000 sales per query; narrow the period if truncated.'};
+
+  const where={
+   ...(q.locationId?{locationId:q.locationId}:{}),
+   soldAt:{gte:from,lt:to}
+  };
+
+  const zero=()=>new Prisma.Decimal(0);
+
+  return this.db.$transaction(async tx=>{
+
+   const grouped=await tx.posSale.groupBy({
+    by:['locationId','status'],
+    where,
+    _count:{_all:true},
+    _sum:{total:true}
+   });
+
+   const locations=[...new Set(
+    grouped.map(row=>row.locationId)
+   )];
+
+   const rows=await Promise.all(
+    locations.map(async locationId=>{
+
+     const accepted=grouped.find(row=>
+      row.locationId===locationId&&
+      row.status==='ACCEPTED'
+     );
+
+     const conflicted=grouped.find(row=>
+      row.locationId===locationId&&
+      row.status==='STOCK_CONFLICT'
+     );
+
+     const tenders=await tx.posSaleTender.groupBy({
+      by:['type'],
+      where:{
+       sale:{
+        locationId,
+        status:'ACCEPTED',
+        soldAt:{gte:from,lt:to}
+       }
+      },
+      _sum:{amount:true}
+     });
+
+     const amount=(type:string)=>
+      tenders.find(row=>row.type===type)?._sum.amount??zero();
+
+     const gross=accepted?._sum.total??zero();
+
+     const totalTender=tenders.reduce(
+      (sum,row)=>sum.plus(row._sum.amount??zero()),
+      zero()
+     );
+
+     return {
+      locationId,
+      acceptedSales:accepted?._count._all??0,
+      stockConflicts:conflicted?._count._all??0,
+
+      gross:gross.toFixed(2),
+
+      cash:amount('CASH').toFixed(2),
+      card:amount('CARD').toFixed(2),
+      other:amount('OTHER').toFixed(2),
+
+      exchangeCredit:
+       amount('EXCHANGE_CREDIT').toFixed(2),
+
+      recordedTenderTotal:
+       totalTender.toFixed(2),
+
+      tenderDifference:
+       gross.minus(totalTender).toFixed(2)
+     };
+
+    })
+   );
+
+   return {
+    period:{from,to,toExclusive:true},
+    byLocation:rows,
+    returned:grouped.reduce(
+     (sum,row)=>sum+row._count._all,0
+    ),
+    truncated:false,
+    aggregationMode:'DATABASE_AGGREGATION',
+    note:
+     'Complete accepted POS sale totals for the selected period. '+
+     'Gross is the recorded sale total, not pre-discount list price. '+
+     'Refunds, corrective events, tax and verified bank settlements '+
+     'are not netted. Exchange credit is not external cash collection.'
+   };
+
+  },{
+   isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,
+   timeout:30000
+  });
  }
+
+ // R10_3D34_HISTORICAL_COST_COVERAGE
+ @Get('sales-cost-coverage')
+ async salesCostCoverage(@Query() q:PeriodQuery){
+  const {from,to}=this.period(q);
+
+  return this.db.$transaction(async tx=>{
+
+   const rows=await tx.$queryRaw<Array<{
+    locationId:string;
+    saleLines:bigint;
+    soldUnits:bigint;
+    knownCostUnits:bigint;
+    unknownCostUnits:bigint;
+    knownCatalogCost:Prisma.Decimal;
+   }>>`
+    SELECT
+     s."locationId"::text AS "locationId",
+     COUNT(*) AS "saleLines",
+     SUM(l."quantity") AS "soldUnits",
+
+     COALESCE(SUM(
+      CASE WHEN l."unitCostAtSale" IS NOT NULL
+       THEN l."quantity" ELSE 0 END
+     ),0) AS "knownCostUnits",
+
+     COALESCE(SUM(
+      CASE WHEN l."unitCostAtSale" IS NULL
+       THEN l."quantity" ELSE 0 END
+     ),0) AS "unknownCostUnits",
+
+     COALESCE(SUM(
+      l."quantity"*l."unitCostAtSale"
+     ),0) AS "knownCatalogCost"
+
+    FROM "PosSaleLine" l
+    JOIN "PosSale" s ON s."id"=l."saleId"
+
+    WHERE s."status"='ACCEPTED'
+     AND s."soldAt">=${from}
+     AND s."soldAt"<${to}
+     AND (
+      ${q.locationId??null}::uuid IS NULL
+      OR s."locationId"=${q.locationId??null}::uuid
+     )
+
+    GROUP BY s."locationId"
+    ORDER BY s."locationId"
+   `;
+
+   const byLocation=rows.map(row=>({
+    locationId:row.locationId,
+    saleLines:Number(row.saleLines),
+    soldUnits:Number(row.soldUnits),
+    knownCostUnits:Number(row.knownCostUnits),
+    unknownCostUnits:Number(row.unknownCostUnits),
+    knownCatalogCost:
+     row.knownCatalogCost.toFixed(2),
+    completeCostCoverage:
+     Number(row.unknownCostUnits)===0,
+    coveragePct:Number(row.soldUnits)>0
+     ?Math.round(
+       Number(row.knownCostUnits)/
+       Number(row.soldUnits)*10000
+      )/100
+     :null
+   }));
+
+   const soldUnits=byLocation.reduce(
+    (sum,row)=>sum+row.soldUnits,0
+   );
+
+   const knownCostUnits=byLocation.reduce(
+    (sum,row)=>sum+row.knownCostUnits,0
+   );
+
+   const unknownCostUnits=byLocation.reduce(
+    (sum,row)=>sum+row.unknownCostUnits,0
+   );
+
+   const knownCatalogCost=rows.reduce(
+    (sum,row)=>sum.plus(row.knownCatalogCost),
+    new Prisma.Decimal(0)
+   );
+
+   return {
+    period:{from,to,toExclusive:true},
+    currency:'PKR',
+    costingMethod:'TRANSACTION_TIME_CATALOG_COST',
+
+    summary:{
+     soldUnits,
+     knownCostUnits,
+     unknownCostUnits,
+     knownCatalogCost:knownCatalogCost.toFixed(2),
+
+     completeCostCoverage:
+      soldUnits>0&&unknownCostUnits===0,
+
+     coveragePct:soldUnits>0
+      ?Math.round(
+       knownCostUnits/soldUnits*10000
+      )/100
+      :null
+    },
+
+    byLocation,
+
+    notes:[
+     'Only accepted POS sale lines are included.',
+     'Historical missing costs are not backfilled.',
+     'Known catalog cost excludes lines with unknown cost.',
+     'Exchange replacement sale lines are included.',
+     'Return inventory cost and financial corrections are not netted.',
+     'This is not FIFO or weighted-average inventory valuation.',
+     'This report is not authoritative net COGS or gross profit.'
+    ]
+   };
+
+  },{
+   isolationLevel:
+    Prisma.TransactionIsolationLevel.RepeatableRead,
+   timeout:30000
+  });
+ }
+
+ // R10_3D31_D34_FINANCIAL_EVENT_REPORTING
+ @Get('financial-event-summary')
+ async financialEventSummary(@Query() q:PeriodQuery){
+  const {from,to}=this.period(q);
+
+  const scope=q.locationId
+   ?{locationId:q.locationId}
+   :{};
+
+  const zero=()=>new Prisma.Decimal(0);
+
+  return this.db.$transaction(async tx=>{
+
+   const [
+    economicEvents,
+    executions,
+    postings,
+    closures,
+    releases,
+    correctionStatuses,
+    closedShifts,
+    snapshots,
+    reconciliations,
+    handovers
+   ]=await Promise.all([
+
+    tx.posFinancialCorrectionEconomicEvent.groupBy({
+     by:['locationId','direction'],
+     where:{
+      ...scope,
+      economicEventAt:{gte:from,lt:to}
+     },
+     _count:{_all:true},
+     _sum:{
+      amount:true,
+      cashAmount:true,
+      cardAmount:true,
+      otherAmount:true
+     }
+    }),
+
+    tx.posFinancialCorrectionExecution.aggregate({
+     where:{
+      ...scope,
+      recordedAt:{gte:from,lt:to}
+     },
+     _count:{_all:true},
+     _sum:{amount:true}
+    }),
+
+    tx.posFinancialCorrectionPosting.aggregate({
+     where:{
+      ...scope,
+      postedAt:{gte:from,lt:to}
+     },
+     _count:{_all:true},
+     _sum:{amount:true}
+    }),
+
+    tx.posFinancialCorrectionClosure.aggregate({
+     where:{
+      ...scope,
+      authorizedAt:{gte:from,lt:to}
+     },
+     _count:{_all:true},
+     _sum:{amount:true}
+    }),
+
+    tx.posFinancialCorrectionRelease.aggregate({
+     where:{
+      ...scope,
+      releasedAt:{gte:from,lt:to}
+     },
+     _count:{_all:true},
+     _sum:{amount:true}
+    }),
+
+    tx.posFinancialCorrection.groupBy({
+     by:['status'],
+     where:{
+      ...scope,
+      submittedAt:{gte:from,lt:to}
+     },
+     _count:{_all:true},
+     _sum:{amount:true}
+    }),
+
+    tx.posShift.count({
+     where:{
+      ...scope,
+      status:'CLOSED',
+      closedAt:{gte:from,lt:to}
+     }
+    }),
+
+    tx.posShiftClosingSnapshot.aggregate({
+     where:{
+      ...scope,
+      closedAt:{gte:from,lt:to}
+     },
+     _count:{_all:true},
+     _sum:{
+      expectedCash:true,
+      countedCash:true,
+      variance:true
+     }
+    }),
+
+    tx.cashReconciliation.groupBy({
+     by:['status'],
+     where:{
+      ...scope,
+      submittedAt:{gte:from,lt:to}
+     },
+     _count:{_all:true},
+     _sum:{variance:true}
+    }),
+
+    tx.posCashHandover.groupBy({
+     by:['status'],
+     where:{
+      ...scope,
+      shiftId:{
+       in:(
+        await tx.posShift.findMany({
+         where:{
+          ...scope,
+          status:'CLOSED',
+          closedAt:{gte:from,lt:to}
+         },
+         select:{id:true}
+        })
+       ).map(s=>s.id)
+      }
+     },
+     _count:{_all:true},
+     _sum:{amount:true}
+    })
+
+   ]);
+
+   const events=economicEvents.map(row=>({
+    locationId:row.locationId,
+    direction:row.direction,
+    count:row._count._all,
+    amount:(row._sum.amount??zero()).toFixed(2),
+    cash:(row._sum.cashAmount??zero()).toFixed(2),
+    card:(row._sum.cardAmount??zero()).toFixed(2),
+    other:(row._sum.otherAmount??zero()).toFixed(2)
+   }));
+
+   const stage=(row:{
+    _count:{_all:number};
+    _sum:{amount:Prisma.Decimal|null};
+   })=>({
+    count:row._count._all,
+    amount:(row._sum.amount??zero()).toFixed(2)
+   });
+
+   return {
+    period:{from,to,toExclusive:true},
+    currency:'PKR',
+
+    economicEvents:events,
+
+    correctionLifecycle:{
+     executions:stage(executions),
+     postings:stage(postings),
+     closures:stage(closures),
+     releases:stage(releases)
+    },
+
+    correctionStatuses:correctionStatuses.map(row=>({
+     status:row.status,
+     count:row._count._all,
+     amount:(row._sum.amount??zero()).toFixed(2)
+    })),
+
+    closing:{
+     closedShifts,
+     verifiedSnapshots:snapshots._count._all,
+     closedWithoutSnapshot:Math.max(
+      0,closedShifts-snapshots._count._all
+     ),
+     expectedCash:
+      (snapshots._sum.expectedCash??zero()).toFixed(2),
+     countedCash:
+      (snapshots._sum.countedCash??zero()).toFixed(2),
+     variance:
+      (snapshots._sum.variance??zero()).toFixed(2),
+
+     reconciliations:reconciliations.map(row=>({
+      status:row.status,
+      count:row._count._all,
+      variance:(row._sum.variance??zero()).toFixed(2)
+     })),
+
+     handovers:handovers.map(row=>({
+      status:row.status,
+      count:row._count._all,
+      amount:(row._sum.amount??zero()).toFixed(2)
+     }))
+    },
+
+    notes:[
+     'Economic events use economicEventAt.',
+     'Lifecycle stages use their respective recorded dates.',
+     'Lifecycle stage amounts must not be added together.',
+     'Correction statuses reflect current status of submissions in the period.',
+     'Reconciliations use submission date and current status.',
+     'Handovers use the closing date of their associated shift and current status.',
+     'Economic events are presented separately from sales and refund settlements.',
+     'This is an operational financial report, not a statutory income statement.'
+    ]
+   };
+
+  },{
+   isolationLevel:
+    Prisma.TransactionIsolationLevel.RepeatableRead,
+   timeout:30000
+  });
+ }
+
  @Get('stock-by-location')
  async stockByLocation(@Query('locationId') locationId?:string){
   if(locationId && !/^[0-9a-f-]{36}$/i.test(locationId))throw new BadRequestException('Invalid locationId');

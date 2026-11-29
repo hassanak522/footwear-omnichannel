@@ -423,7 +423,18 @@ export class CashReconciliationController {
   if(d.status!=='APPROVED'&&d.status!=='DISPUTED')throw new BadRequestException('Review must APPROVE or DISPUTE');
   if(!d.note.trim())throw new BadRequestException('Review note required');
   // R10_3D24A_INDEPENDENT_REVIEW
-  if(rec.submittedById===u.id){
+  // R10_3D33_INDEPENDENT_SHIFT_REVIEW
+   const reviewedShift=await this.db.posShift.findUniqueOrThrow({
+    where:{id:rec.shiftId}
+   });
+
+   if(reviewedShift.cashierId===u.id){
+    throw new ForbiddenException(
+     'Shift cashier cannot approve or dispute their own cash reconciliation'
+    );
+   }
+
+   if(rec.submittedById===u.id){
    throw new ForbiddenException(
     'Reconciliation submitter cannot review their own submission'
    );

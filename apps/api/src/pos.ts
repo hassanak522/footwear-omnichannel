@@ -1525,6 +1525,7 @@ const closedAt=new Date();
      variantId:string;
      quantity:number;
      priceCents:number;
+     unitCostAtSale:Prisma.Decimal|null;
      grossCents:number;
      discountCents:number;
      netCents:number;
@@ -1623,6 +1624,7 @@ const closedAt=new Date();
       throw new BadRequestException('Invalid discount amount');
 
      calculated.push({
+      unitCostAtSale:variant.cost,
       variantId:line.variantId,
       quantity:line.quantity,
       priceCents,
@@ -1683,6 +1685,7 @@ const closedAt=new Date();
       total:decimal(due),
       lines:{
        create:calculated.map(l=>({
+        unitCostAtSale:l.unitCostAtSale,
         variantId:l.variantId,
         quantity:l.quantity,
         unitPrice:decimal(l.priceCents)
@@ -1849,7 +1852,7 @@ const closedAt=new Date();
    const promo=await tx.retailPromotion.findUnique({where:{code}});
    const now=new Date();
    if(!promo||promo.status!=='ACTIVE'||promo.startsAt>now||promo.endsAt<=now||promo.value.lte(0)||!['PERCENT','FIXED'].includes(promo.type)||promo.type==='PERCENT'&&promo.value.gt(100))throw new ConflictException('Promotion no longer valid');
-   const lines=[] as {variantId:string;quantity:number;grossCents:number;priceCents:number;balanceId:string}[];
+   const lines=[] as {variantId:string;quantity:number;grossCents:number;priceCents:number;balanceId:string;unitCostAtSale:Prisma.Decimal|null}[];
    for(const line of [...dto.lines].sort((a,b)=>a.variantId.localeCompare(b.variantId))){
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${device.locationId+':'+line.variantId}))`;
     const variant=await tx.productVariant.findUnique({where:{id:line.variantId}});
@@ -1858,7 +1861,7 @@ const closedAt=new Date();
     if(priceCents!==Math.round(line.unitPrice*100))throw new ConflictException('Price changed. Refresh cart before payment');
     const balance=await tx.stockBalance.upsert({where:{locationId_variantId:{locationId:device.locationId,variantId:line.variantId}},create:{locationId:device.locationId,variantId:line.variantId},update:{}});
     if(balance.onHand-balance.reservedOnline-balance.reservedReplenish-balance.quarantined-balance.safetyBuffer<line.quantity)throw new ConflictException('Insufficient branch stock');
-    lines.push({variantId:line.variantId,quantity:line.quantity,grossCents:priceCents*line.quantity,priceCents,balanceId:balance.id});
+    lines.push({variantId:line.variantId,quantity:line.quantity,grossCents:priceCents*line.quantity,priceCents,balanceId:balance.id,unitCostAtSale:variant.cost});
    }
    const subtotal=lines.reduce((n,l)=>n+l.grossCents,0);
    const discount=promo.type==='PERCENT'?Math.min(subtotal,Math.round(subtotal*promo.value.toNumber()/100)):Math.min(subtotal,Math.round(promo.value.toNumber()*100));
@@ -1868,7 +1871,7 @@ const closedAt=new Date();
    if(dto.customerId){const c=await tx.retailCustomer.findUnique({where:{id:dto.customerId}});if(!c)throw new BadRequestException('Unknown customer');}
    // Allocate discount in cents by largest remainder; keep per-unit prices at catalog values.
    // Discount is stored in PromotionRedemption; return refunds need a later discount-aware allocator.
-   const sale=await tx.posSale.create({data:{deviceId:device.id,localSaleId:dto.localSaleId,payloadHash,locationId:device.locationId,shiftId:shift.id,cashierId:shift.cashierId,status:'ACCEPTED',soldAt:now,total:new Prisma.Decimal(due).div(100),lines:{create:lines.map(l=>({variantId:l.variantId,quantity:l.quantity,unitPrice:new Prisma.Decimal(l.priceCents).div(100)}))},tenders:{create:dto.tenders.map(t=>({type:t.type,amount:money(t.amount),reference:t.reference}))}}});
+   const sale=await tx.posSale.create({data:{deviceId:device.id,localSaleId:dto.localSaleId,payloadHash,locationId:device.locationId,shiftId:shift.id,cashierId:shift.cashierId,status:'ACCEPTED',soldAt:now,total:new Prisma.Decimal(due).div(100),lines:{create:lines.map(l=>({variantId:l.variantId,quantity:l.quantity,unitPrice:new Prisma.Decimal(l.priceCents).div(100),unitCostAtSale:l.unitCostAtSale}))},tenders:{create:dto.tenders.map(t=>({type:t.type,amount:money(t.amount),reference:t.reference}))}}});
    await tx.promotionRedemption.create({data:{promotionId:promo.id,saleId:sale.id,customerId:dto.customerId,discountAmount:new Prisma.Decimal(discount).div(100)}});
    if(dto.customerId){
     await tx.saleCustomerLink.create({data:{saleId:sale.id,customerId:dto.customerId,linkedById:u.id}});
@@ -1934,7 +1937,21 @@ const closedAt=new Date();
      break;
     }
    }
-   const sale=await tx.posSale.create({data:{deviceId:dto.deviceId,localSaleId:dto.localSaleId,payloadHash,locationId:device.locationId,shiftId:dto.shiftId,cashierId:shift.cashierId,status:conflictReason?'STOCK_CONFLICT':'ACCEPTED',conflictReason,soldAt:new Date(dto.soldAt),total:new Prisma.Decimal(expectedTotal).div(100),lines:{create:dto.lines.map(l=>({variantId:l.variantId,quantity:l.quantity,unitPrice:money(l.unitPrice)}))},tenders:{create:dto.tenders.map(t=>({type:t.type,amount:money(t.amount),reference:t.reference}))}}});
+   const sale=await tx.posSale.create({data:{deviceId:dto.deviceId,localSaleId:dto.localSaleId,payloadHash,locationId:device.locationId,shiftId:dto.shiftId,cashierId:shift.cashierId,status:conflictReason?'STOCK_CONFLICT':'ACCEPTED',conflictReason,soldAt:new Date(dto.soldAt),total:new Prisma.Decimal(expectedTotal).div(100),lines:{create:await Promise.all(dto.lines.map(async l=>{
+    const costEvidence=await tx.productVariant.findUnique({
+     where:{id:l.variantId},
+     select:{cost:true}
+    });
+
+    return {
+     variantId:l.variantId,
+     quantity:l.quantity,
+     unitPrice:money(l.unitPrice),
+     unitCostAtSale:conflictReason
+      ?null
+      :costEvidence?.cost??null
+    };
+   }))},tenders:{create:dto.tenders.map(t=>({type:t.type,amount:money(t.amount),reference:t.reference}))}}});
    if(!conflictReason && dto.customerId){
     const customer=await tx.retailCustomer.findUnique({where:{id:dto.customerId},select:{id:true}});
     if(!customer)throw new BadRequestException('Selected customer no longer exists');
@@ -7278,6 +7295,7 @@ const original=await tx.posSale.findUnique({
      variantId:string;
      quantity:number;
      priceCents:number;
+     unitCostAtSale:Prisma.Decimal|null;
      balanceId:string;
     }[];
 
@@ -7327,6 +7345,7 @@ const original=await tx.posSale.findUnique({
      }
 
      replacements.push({
+      unitCostAtSale:variant.cost,
       variantId:line.variantId,
       quantity:line.quantity,
       priceCents:cents(variant.price.toNumber()),
@@ -7417,6 +7436,7 @@ const original=await tx.posSale.findUnique({
       total:decimal(replacementValue),
       lines:{
        create:replacements.map(line=>({
+        unitCostAtSale:line.unitCostAtSale,
         variantId:line.variantId,
         quantity:line.quantity,
         unitPrice:decimal(line.priceCents)

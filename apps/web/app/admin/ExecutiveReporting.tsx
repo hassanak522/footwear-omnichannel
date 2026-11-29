@@ -8,6 +8,8 @@ type Report = {
   overview: Any;
   sales: Any;
   attention: Any;
+  costing: Any;
+  financialEvents: Any;
 };
 
 const panel: React.CSSProperties = {
@@ -107,6 +109,10 @@ export default function ExecutiveReporting() {
       acceptedSales: Number(row.acceptedSales ?? 0),
       cash: Number(row.cash ?? 0),
       card: Number(row.card ?? 0),
+      other: row.other ?? null,
+      exchangeCredit: row.exchangeCredit ?? null,
+      recordedTenderTotal: row.recordedTenderTotal ?? null,
+      tenderDifference: row.tenderDifference ?? null,
       stockConflicts: Number(row.stockConflicts ?? 0)
     }))
     .sort((a, b) => b.gross - a.gross);
@@ -153,7 +159,9 @@ export default function ExecutiveReporting() {
       const paths = [
         '/api/v1/hq/overview?' + params,
         '/api/v1/hq/sales-analytics?' + params,
-        '/api/v1/hq/attention'
+        '/api/v1/hq/attention',
+        '/api/v1/hq/sales-cost-coverage?' + params,
+        '/api/v1/hq/financial-event-summary?' + params
       ];
 
       const responses = await Promise.all(
@@ -179,7 +187,9 @@ export default function ExecutiveReporting() {
       setReport({
         overview: results[0],
         sales: results[1],
-        attention: results[2]
+        attention: results[2],
+        costing: results[3],
+        financialEvents: results[4]
       });
 
       setApplied({
@@ -231,7 +241,9 @@ export default function ExecutiveReporting() {
       [],
       ['BRANCH SALES'],
       ['Branch', 'Accepted Sales', 'Gross PKR',
-        'Cash PKR', 'Card PKR', 'Stock Conflicts']
+        'Cash PKR', 'Card PKR', 'Other PKR',
+        'Exchange Credit PKR', 'Recorded Allocations PKR',
+        'Tender Difference PKR', 'Stock Conflicts']
     ];
 
     for (const row of rows) {
@@ -241,13 +253,134 @@ export default function ExecutiveReporting() {
         row.gross,
         row.cash,
         row.card,
+        row.other,
+        row.exchangeCredit,
+        row.recordedTenderTotal,
+        row.tenderDifference,
         row.stockConflicts
+      ]);
+    }
+
+    // R10_3D34_FINANCIAL_EVENT_EXPORT
+    const financial=report.financialEvents;
+    const closing=financial?.closing;
+
+    csv.push(
+      [],
+      ['CORRECTIVE ECONOMIC EVENTS'],
+      ['Branch','Direction','Count','Amount PKR',
+       'Cash PKR','Card PKR','Other PKR']
+    );
+
+    for(const row of financial?.economicEvents??[]){
+      csv.push([
+        locationNames.get(row.locationId)??row.locationId,
+        row.direction,
+        row.count,
+        row.amount,
+        row.cash,
+        row.card,
+        row.other
+      ]);
+    }
+
+    csv.push(
+      [],
+      ['CORRECTION LIFECYCLE - NON-ADDITIVE'],
+      ['Stage','Count','Amount PKR']
+    );
+
+    for(const [stage,value] of Object.entries(
+      financial?.correctionLifecycle??{}
+    )){
+      const row=value as Any;
+      csv.push([stage,row.count,row.amount]);
+    }
+
+    csv.push(
+      [],
+      ['CORRECTION SUBMISSION STATUS'],
+      ['Status','Count','Amount PKR']
+    );
+
+    for(const row of financial?.correctionStatuses??[]){
+      csv.push([row.status,row.count,row.amount]);
+    }
+
+    csv.push(
+      [],
+      ['SHIFT CLOSING'],
+      ['Closed shifts',closing?.closedShifts],
+      ['Verified snapshots',closing?.verifiedSnapshots],
+      ['Missing snapshots',closing?.closedWithoutSnapshot],
+      ['Expected cash PKR',closing?.expectedCash],
+      ['Counted cash PKR',closing?.countedCash],
+      ['Cash variance PKR',closing?.variance],
+      [],
+      ['CASH RECONCILIATIONS'],
+      ['Status','Count','Variance PKR']
+    );
+
+    for(const row of closing?.reconciliations??[]){
+      csv.push([row.status,row.count,row.variance]);
+    }
+
+    csv.push(
+      [],
+      ['CASH HANDOVERS'],
+      ['Status','Count','Amount PKR']
+    );
+
+    for(const row of closing?.handovers??[]){
+      csv.push([row.status,row.count,row.amount]);
+    }
+
+    csv.push([],['FINANCIAL EVENT REPORTING NOTES']);
+
+    for(const note of financial?.notes??[]){
+      csv.push([note]);
+    }
+
+    // R10_3D34_COST_COVERAGE_EXPORT
+    const costSummary=report.costing?.summary;
+
+    csv.push(
+      [],
+      ['HISTORICAL CATALOG COST COVERAGE'],
+      ['Costing method','Transaction-time catalog cost'],
+      ['Sold units',costSummary?.soldUnits],
+      ['Known cost units',costSummary?.knownCostUnits],
+      ['Unknown cost units',costSummary?.unknownCostUnits],
+      ['Coverage percent',costSummary?.coveragePct],
+      ['Known catalog cost PKR',costSummary?.knownCatalogCost],
+      ['Complete coverage',
+        costSummary?.completeCostCoverage?'YES':'NO'],
+      [],
+      ['BRANCH COST COVERAGE'],
+      ['Branch','Sold Units','Known Cost Units',
+        'Unknown Cost Units','Coverage Percent',
+        'Known Catalog Cost PKR']
+    );
+
+    for(const row of report.costing?.byLocation??[]){
+      csv.push([
+        locationNames.get(row.locationId)??row.locationId,
+        row.soldUnits,
+        row.knownCostUnits,
+        row.unknownCostUnits,
+        row.coveragePct,
+        row.knownCatalogCost
       ]);
     }
 
     csv.push(
       [],
       ['DATA QUALITY'],
+      ['Exchange credit is internal merchandise consideration'],
+      ['Recorded tenders are not verified bank settlements'],
+      ['Known catalog cost is not authoritative net COGS'],
+      ['Historical missing costs have not been backfilled'],
+      ['Return costs and corrective events are not netted'],
       ['Sales analytics truncated',
         report.sales.truncated ? 'YES' : 'NO'],
       ['Gross sales are not net revenue or profit'],
@@ -409,6 +542,10 @@ export default function ExecutiveReporting() {
                       'Gross Sales',
                       'Cash Tenders',
                       'Card Tenders',
+                      'Other Tenders',
+                      'Exchange Credit',
+                      'Total Allocations',
+                      'Tender Difference',
                       'Stock Conflicts'
                     ].map(label => (
                       <th key={label} style={th}>{label}</th>
@@ -423,6 +560,17 @@ export default function ExecutiveReporting() {
                       <td style={td}>{money(row.gross)}</td>
                       <td style={td}>{money(row.cash)}</td>
                       <td style={td}>{money(row.card)}</td>
+                      <td style={td}>{row.other===null?'Unavailable':money(row.other)}</td>
+                      <td style={td}>{row.exchangeCredit===null?'Unavailable':money(row.exchangeCredit)}</td>
+                      <td style={td}>{row.recordedTenderTotal===null?'Unavailable':money(row.recordedTenderTotal)}</td>
+                      <td style={{
+                        ...td,
+                        color:row.tenderDifference!==null&&Number(row.tenderDifference)!==0
+                          ?'#b91c1c':'#334155',
+                        fontWeight:600
+                      }}>
+                        {row.tenderDifference===null?'Unavailable':money(row.tenderDifference)}
+                      </td>
                       <td style={td}>{count(row.stockConflicts)}</td>
                     </tr>
                   ))}
@@ -436,10 +584,305 @@ export default function ExecutiveReporting() {
 
             {report.sales.truncated && (
               <p role="alert" style={{ color: '#b45309' }}>
-                The sales endpoint reached its 5,000-sale limit.
+                The sales endpoint returned an incomplete result.
                 Branch comparisons may be incomplete.
                 Narrow the reporting period before exporting.
               </p>
+            )}
+          </div>
+
+          <div style={{...panel,marginBottom:20}}>
+            <h3 style={{color:'#104c72',marginTop:0}}>
+              Financial Events & Closing Integrity
+            </h3>
+
+            {report.financialEvents ? (
+              <>
+                <h4>Corrective Economic Events</h4>
+
+                <div style={{overflowX:'auto'}}>
+                  <table style={{
+                    width:'100%',
+                    borderCollapse:'collapse'
+                  }}>
+                    <thead>
+                      <tr>
+                        {[
+                          'Branch','Direction','Events',
+                          'Amount','Cash','Card','Other'
+                        ].map(label=>(
+                          <th key={label} style={th}>{label}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(report.financialEvents.economicEvents??[])
+                        .map((row:Any)=>(
+                          <tr key={row.locationId+':'+row.direction}>
+                            <td style={td}>
+                              {locationNames.get(row.locationId)
+                                ??row.locationId}
+                            </td>
+                            <td style={td}>{row.direction}</td>
+                            <td style={td}>{count(row.count)}</td>
+                            <td style={td}>{money(row.amount)}</td>
+                            <td style={td}>{money(row.cash)}</td>
+                            <td style={td}>{money(row.card)}</td>
+                            <td style={td}>{money(row.other)}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {!report.financialEvents.economicEvents?.length&&(
+                  <p>No corrective economic events in this period.</p>
+                )}
+
+                <h4>Correction Lifecycle</h4>
+
+                <div style={{
+                  display:'grid',
+                  gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',
+                  gap:12
+                }}>
+                  {Object.entries(
+                    report.financialEvents.correctionLifecycle??{}
+                  ).map(([stage,value])=>{
+                    const row=value as Any;
+                    return (
+                      <div key={stage} style={{...panel,padding:12}}>
+                        <div style={{
+                          textTransform:'capitalize',
+                          color:'#64748b'
+                        }}>{stage}</div>
+                        <strong>{count(row.count)}</strong>
+                        <div>{money(row.amount)}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <p style={{color:'#64748b',fontSize:12}}>
+                  Lifecycle stages are not additive. The same
+                  correction can appear in multiple stages.
+                </p>
+
+                <h4>Correction Submission Status</h4>
+
+                {(report.financialEvents.correctionStatuses??[])
+                  .map((row:Any)=>(
+                    <div key={row.status} style={{
+                      display:'flex',
+                      justifyContent:'space-between',
+                      padding:'8px 0',
+                      borderBottom:'1px solid #e2e8f0'
+                    }}>
+                      <span>{row.status}</span>
+                      <strong>
+                        {count(row.count)} | {money(row.amount)}
+                      </strong>
+                    </div>
+                  ))}
+
+                <h4>Shift Closing Integrity</h4>
+
+                <div style={{
+                  display:'grid',
+                  gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',
+                  gap:12
+                }}>
+                  {[
+                    ['Closed shifts',
+                      count(report.financialEvents.closing.closedShifts)],
+                    ['Verified snapshots',
+                      count(report.financialEvents.closing.verifiedSnapshots)],
+                    ['Missing snapshots',
+                      count(report.financialEvents.closing.closedWithoutSnapshot)],
+                    ['Expected cash',
+                      money(report.financialEvents.closing.expectedCash)],
+                    ['Counted cash',
+                      money(report.financialEvents.closing.countedCash)],
+                    ['Cash variance',
+                      money(report.financialEvents.closing.variance)]
+                  ].map(([label,value])=>(
+                    <div key={label} style={{...panel,padding:12}}>
+                      <div style={{color:'#64748b'}}>{label}</div>
+                      <strong style={{color:'#104c72'}}>{value}</strong>
+                    </div>
+                  ))}
+                </div>
+
+                {report.financialEvents.closing.closedWithoutSnapshot>0&&(
+                  <p role="alert" style={{color:'#b91c1c'}}>
+                    Some closed shifts lack verified closing snapshots.
+                    Financial review is required.
+                  </p>
+                )}
+
+                <h4>Cash Reconciliation Status</h4>
+
+                {(report.financialEvents.closing.reconciliations??[])
+                  .map((row:Any)=>(
+                    <div key={row.status} style={{
+                      display:'flex',
+                      justifyContent:'space-between',
+                      padding:'8px 0',
+                      borderBottom:'1px solid #e2e8f0'
+                    }}>
+                      <span>{row.status}</span>
+                      <strong>
+                        {count(row.count)} | Variance {money(row.variance)}
+                      </strong>
+                    </div>
+                  ))}
+
+                <h4>Cash Handover Status</h4>
+
+                {(report.financialEvents.closing.handovers??[])
+                  .map((row:Any)=>(
+                    <div key={row.status} style={{
+                      display:'flex',
+                      justifyContent:'space-between',
+                      padding:'8px 0',
+                      borderBottom:'1px solid #e2e8f0'
+                    }}>
+                      <span>{row.status}</span>
+                      <strong>
+                        {count(row.count)} | {money(row.amount)}
+                      </strong>
+                    </div>
+                  ))}
+
+                <div style={{
+                  color:'#64748b',
+                  fontSize:12,
+                  marginTop:16
+                }}>
+                  {(report.financialEvents.notes??[])
+                    .map((note:string)=>(
+                      <p key={note}>{note}</p>
+                    ))}
+                </div>
+              </>
+            ):(
+              <p>Financial event reporting is unavailable.</p>
+            )}
+          </div>
+
+          <div style={{...panel,marginBottom:20}}>
+            <h3 style={{color:'#104c72',marginTop:0}}>
+              Historical Catalog Cost Coverage
+            </h3>
+
+            <p style={{color:'#64748b',fontSize:13}}>
+              Server-recorded catalog cost evidence for accepted
+              POS sale lines in the selected reporting period.
+            </p>
+
+            {report.costing?.summary ? (
+              <>
+                <div style={{
+                  display:'grid',
+                  gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',
+                  gap:12,
+                  marginBottom:18
+                }}>
+                  {[
+                    ['Sold units',
+                      count(report.costing.summary.soldUnits)],
+                    ['Known cost units',
+                      count(report.costing.summary.knownCostUnits)],
+                    ['Unknown cost units',
+                      count(report.costing.summary.unknownCostUnits)],
+                    ['Cost coverage',
+                      report.costing.summary.coveragePct==null
+                        ?'N/A'
+                        :report.costing.summary.coveragePct+'%'],
+                    ['Known catalog cost',
+                      money(report.costing.summary.knownCatalogCost)]
+                  ].map(([label,value])=>(
+                    <div key={label} style={{
+                      ...panel,
+                      padding:12
+                    }}>
+                      <div style={{
+                        color:'#64748b',
+                        fontSize:12
+                      }}>{label}</div>
+                      <strong style={{
+                        display:'block',
+                        fontSize:20,
+                        color:'#104c72',
+                        marginTop:6
+                      }}>{value}</strong>
+                    </div>
+                  ))}
+                </div>
+
+                {report.costing.summary.unknownCostUnits>0&&(
+                  <p role="alert" style={{
+                    background:'#fff7ed',
+                    border:'1px solid #fed7aa',
+                    padding:12,
+                    borderRadius:8,
+                    color:'#9a3412'
+                  }}>
+                    Historical cost evidence is incomplete.
+                    Unknown costs are excluded from known catalog
+                    cost totals. Do not use these totals to
+                    calculate historical gross profit.
+                  </p>
+                )}
+
+                <div style={{overflowX:'auto'}}>
+                  <table style={{
+                    width:'100%',
+                    borderCollapse:'collapse'
+                  }}>
+                    <thead>
+                      <tr>
+                        {[
+                          'Branch',
+                          'Sold Units',
+                          'Known Cost Units',
+                          'Unknown Cost Units',
+                          'Coverage',
+                          'Known Catalog Cost'
+                        ].map(label=>(
+                          <th key={label} style={th}>{label}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(report.costing.byLocation??[]).map((row:Any)=>(
+                        <tr key={row.locationId}>
+                          <td style={td}>
+                            {locationNames.get(row.locationId)??row.locationId}
+                          </td>
+                          <td style={td}>{count(row.soldUnits)}</td>
+                          <td style={td}>{count(row.knownCostUnits)}</td>
+                          <td style={td}>{count(row.unknownCostUnits)}</td>
+                          <td style={td}>
+                            {row.coveragePct==null?'N/A':row.coveragePct+'%'}
+                          </td>
+                          <td style={td}>{money(row.knownCatalogCost)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <p style={{fontSize:12,color:'#64748b'}}>
+                  Catalog cost is not FIFO or weighted-average
+                  inventory valuation. Exchange replacement sale
+                  lines are included. Returns and financial
+                  corrections are not netted. This is not an
+                  authoritative net COGS or gross-profit report.
+                </p>
+              </>
+            ):(
+              <p>Historical cost evidence is unavailable.</p>
             )}
           </div>
 
