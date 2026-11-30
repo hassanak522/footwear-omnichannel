@@ -20,7 +20,7 @@ export type RecoveryRequest = (
 export async function recoverPendingSale(
   row: PendingSale,
   registeredDeviceId: string,
-  request: RecoveryRequest
+  request: RecoveryRequest, token?: string
 ): Promise<RecoveryResult> {
   const payload: SalePayload = JSON.parse(row.payload);
 
@@ -34,6 +34,28 @@ export async function recoverPendingSale(
 
   if (payload.deviceId !== registeredDeviceId) {
     throw new Error('Sale belongs to a different POS device. Synchronization blocked.');
+  }
+
+  // Offline credentials remain in Electron main.
+  // Standard sales retain the existing recovery path.
+  if(token){
+    const offlineResult=await window.pos.offlineSync(
+      row.id,
+      token
+    );
+
+    if(offlineResult){
+      if(
+        offlineResult.localSaleId!==row.id||
+        offlineResult.status!=='ACCEPTED'
+      ){
+        throw new Error(
+          'Invalid offline synchronization response'
+        );
+      }
+
+      return offlineResult;
+    }
   }
 
   const lookup = await request(

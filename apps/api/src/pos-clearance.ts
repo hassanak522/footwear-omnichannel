@@ -1,4 +1,4 @@
-﻿import {
+import {
   BadRequestException,
   Body,
   Controller,
@@ -152,7 +152,7 @@ export class PosClearanceController {
           0,
           balance.onHand-
           balance.reservedOnline-
-          balance.reservedReplenish-
+          balance.reservedReplenish-balance.reservedOffline-
           balance.quarantined-
           balance.safetyBuffer
         )

@@ -39,7 +39,7 @@ export class OnlineService {
     const variant=await tx.productVariant.findFirst({where:{id:item.variantId,active:true,product:{active:true}}});
     if(!variant)throw new BadRequestException('Unavailable product variant');
     const balance=await tx.stockBalance.findUnique({where:{locationId_variantId:{locationId:warehouse.id,variantId:item.variantId}}});
-    if(!balance||balance.onHand-balance.reservedOnline-balance.reservedReplenish-balance.quarantined-balance.safetyBuffer<item.quantity)throw new ConflictException(`Insufficient online-store allocated stock for ${variant.sku}`);
+    if(!balance||balance.onHand-balance.reservedOnline-balance.reservedReplenish-balance.reservedOffline-balance.quarantined-balance.safetyBuffer<item.quantity)throw new ConflictException(`Insufficient online-store allocated stock for ${variant.sku}`);
     subtotal=subtotal.plus(variant.price.mul(item.quantity));lines.push({variantId:item.variantId,quantity:item.quantity,unitPrice:variant.price});
    }
    const order=await tx.onlineOrder.create({data:{orderNumber:`ON-${randomUUID().slice(0,8).toUpperCase()}`,idempotencyKey:d.idempotencyKey,requestHash:hash,warehouseId:warehouse.id,customerName:d.customerName,phone:d.phone,email:d.email,address:d.address,city:d.city,paymentMethod:d.paymentMethod,subtotal,total:subtotal,lines:{create:lines}}});
@@ -82,7 +82,7 @@ export class OnlineService {
  @Get('products') async products(){
   const warehouse=await this.db.location.findFirst({where:{type:'ONLINE',active:true},orderBy:{code:'asc'}});
   const products=await this.db.product.findMany({where:{active:true},include:{category:true,brand:true,variants:{where:{active:true},include:{balances:{where:{locationId:warehouse?.id??'00000000-0000-0000-0000-000000000000'}}}}},orderBy:{createdAt:'desc'},take:200});
-  return products.map(p=>({id:p.id,title:p.title,slug:p.slug,description:p.description,category:p.category.name,brand:p.brand?.name??null,variants:p.variants.map(v=>({id:v.id,sku:v.sku,size:v.size,color:v.color,price:v.price.toString(),available:Math.max(0,(v.balances[0]?.onHand??0)-(v.balances[0]?.reservedOnline??0)-(v.balances[0]?.reservedReplenish??0)-(v.balances[0]?.quarantined??0)-(v.balances[0]?.safetyBuffer??0))}))}));
+  return products.map(p=>({id:p.id,title:p.title,slug:p.slug,description:p.description,category:p.category.name,brand:p.brand?.name??null,variants:p.variants.map(v=>({id:v.id,sku:v.sku,size:v.size,color:v.color,price:v.price.toString(),available:Math.max(0,(v.balances[0]?.onHand??0)-(v.balances[0]?.reservedOnline??0)-(v.balances[0]?.reservedReplenish??0)-(v.balances[0]?.reservedOffline??0)-(v.balances[0]?.quarantined??0)-(v.balances[0]?.safetyBuffer??0))}))}));
  }
  @Post('checkout') checkout(@Body() dto:CheckoutDto){return this.svc.checkout(dto);}
 }

@@ -427,7 +427,7 @@ export class StockCountsController {
     }
 
     if(b.onHand!==line.expectedQty)throw new ConflictException('Stock changed since count was created; recount required');
-    if(line.countedQty<b.quarantined+b.reservedOnline+b.reservedReplenish+b.safetyBuffer)throw new ConflictException('Count below protected inventory');
+    if(line.countedQty<b.quarantined+b.reservedOnline+b.reservedReplenish+b.reservedOffline+b.safetyBuffer)throw new ConflictException('Count below protected inventory');
     const delta=line.countedQty-b.onHand;
     if(delta){
      await tx.stockBalance.update({where:{id:b.id},data:{onHand:line.countedQty,version:{increment:1}}});
@@ -493,7 +493,7 @@ export class GovernanceController {
   return {id,status:'APPROVED'};
  });}
  @Get('branch-performance') @Roles('SUPER_ADMIN') async performance(){
-  const [locations,sales,balances]=await Promise.all([this.db.location.findMany({where:{type:'BRANCH'},select:{id:true,code:true,name:true}}),this.db.posSale.findMany({where:{status:'ACCEPTED'},select:{locationId:true,total:true,tenders:{select:{type:true,amount:true}}}}),this.db.stockBalance.findMany({select:{locationId:true,onHand:true,quarantined:true,reservedOnline:true,reservedReplenish:true,safetyBuffer:true}})]);
-  return locations.map(l=>{const s=sales.filter(x=>x.locationId===l.id),b=balances.filter(x=>x.locationId===l.id);return {branch:l.code,name:l.name,acceptedSales:s.length,grossSales:s.reduce((n,x)=>n+x.total.toNumber(),0).toFixed(2),cash:s.flatMap(x=>x.tenders).filter(t=>t.type==='CASH').reduce((n,t)=>n+t.amount.toNumber(),0).toFixed(2),card:s.flatMap(x=>x.tenders).filter(t=>t.type==='CARD').reduce((n,t)=>n+t.amount.toNumber(),0).toFixed(2),sellableUnits:b.reduce((n,x)=>n+x.onHand-x.quarantined-x.reservedOnline-x.reservedReplenish-x.safetyBuffer,0)};});
+  const [locations,sales,balances]=await Promise.all([this.db.location.findMany({where:{type:'BRANCH'},select:{id:true,code:true,name:true}}),this.db.posSale.findMany({where:{status:'ACCEPTED'},select:{locationId:true,total:true,tenders:{select:{type:true,amount:true}}}}),this.db.stockBalance.findMany({select:{locationId:true,onHand:true,quarantined:true,reservedOnline:true,reservedReplenish:true,reservedOffline:true,safetyBuffer:true}})]);
+  return locations.map(l=>{const s=sales.filter(x=>x.locationId===l.id),b=balances.filter(x=>x.locationId===l.id);return {branch:l.code,name:l.name,acceptedSales:s.length,grossSales:s.reduce((n,x)=>n+x.total.toNumber(),0).toFixed(2),cash:s.flatMap(x=>x.tenders).filter(t=>t.type==='CASH').reduce((n,t)=>n+t.amount.toNumber(),0).toFixed(2),card:s.flatMap(x=>x.tenders).filter(t=>t.type==='CARD').reduce((n,t)=>n+t.amount.toNumber(),0).toFixed(2),sellableUnits:b.reduce((n,x)=>n+x.onHand-x.quarantined-x.reservedOnline-x.reservedReplenish-x.reservedOffline-x.safetyBuffer,0)};});
  }
 }

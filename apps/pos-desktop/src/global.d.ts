@@ -1,6 +1,66 @@
+
+export type OfflineAllocation={
+ variantId:string;
+ allocatedQty:number;
+ authorizedPrice:string;
+ locallyConsumedQty:number;
+ remainingQty:number;
+};
+
+export type OfflineAuthorityState={
+ authorizationId:string;
+ deviceId:string;
+ locationId:string;
+ shiftId:string;
+ cashierId:string|null;
+ status:'REQUESTED'|'ACTIVE'|'SEALED';
+ issuedAt:string|null;
+ expiresAt:string|null;
+ expired:boolean;
+ allocations:OfflineAllocation[];
+ finalSequence:number;
+ cashTotal:number;
+ pendingCount:number;
+ sealedAt:string|null;
+};
+
 export type Variant={id:string;barcode:string;sku:string;title:string;size:string;color:string;price:number};
-export type SalePayload={customerId?:string;deviceId:string;shiftId:string;localSaleId?:string;soldAt?:string;lines:{variantId:string;quantity:number;unitPrice:number}[];tenders:{type:'CASH'|'CARD';amount:number;reference?:string}[]};
+export type SalePayload={offline?:boolean;customerId?:string;deviceId:string;shiftId:string;localSaleId?:string;soldAt?:string;lines:{variantId:string;quantity:number;unitPrice:number}[];tenders:{type:'CASH'|'CARD';amount:number;reference?:string}[]};
 declare global{interface Window{pos:{
+
+ offlineVerifyCashier:(token:string)=>
+  Promise<{userId:string}>;
+
+ offlineClearCashier:()=>
+  Promise<boolean>;
+
+ offlinePreflight:(payload:SalePayload)=>
+  Promise<boolean>;
+
+ offlineIssue:(
+  token:string,
+  allocations:{variantId:string;quantity:number}[]
+ )=>Promise<OfflineAuthorityState>;
+
+ offlineSnapshot:()=>
+  Promise<OfflineAuthorityState|null>;
+
+ offlineRecover:(token:string)=>
+  Promise<OfflineAuthorityState|null>;
+
+ offlineSync:(id:string,token:string)=>
+  Promise<{
+   localSaleId:string;
+   status:'ACCEPTED';
+  }|null>;
+
+ offlineSeal:()=>
+  Promise<OfflineAuthorityState>;
+
+ offlineReconcile:(token:string,note:string)=>
+  Promise<boolean>;
+
+
  prepareRefund:(
   locationId:string,
   payload:any

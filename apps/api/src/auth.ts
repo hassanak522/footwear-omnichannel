@@ -113,5 +113,10 @@ export class RolesGuard implements CanActivate {
  }
 }
 export const JwtAuthGuard=AuthGuard('jwt');
-@Controller('auth') export class AuthController { constructor(private auth:AuthService){} @Post('login') login(@Body() dto:LoginDto){return this.auth.login(dto);} @Get('session') @UseGuards(JwtAuthGuard) session(@CurrentUser() user:Principal){return {authenticated:true};} }
+@Controller('auth') export class AuthController { constructor(private auth:AuthService){} @Post('login') login(@Body() dto:LoginDto){return this.auth.login(dto);} @Get('session') @UseGuards(JwtAuthGuard) session(@CurrentUser() user:Principal){return {
+ authenticated:true,
+ userId:user.id,
+ roles:user.roles,
+ locations:user.locations
+};} }
 export function assertLocation(user:Principal, locationId:string){if(!user.roles.includes('SUPER_ADMIN') && !user.locations.includes(locationId))throw new ForbiddenException('Location not assigned');}

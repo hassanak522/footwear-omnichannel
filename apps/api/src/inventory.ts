@@ -76,7 +76,7 @@ export class InventoryService {
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${dto.locationId + ':' + dto.variantId}))`;
    const balance=await tx.stockBalance.upsert({where:{locationId_variantId:{locationId:dto.locationId,variantId:dto.variantId}},create:{locationId:dto.locationId,variantId:dto.variantId},update:{}});
    const next=balance.onHand+dto.delta;
-   if(next<balance.reservedOnline+balance.reservedReplenish+balance.quarantined+balance.safetyBuffer)throw new ConflictException('Insufficient uncommitted stock');
+   if(next<balance.reservedOnline+balance.reservedReplenish+balance.reservedOffline+balance.quarantined+balance.safetyBuffer)throw new ConflictException('Insufficient uncommitted stock');
    await tx.stockBalance.update({where:{id:balance.id},data:{onHand:next,version:{increment:1}}});
    const movement=await tx.stockMovement.create({data:{locationId:dto.locationId,variantId:dto.variantId,type:'ADJUSTMENT',quantityDelta:dto.delta,referenceType:'MANUAL_ADJUSTMENT',idempotencyKey:dto.idempotencyKey,actorId:actor.id,notes:reason}});
    await tx.auditLog.create({data:{actorId:actor.id,action:'STOCK_ADJUST',entityType:'StockBalance',entityId:balance.id,before:{onHand:balance.onHand},after:{onHand:next,reason:reason}}});
@@ -97,12 +97,12 @@ export class InventoryService {
    if(!location.active)throw new BadRequestException('Cannot reserve stock at an inactive location');
     if(dto.purpose==='ONLINE_ORDER' && location.type!=='WAREHOUSE')throw new BadRequestException('Online stock must be allocated from warehouse');
    const b=await tx.stockBalance.upsert({where:{locationId_variantId:{locationId:dto.locationId,variantId:dto.variantId}},create:{locationId:dto.locationId,variantId:dto.variantId},update:{}});
-   if(b.onHand-b.reservedOnline-b.reservedReplenish-b.quarantined-b.safetyBuffer<dto.quantity)throw new ConflictException('Insufficient available stock');
+   if(b.onHand-b.reservedOnline-b.reservedReplenish-b.reservedOffline-b.quarantined-b.safetyBuffer<dto.quantity)throw new ConflictException('Insufficient available stock');
    const reservation=await tx.stockReservation.create({data:{locationId:dto.locationId,variantId:dto.variantId,quantity:dto.quantity,purpose:dto.purpose,referenceId:dto.referenceId}});
    await tx.stockBalance.update({where:{id:b.id},data:{[dto.purpose==='ONLINE_ORDER'?'reservedOnline':'reservedReplenish']:{increment:dto.quantity},version:{increment:1}}});
    await tx.integrationEvent.create({data:{source:'INVENTORY_RESERVE',eventType:'CREATED',idempotencyKey:dto.idempotencyKey,payload:JSON.parse(JSON.stringify(dto)),processedAt:new Date()}});
    return reservation;
-   }, { 
+   }, {
     isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000,
    }),
   );
@@ -250,7 +250,7 @@ export class InventoryController {
   if(!loc.active)throw new BadRequestException('Branch location is inactive');
    if(loc.type!=='BRANCH')throw new BadRequestException('Branch location required');
   const balances=await this.db.stockBalance.findMany({where:{locationId},include:{variant:{select:{sku:true,barcode:true}}},orderBy:{variantId:'asc'}});
-  return balances.map(b=>({variantId:b.variantId,sku:b.variant.sku,barcode:b.variant.barcode,onHand:b.onHand,quarantined:b.quarantined,reservedOnline:b.reservedOnline,reservedReplenish:b.reservedReplenish,safetyBuffer:b.safetyBuffer,sellable:b.onHand-b.quarantined-b.reservedOnline-b.reservedReplenish-b.safetyBuffer,version:b.version}));
+  return balances.map(b=>({variantId:b.variantId,sku:b.variant.sku,barcode:b.variant.barcode,onHand:b.onHand,quarantined:b.quarantined,reservedOnline:b.reservedOnline,reservedReplenish:b.reservedReplenish,reservedOffline:b.reservedOffline,safetyBuffer:b.safetyBuffer,sellable:b.onHand-b.quarantined-b.reservedOnline-b.reservedReplenish-b.reservedOffline-b.safetyBuffer,version:b.version}));
  }
  @Post('adjust') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER') adjust(@Body() dto:AdjustDto,@CurrentUser() u:Principal){return this.inventory.adjust(dto,u);}
  @Post('reserve') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','ECOMMERCE_MANAGER') reserve(@Body() dto:ReserveDto,@CurrentUser() u:Principal){return this.inventory.reserve(dto,u);}

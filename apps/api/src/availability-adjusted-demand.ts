@@ -38,7 +38,7 @@ export class AvailabilityAdjustedDemandController {
           onHand: true,
           quarantined: true,
           reservedOnline: true,
-          reservedReplenish: true,
+          reservedReplenish:true,reservedOffline:true,
           safetyBuffer: true,
           location: { select: { name: true } },
           variant: { select: { sku: true } }
@@ -145,7 +145,7 @@ export class AvailabilityAdjustedDemandController {
         balance.onHand -
         balance.quarantined -
         balance.reservedOnline -
-        balance.reservedReplenish -
+        balance.reservedReplenish-balance.reservedOffline -
         balance.safetyBuffer
       );
 

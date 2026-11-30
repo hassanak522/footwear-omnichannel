@@ -1,7 +1,7 @@
 import CashOperations from './cash-operations';
 import ReturnsPanel from './returns-panel';
 import {synchronizeFinancialJournal} from './financial-journal-sync';
-import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';import{ShoppingCart,Search,RefreshCw,Wifi,WifiOff,Package,Receipt,Settings,LogOut,Plus,Minus,Trash2}from'lucide-react';import type{Variant,SalePayload}from'./global';import './style.css';
+import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}from'react-dom/client';import{ShoppingCart,Search,RefreshCw,Wifi,WifiOff,Package,Receipt,Settings,LogOut,Plus,Minus,Trash2}from'lucide-react';import type{Variant,SalePayload,OfflineAuthorityState}from'./global';import './style.css';
 import { recoverPendingSale } from './sale-recovery';
 type Line={item:Variant;qty:number};const money=(n:number)=>'Rs. '+n.toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});
 const DEFAULT_API_URL =
@@ -11,6 +11,238 @@ const DEFAULT_API_URL =
 function App(){const[api,setApi]=useState(DEFAULT_API_URL);const[email,setEmail]=useState('');const[password,setPassword]=useState('');const[token,setToken]=useState('');const[device,setDevice]=useState('');const[deviceCode,setDeviceCode]=useState('POS-01');const[branches,setBranches]=useState<{id:string;name:string;type:string;active:boolean}[]>([]);const[location,setLocation]=useState('');const[shift,setShift]=useState('');const[opening,setOpening]=useState('0');const[items,setItems]=useState<Variant[]>([]);const[cart,setCart]=useState<Line[]>([]);const[query,setQuery]=useState('');const[tender,setTender]=useState<'CASH'|'CARD'|'SPLIT'>('CASH');const[cashAmount,setCashAmount]=useState('0');
 // R10_3D22_CASH_TENDER
 const[cashReceived,setCashReceived]=useState('');const[closingCash,setClosingCash]=useState('0');const[reference,setReference]=useState('');const[status,setStatus]=useState('');const[busy,setBusy]=useState(false);const[online,setOnline]=useState(navigator.onLine);const[tab,setTab]=useState<'sale'|'history'|'settings'>('sale');const[history,setHistory]=useState<any[]>([]);const[historyFilter,setHistoryFilter]=useState<'ALL'|'PENDING'|'STOCK_CONFLICT'|'ACCEPTED'>('ALL');const[pending,setPending]=useState(0);const syncingRef=useRef(false);const checkoutLockRef=useRef(false);const authBlockedRef=useRef(false);const[autoSync,setAutoSync]=useState(true);const[serverShiftSummary,setServerShiftSummary]=useState<any>(null);const[serverSummaryFetchedAt,setServerSummaryFetchedAt]=useState("");const[reviewAcknowledged,setReviewAcknowledged]=useState(false);const[customerQuery,setCustomerQuery]=useState('');const[customerMatches,setCustomerMatches]=useState<{id:string;name:string;phone:string}[]>([]);const[selectedCustomer,setSelectedCustomer]=useState<{id:string;name:string;phone:string}|null>(null);const[promoCode,setPromoCode]=useState('');const[promoQuote,setPromoQuote]=useState<any>(null);const[discountAttempts,setDiscountAttempts]=useState<any[]>([]);
+const[offlineState,setOfflineState]=
+ useState<OfflineAuthorityState|null>(null);
+
+const[offlineCheckoutMode,setOfflineCheckoutMode]=
+ useState(false);
+
+const[offlineAllocationText,setOfflineAllocationText]=
+ useState('');
+
+const[offlineManagerEmail,setOfflineManagerEmail]=
+ useState('');
+
+const[offlineManagerPassword,setOfflineManagerPassword]=
+ useState('');
+
+const[offlineNote,setOfflineNote]=
+ useState('');
+
+useEffect(()=>{
+ if(
+  offlineState?.status!=='ACTIVE'||
+  offlineState.expired
+ ){
+  setOfflineCheckoutMode(false);
+ }
+},[offlineState]);
+
+// R10_3D25_FINAL_LIFECYCLE
+
+useEffect(()=>{
+
+ if(!token){
+  setOfflineCheckoutMode(false);
+
+  void window.pos.offlineClearCashier()
+   .catch(()=>{});
+ }
+
+},[token]);
+
+useEffect(()=>{
+
+ if(!token||!online||!offlineState)return;
+
+ if(offlineState.status==='REQUESTED')return;
+
+ let cancelled=false;
+
+ const recover=async()=>{
+
+  try{
+
+   const result=await window.pos.offlineRecover(token);
+
+   if(!cancelled){
+    setOfflineState(result);
+   }
+
+  }catch(error){
+
+   if(!cancelled&&/HTTP 401/.test(String(error))){
+    setOfflineCheckoutMode(false);
+
+    await window.pos.offlineClearCashier()
+     .catch(()=>{});
+   }
+
+  }
+ };
+
+ void recover();
+
+ return()=>{
+  cancelled=true;
+ };
+
+},[token,online,offlineState?.authorizationId]);
+
+async function refreshOfflineState(){
+ setOfflineState(await window.pos.offlineSnapshot());
+}
+
+useEffect(()=>{
+ void refreshOfflineState().catch(e=>
+  setStatus('Offline journal: '+String(e))
+ );
+
+ const timer=window.setInterval(()=>{
+  void refreshOfflineState().catch(e=>
+   setStatus('Offline journal: '+String(e))
+  );
+ },5000);
+
+ return()=>window.clearInterval(timer);
+},[]);
+
+async function offlineManagerToken(){
+
+ const credentials={
+  email:offlineManagerEmail.trim(),
+  password:offlineManagerPassword
+ };
+
+ setOfflineManagerPassword('');
+
+ if(!credentials.email||!credentials.password){
+  throw new Error('Manager credentials required');
+ }
+
+ const result=await request(
+  '/auth/login','POST',credentials
+ );
+
+ if(!result?.accessToken){
+  throw new Error('Manager authentication failed');
+ }
+
+ return String(result.accessToken);
+}
+
+async function issueOfflineAuthority(){
+ if(busy)return;
+
+ setBusy(true);
+
+ try{
+
+  if(!token||!device||!shift){
+   throw new Error('Open an authenticated cashier shift first');
+  }
+
+  const allocations=offlineAllocationText
+   .trim()
+   .split(/\r?\n/)
+   .filter(Boolean)
+   .map(line=>{
+
+    const [sku,rawQuantity]=line.trim().split(/\s+/);
+
+    const variant=items.find(
+     x=>x.sku===sku||x.id===sku
+    );
+
+    const quantity=Number(rawQuantity);
+
+    if(
+     !variant||
+     !Number.isSafeInteger(quantity)||
+     quantity<1
+    ){
+     throw new Error('Invalid allocation: '+line);
+    }
+
+    return {variantId:variant.id,quantity};
+   });
+
+  const managerToken=await offlineManagerToken();
+
+  const result=await window.pos.offlineIssue(
+   managerToken,allocations
+  );
+
+  await window.pos.offlineVerifyCashier(token);
+
+  setOfflineState(result);
+  setStatus('Offline authorization received.');
+
+ }catch(e){
+  setStatus(String(e));
+ }finally{
+  await refreshOfflineState().catch(()=>{});
+  setBusy(false);
+ }
+}
+
+async function recoverOfflineAuthority(){
+ if(busy||!token)return;
+
+ setBusy(true);
+
+ try{
+  setOfflineState(
+   await window.pos.offlineRecover(token)
+  );
+  setStatus('Offline authorization status recovered.');
+ }catch(e){
+  setStatus(String(e));
+ }finally{
+  setBusy(false);
+ }
+}
+
+async function sealOfflineAuthority(){
+ if(busy)return;
+
+ if(!window.confirm(
+  'Seal the offline journal? No further offline sales will be allowed.'
+ ))return;
+
+ try{
+  setOfflineState(await window.pos.offlineSeal());
+  setStatus('Offline journal sealed.');
+ }catch(e){
+  setStatus(String(e));
+ }
+}
+
+async function reconcileOfflineAuthority(){
+ if(busy)return;
+
+ setBusy(true);
+
+ try{
+
+  const managerToken=await offlineManagerToken();
+
+  await window.pos.offlineReconcile(
+   managerToken,
+   offlineNote
+  );
+
+  await refreshOfflineState();
+  setOfflineNote('');
+  setStatus('Central offline reconciliation completed.');
+
+ }catch(e){
+  setStatus(String(e));
+ }finally{
+  setBusy(false);
+ }
+}
+
 const[clearanceQuote,setClearanceQuote]=useState<any>(null);
 const[clearanceSignature,setClearanceSignature]=useState('');
 const[clearanceBusy,setClearanceBusy]=useState(false);
@@ -41,7 +273,9 @@ async function request(path:string,method='GET',body?:unknown){
   }
 
   const res=await fetch(api.replace(/\/$/,'')+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined});const data=await res.json().catch(()=>({}));if(!res.ok)throw Error('HTTP '+res.status+': '+(Array.isArray(data.message)?data.message.join(', '):data.message||'Request failed'));return data;}
-async function login(){setBusy(true);try{const data=await request('/auth/login','POST',{email,password});setToken(data.accessToken);authBlockedRef.current=false;setStatus('Logged in. Set branch and device, then open shift.');}catch(e){setStatus(String(e));}finally{setBusy(false);}}
+async function login(){setBusy(true);try{const data=await request('/auth/login','POST',{email,password});await window.pos.offlineVerifyCashier(data.accessToken);
+setToken(data.accessToken);
+authBlockedRef.current=false;setStatus('Logged in. Set branch and device, then open shift.');}catch(e){setStatus(String(e));}finally{setBusy(false);}}
 async function loadBranches(){setBusy(true);try{const rows=await request('/inventory/locations');const list=Array.isArray(rows)?rows:(rows?.locations||[]);setBranches(list.filter((r:any)=>r.type==='BRANCH'&&r.active));setStatus('Branches loaded. Select the branch assigned to this terminal.');}catch(e){setStatus('Unable to load branches: '+String(e));}finally{setBusy(false);}}
 async function registerDevice(){if(!token){setStatus('Sign in before registering a device');return;}if(!location){setStatus('Select a branch first');return;}if(!/^[A-Z0-9_-]{3,50}$/.test(deviceCode)){setStatus('Device code must be 3–50 uppercase letters, digits, underscores or hyphens');return;}if(device){setStatus('This terminal already has a registered device ID. Do not create another without administrator approval.');return;}setBusy(true);try{const created=await request('/pos/devices','POST',{code:deviceCode,locationId:location});if(!created?.id)throw new Error('Server did not return a device ID');setDevice(created.id);await window.pos.setConfig('deviceId',created.id);await window.pos.setConfig('locationId',location);await window.pos.setConfig('apiUrl',api);setStatus('POS device registered and saved. Open a cashier shift next.');}catch(e){setStatus('Device registration failed: '+String(e));}finally{setBusy(false);}}
 // R10_3D24A_DESKTOP_SHIFT_RECOVERY
@@ -307,7 +541,7 @@ try{
  return;
 }
 
-if(!silent)setBusy(true);let ok=0,conflicts=0;try{for(const row of await window.pos.pendingSales()){try{const result=await recoverPendingSale(row,device,request);if(result.status==='ACCEPTED'){await window.pos.setSaleResult(row.id,'ACCEPTED');ok++;}else if(result.status==='STOCK_CONFLICT'){await window.pos.setSaleResult(row.id,'STOCK_CONFLICT',result.conflictReason ?? undefined);conflicts++;}else await window.pos.setSaleResult(row.id,'PENDING','Unexpected server status');}catch(e){await window.pos.setSaleResult(row.id,'PENDING',String(e));if(/Unauthorized|HTTP 401/i.test(String(e))){authBlockedRef.current=true;setStatus('POS sync paused: session unauthorized. Sign in again under Setup & shift. Local sales are preserved.');}else if(!silent)setStatus('Sync paused: '+String(e));break;}}await refreshHistory();if(!silent||ok||conflicts)if(!authBlockedRef.current)setStatus(`Sync complete: ${ok} accepted, ${conflicts} stock conflicts. Pending items remain queued.`);}catch(e){if(!silent)setStatus('Sync failed: '+String(e));}finally{syncingRef.current=false;if(!silent)setBusy(false);}}
+if(!silent)setBusy(true);let ok=0,conflicts=0;try{for(const row of await window.pos.pendingSales()){try{const result=await recoverPendingSale(row,device,request,token);if(result.status==='ACCEPTED'){await window.pos.setSaleResult(row.id,'ACCEPTED');ok++;}else if(result.status==='STOCK_CONFLICT'){await window.pos.setSaleResult(row.id,'STOCK_CONFLICT',result.conflictReason ?? undefined);conflicts++;}else await window.pos.setSaleResult(row.id,'PENDING','Unexpected server status');}catch(e){await window.pos.setSaleResult(row.id,'PENDING',String(e));if(/Unauthorized|HTTP 401/i.test(String(e))){authBlockedRef.current=true;setStatus('POS sync paused: session unauthorized. Sign in again under Setup & shift. Local sales are preserved.');}else if(!silent)setStatus('Sync paused: '+String(e));break;}}await refreshHistory();if(!silent||ok||conflicts)if(!authBlockedRef.current)setStatus(`Sync complete: ${ok} accepted, ${conflicts} stock conflicts. Pending items remain queued.`);}catch(e){if(!silent)setStatus('Sync failed: '+String(e));}finally{syncingRef.current=false;if(!silent)setBusy(false);}}
 useEffect(()=>{if(!token||!autoSync)return;const timer=window.setInterval(()=>{if(navigator.onLine&&!authBlockedRef.current)void sync(true);},30000);const onReconnect=()=>{void sync(true);};window.addEventListener('online',onReconnect);return()=>{window.clearInterval(timer);window.removeEventListener('online',onReconnect);};},[token,api,autoSync,device,location,tab]);
 // R10_3D22_BARCODE_SEARCH
 const searchRef=useRef<HTMLInputElement>(null);
@@ -1035,13 +1269,67 @@ async function validateRetailCheckout(){
 async function complete(){
  if(checkoutLockRef.current||busy)return;
 
- // R10_3D25_OFFLINE_AUTHORIZATION_GATE
- if(!navigator.onLine){
-  setStatus('Offline checkout is not authorized. Reconnect before collecting payment.');
+ // R10_3D25_AUTHORIZED_OFFLINE_CHECKOUT
+
+ const offlineCheckout=offlineCheckoutMode;
+
+ if(!navigator.onLine&&!offlineCheckout){
+  setStatus(
+   'Connection unavailable. Enable authorized offline checkout before collecting cash.'
+  );
   return;
  }
 
- if(!token||authBlockedRef.current){
+ if(offlineCheckout){
+
+  const authority=await window.pos.offlineSnapshot();
+
+  if(
+   !authority||
+   authority.status!=='ACTIVE'||
+   authority.expired||
+   authority.deviceId!==device||
+   authority.locationId!==location||
+   authority.shiftId!==shift
+  ){
+   setStatus('Valid terminal-bound offline authorization required.');
+   return;
+  }
+
+  if(
+   tender!=='CASH'||
+   selectedCustomer||
+   promoCode.trim()||
+   promoQuote||
+   clearanceQuote
+  ){
+   setStatus(
+    'Offline checkout permits standard cash sales only. Remove customer, promotion and clearance selections.'
+   );
+   return;
+  }
+
+  for(const line of cart){
+
+   const allocation=authority.allocations.find(
+    x=>x.variantId===line.item.id
+   );
+
+   if(
+    !allocation||
+    line.qty>allocation.remainingQty||
+    Math.round(line.item.price*100)!==
+     Math.round(Number(allocation.authorizedPrice)*100)
+   ){
+    setStatus(
+     'Offline allocation or authorized price mismatch: '+line.item.sku
+    );
+    return;
+   }
+  }
+ }
+
+ if(!token||(!offlineCheckout&&authBlockedRef.current)){
   setStatus('Sign in again before recording a sale.');
   return;
  }
@@ -1087,8 +1375,34 @@ if(!shift||!device||!cart.length){setStatus('Open a shift and add products first
   ?(Math.round(Number(cashReceived)*100)-totalCents)/100
   :0;
 
+ const offlinePayload:SalePayload={
+  offline:true,
+  deviceId:device,
+  shiftId:shift,
+  lines:cart.map(line=>({
+   variantId:line.item.id,
+   quantity:line.qty,
+   unitPrice:line.item.price
+  })),
+  tenders:[{
+   type:'CASH',
+   amount:totalCents/100
+  }]
+ };
+
+ if(offlineCheckout){
+  try{
+   await window.pos.offlinePreflight(offlinePayload);
+  }catch(error){
+   setStatus(String(error));
+   return;
+  }
+ }
+
  const confirmed=window.confirm(
-  'CONFIRM RETAIL SALE\n\n'+
+   (offlineCheckout
+  ?'CONFIRM AUTHORIZED OFFLINE CASH SALE\nProvisional receipt; central acceptance pending.\n\n'
+  :'CONFIRM RETAIL SALE\n\n')+
   'Total: '+money(totalCents/100)+'\n'+
   'Cash payment: '+money(cashCents/100)+'\n'+
   'Card payment: '+money(cardCents/100)+'\n'+
@@ -1108,12 +1422,22 @@ if(!shift||!device||!cart.length){setStatus('Open a shift and add products first
 setBusy(true);
 
 try{
- if(!await validateRetailCheckout()){
+ if(!offlineCheckout&&!await validateRetailCheckout()){
   setStatus('Checkout cancelled. Cart preserved.');
   return;
  }
 
- const payload:SalePayload={...(selectedCustomer?{customerId:selectedCustomer.id}:{}),deviceId:device,shiftId:shift,lines:cart.map(l=>({variantId:l.item.id,quantity:l.qty,unitPrice:l.item.price})),tenders:[...(cashCents>0?[{type:'CASH' as const,amount:cashCents/100}]:[]),...(cardCents>0?[{type:'CARD' as const,amount:cardCents/100,reference:reference.trim()}]:[])]};const id=await window.pos.saveSale(payload);setCart([]);setPromoQuote(null);setPromoCode('');setSelectedCustomer(null);setCustomerMatches([]);setCustomerQuery('');setReference('');setCashAmount('0');setCashReceived('');await refreshHistory();setStatus('Sale '+id.slice(0,8)+' saved locally. HQ acceptance is separate.');if(token&&!authBlockedRef.current)window.setTimeout(()=>void sync(true),250);}catch(e){setStatus(String(e));}finally{checkoutLockRef.current=false;setBusy(false);}}
+ const payload:SalePayload={...(selectedCustomer?{customerId:selectedCustomer.id}:{}),deviceId:device,shiftId:shift,lines:cart.map(l=>({variantId:l.item.id,quantity:l.qty,unitPrice:l.item.price})),tenders:[...(cashCents>0?[{type:'CASH' as const,amount:cashCents/100}]:[]),...(cardCents>0?[{type:'CARD' as const,amount:cardCents/100,reference:reference.trim()}]:[])]};const id=await window.pos.saveSale(
+ offlineCheckout?offlinePayload:payload
+);
+
+if(offlineCheckout){
+ await refreshOfflineState().catch(()=>{});
+}setCart([]);setPromoQuote(null);setPromoCode('');setSelectedCustomer(null);setCustomerMatches([]);setCustomerQuery('');setReference('');setCashAmount('0');setCashReceived('');await refreshHistory();setStatus(
+ offlineCheckout
+  ?'Offline cash sale '+id.slice(0,8)+' recorded. Central acceptance pending.'
+  :'Sale '+id.slice(0,8)+' saved locally. HQ acceptance is separate.'
+);if(token&&!authBlockedRef.current)window.setTimeout(()=>void sync(true),250);}catch(e){setStatus(String(e));}finally{checkoutLockRef.current=false;setBusy(false);}}
 const shiftSales=useMemo(()=>history.filter(s=>{try{return JSON.parse(s.payload).shiftId===shift;}catch{return false;}}),[history,shift]);
 const accepted=shiftSales.filter(s=>s.status==='ACCEPTED');
 const shiftCash=accepted.reduce((sum,s)=>sum+JSON.parse(s.payload).tenders.filter((t:any)=>t.type==='CASH').reduce((n:number,t:any)=>n+Math.round(Number(t.amount)*100),0),0)/100;
@@ -1162,6 +1486,20 @@ async function loadShiftSummary(){
  }
 }
 async function closeShift(){
+
+ try{
+
+  if(await window.pos.offlineSnapshot()){
+   setStatus(
+    'Seal and reconcile the offline authorization before closing this shift.'
+   );
+   return;
+  }
+
+ }catch(error){
+  setStatus(String(error));
+  return;
+ }
  if(!shift||!token){
   setStatus('Sign in and open a shift first');
   return;
@@ -1347,7 +1685,197 @@ const unresolvedExchanges=exchangeRecords.filter(
  }
 }
 async function saveSettings(){await Promise.all([window.pos.setConfig('apiUrl',api),window.pos.setConfig('deviceId',device),window.pos.setConfig('locationId',location)]);setStatus('Device settings saved locally');}
-return <div className="app"><aside className="sidebar"><div className="brand"><div className="brandicon">F</div><div><strong>FOOTWEAR</strong><small>RETAIL POS</small></div></div><div className="sidehead">WORKSPACE</div><button className={tab==='sale'?'nav active':'nav'} onClick={()=>setTab('sale')}><ShoppingCart size={19}/> New sale</button><button className={tab==='history'?'nav active':'nav'} onClick={async()=>{await refreshHistory();setTab('history');}}><Receipt size={19}/> Sales & sync <span className="count">{pending}</span></button><button className={tab==='settings'?'nav active':'nav'} onClick={()=>setTab('settings')}><Settings size={19}/> Setup & shift</button><div className="sidebarbottom"><label className="hint"><input type="checkbox" checked={autoSync} onChange={e=>setAutoSync(e.target.checked)}/> Auto-sync every 30s</label><div className="connection">{online?<Wifi size={17}/>:<WifiOff size={17}/>} {online?'Network available':'Offline mode'}</div><div className="subtle">Local-first desktop · v0.1</div></div></aside><main className="main"><header><div><div className="eyebrow">BRANCH OPERATIONS</div><h1>{tab==='sale'?'New sale':tab==='history'?'Sales & synchronization':'Device setup & cashier shift'}</h1><p>Barcode-first checkout · Locally saved transactions</p></div><button className="secondary" onClick={()=>void sync(false)} disabled={busy||!token}><RefreshCw size={16}/> Sync now {pending>0?`(${pending})`:''}</button></header>{financialSyncMessage&&(
+return <div className="app"><aside className="sidebar"><div className="brand"><div className="brandicon">F</div><div><strong>FOOTWEAR</strong><small>RETAIL POS</small></div></div><div className="sidehead">WORKSPACE</div><button className={tab==='sale'?'nav active':'nav'} onClick={()=>setTab('sale')}><ShoppingCart size={19}/> New sale</button><button className={tab==='history'?'nav active':'nav'} onClick={async()=>{await refreshHistory();setTab('history');}}><Receipt size={19}/> Sales & sync <span className="count">{pending}</span></button><button className={tab==='settings'?'nav active':'nav'} onClick={()=>setTab('settings')}><Settings size={19}/> Setup & shift</button><div className="sidebarbottom"><label className="hint"><input type="checkbox" checked={autoSync} onChange={e=>setAutoSync(e.target.checked)}/> Auto-sync every 30s</label><div className="connection">{online?<Wifi size={17}/>:<WifiOff size={17}/>} {online?'Network available':'Offline mode'}</div><div className="subtle">Local-first desktop · v0.1</div></div></aside><main className="main"><header><div><div className="eyebrow">BRANCH OPERATIONS</div><h1>{tab==='sale'?'New sale':tab==='history'?'Sales & synchronization':'Device setup & cashier shift'}</h1><p>Barcode-first checkout · Locally saved transactions</p></div><button className="secondary" onClick={()=>void sync(false)} disabled={busy||!token}><RefreshCw size={16}/> Sync now {pending>0?`(${pending})`:''}</button></header>{tab==='sale'&&(
+ <section className="panel">
+  <h3>Checkout connectivity</h3>
+
+  <label>
+   <input
+    type="checkbox"
+    checked={offlineCheckoutMode}
+    disabled={
+     busy||
+     (!offlineCheckoutMode&&(
+      !token||
+      offlineState?.status!=='ACTIVE'||
+      offlineState.expired
+     ))
+    }
+    onChange={e=>{
+     setOfflineCheckoutMode(e.target.checked);
+
+     if(e.target.checked){
+      setTender('CASH');
+      setSelectedCustomer(null);
+      setPromoCode('');
+      setPromoQuote(null);
+      setClearanceQuote(null);
+      setReference('');
+     }
+    }}
+   />
+   Authorized offline cash checkout
+  </label>
+
+  {offlineCheckoutMode&&(
+   <>
+    <p>
+     Cash only. No promotions, clearance,
+     customer loyalty or card payments.
+    </p>
+
+    <p>
+     Authorization expires: {
+      offlineState?.expiresAt
+       ?new Date(offlineState.expiresAt).toLocaleString()
+       :'Unavailable'
+     }
+    </p>
+
+    <p>
+     Remaining allocated units: {
+      offlineState?.allocations.reduce(
+       (n,line)=>n+line.remainingQty,0
+      )||0
+     }
+    </p>
+
+    <p>
+     Pending offline transactions: {
+      offlineState?.pendingCount||0
+     }
+    </p>
+   </>
+  )}
+ </section>
+)}
+{tab==='settings'&&(
+ <section className="panel">
+  <h2>Offline POS authorization</h2>
+
+  <p className="hint">
+   Manager-controlled inventory allocation.
+   Offline authorization issuance remains disabled
+   until final release approval.
+  </p>
+
+  <p>
+   Status: {offlineState?.status||'No authorization'}
+  </p>
+
+  {offlineState&&(
+   <>
+    <p>Expiry: {
+     offlineState.expiresAt
+      ?new Date(offlineState.expiresAt).toLocaleString()
+      :'Pending'
+    }</p>
+
+    <p>Transactions: {offlineState.finalSequence}</p>
+
+    <p>Pending synchronization: {
+     offlineState.pendingCount
+    }</p>
+
+    <p>Declared cash: {
+     money(offlineState.cashTotal)
+    }</p>
+
+    <table>
+     <thead>
+      <tr>
+       <th>Variant</th>
+       <th>Allocated</th>
+       <th>Sold</th>
+       <th>Remaining</th>
+       <th>Price</th>
+      </tr>
+     </thead>
+     <tbody>
+      {offlineState.allocations.map(line=>(
+       <tr key={line.variantId}>
+        <td>{
+         items.find(x=>x.id===line.variantId)?.sku||
+         line.variantId
+        }</td>
+        <td>{line.allocatedQty}</td>
+        <td>{line.locallyConsumedQty}</td>
+        <td>{line.remainingQty}</td>
+        <td>{money(Number(line.authorizedPrice))}</td>
+       </tr>
+      ))}
+     </tbody>
+    </table>
+   </>
+  )}
+
+  <label>Manager email
+   <input
+    value={offlineManagerEmail}
+    onChange={e=>setOfflineManagerEmail(e.target.value)}
+   />
+  </label>
+
+  <label>Manager password
+   <input
+    type="password"
+    autoComplete="off"
+    value={offlineManagerPassword}
+    onChange={e=>setOfflineManagerPassword(e.target.value)}
+   />
+  </label>
+
+  <label>Requested allocations: SKU and quantity per line
+   <textarea
+    value={offlineAllocationText}
+    onChange={e=>setOfflineAllocationText(e.target.value)}
+    placeholder="SKU-001 2"
+   />
+  </label>
+
+  <button
+   disabled={
+    busy||!online||!token||!shift||
+    (!!offlineState&&offlineState.status!=='REQUESTED')
+   }
+   onClick={()=>void issueOfflineAuthority()}
+  >
+   Request offline authorization
+  </button>
+
+  <button
+   disabled={busy||!online||!token||!offlineState}
+   onClick={()=>void recoverOfflineAuthority()}
+  >
+   Recover central authorization
+  </button>
+
+  <button
+   disabled={busy||offlineState?.status!=='ACTIVE'}
+   onClick={()=>void sealOfflineAuthority()}
+  >
+   Seal offline journal
+  </button>
+
+  <label>Reconciliation note
+   <input
+    value={offlineNote}
+    onChange={e=>setOfflineNote(e.target.value)}
+   />
+  </label>
+
+  <button
+   disabled={
+    busy||!online||
+    offlineState?.status!=='SEALED'||
+    offlineState.pendingCount!==0
+   }
+   onClick={()=>void reconcileOfflineAuthority()}
+  >
+   Manager reconciliation
+  </button>
+ </section>
+)}{financialSyncMessage&&(
  <div className="notice" role="status">
   {financialSyncMessage}
   <button onClick={()=>setFinancialSyncMessage('')}>Dismiss</button>
@@ -1405,7 +1933,7 @@ return <div className="app"><aside className="sidebar"><div className="brand"><d
 >
  Refresh clearance reconciliation status
 </button>
-<button onClick={closeShift} disabled={busy||!token||!shift||queued.length>0||(conflicted.length>0&&!reviewAcknowledged)}>Close shift on central server</button></section><section className="panel"><h2>4. Offline product catalog</h2><p>Download the active product variants while connected. Barcodes and prices will remain available offline.</p><div className="bigstat">{items.length}</div><div className="hint">Cached product variants</div><button onClick={cacheCatalog} disabled={busy||!token}><Package size={16}/> Refresh product catalog</button></section></div>}
+<button onClick={closeShift} disabled={busy||!token||!shift||!!offlineState||queued.length>0||(conflicted.length>0&&!reviewAcknowledged)}>Close shift on central server</button></section><section className="panel"><h2>4. Offline product catalog</h2><p>Download the active product variants while connected. Barcodes and prices will remain available offline.</p><div className="bigstat">{items.length}</div><div className="hint">Cached product variants</div><button onClick={cacheCatalog} disabled={busy||!token}><Package size={16}/> Refresh product catalog</button></section></div>}
 {tab==='sale'&&<div className="salegrid"><section className="panel" style={{gridColumn:'1 / -1'}}>
 <h2>Checkout preflight (online, advisory)</h2>
 <button className="secondary" disabled={busy||!token||!cart.length} onClick={()=>void checkCheckout()}>Check HQ prices and branch stock</button>
@@ -1712,6 +2240,6 @@ UNKNOWN and PREPARED attempts must be reconciled.
     or collect customer payment again without reconciliation.
   </p>
 }
-<div className="tablewrap"><table><thead><tr><th>Local sale</th><th>Created</th><th>Total</th><th>Status</th><th>Details</th><th>Receipt</th></tr></thead><tbody>{history.filter(s=>historyFilter==='ALL'||s.status===historyFilter).map(s=><tr key={s.id}><td>{s.id.slice(0,8)}…</td><td>{new Date(s.created_at).toLocaleString()}</td><td>{money(JSON.parse(s.payload).tenders.reduce((n:number,t:any)=>n+t.amount,0))}</td><td><span className={'status '+s.status.toLowerCase()}>{s.status}</span></td><td>{s.error||'—'}</td><td><button className="secondary" onClick={async()=>{try{const result=await window.pos.printReceipt(s.id);if(!result.success)setStatus('Print cancelled or failed: '+(result.reason||''));}catch(e){setStatus(String(e));}}}>Print</button></td></tr>)}</tbody></table>{!history.filter(s=>historyFilter==='ALL'||s.status===historyFilter).length&&<div className="empty">No transactions match this filter</div>}</div></section>}
+<div className="tablewrap"><table><thead><tr><th>Local sale</th><th>Created</th><th>Total</th><th>Status</th><th>Details</th><th>Receipt</th></tr></thead><tbody>{history.filter(s=>historyFilter==='ALL'||s.status===historyFilter).map(s=><tr key={s.id}><td>{s.id.slice(0,8)}…</td><td>{new Date(s.created_at).toLocaleString()}</td><td>{money(JSON.parse(s.payload).tenders.reduce((n:number,t:any)=>n+t.amount,0))}</td><td><span className={'status '+s.status.toLowerCase()}>{s.status}</span></td><td>{s.error||'—'}</td><td><button className="secondary" onClick={async()=>{try{const result=await window.pos.printReceipt(s.id);if(!result.success)setStatus('Print cancelled or failed: '+(result.reason||''));}catch(e){setStatus(String(e));}}}>{s.status==="PENDING"?"Print provisional if authorized":"Print"}</button></td></tr>)}</tbody></table>{!history.filter(s=>historyFilter==='ALL'||s.status===historyFilter).length&&<div className="empty">No transactions match this filter</div>}</div></section>}
 </main></div>}
 createRoot(document.getElementById('root')!).render(<App/>);

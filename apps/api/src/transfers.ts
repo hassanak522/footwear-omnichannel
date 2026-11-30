@@ -253,7 +253,7 @@ export class TransfersService {
    }
    for(const item of [...t.items].sort((a,b)=>a.variantId.localeCompare(b.variantId))){
     const b=await this.lockBalance(tx,t.sourceId,item.variantId);
-    if(b.onHand-b.reservedOnline-b.reservedReplenish-b.quarantined-b.safetyBuffer<item.requestedQty)throw new ConflictException(`Insufficient stock for ${item.variantId}`);
+    if(b.onHand-b.reservedOnline-b.reservedReplenish-b.reservedOffline-b.quarantined-b.safetyBuffer<item.requestedQty)throw new ConflictException(`Insufficient stock for ${item.variantId}`);
     await tx.stockBalance.update({where:{id:b.id},data:{reservedReplenish:{increment:item.requestedQty},version:{increment:1}}});
    }
    const result=await tx.stockTransfer.update({where:{id},data:{status:'APPROVED'},include:{items:true}});
@@ -278,7 +278,7 @@ export class TransfersService {
      b.reservedReplenish<item.requestedQty ||
      b.onHand<
       b.reservedOnline+
-      b.reservedReplenish+
+      b.reservedReplenish+b.reservedOffline+
       b.quarantined+
       b.safetyBuffer
     ){

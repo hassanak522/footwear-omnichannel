@@ -174,7 +174,38 @@ CREATE TABLE IF NOT EXISTS exchange_attempts (
  persist();
 }
 
+// R10_3D25_PERSISTENCE_FAILURE_GUARD
+
+let persistenceFailure=false;
+
+function assertPersistenceHealthy(){
+ if(persistenceFailure){
+  throw Error(
+   'Local database persistence failed. Stop checkout and restart for recovery.'
+  );
+ }
+}
+
 function persist(){
+
+ assertPersistenceHealthy();
+
+ try{
+  persistDatabase();
+ }catch(error){
+  persistenceFailure=true;
+
+  console.error(
+   '[POS] Financial persistence failure'
+  );
+
+  throw Error(
+   'Local storage failure. Do not collect additional payments. Restart and reconcile the journal.'
+  );
+ }
+}
+
+function persistDatabase(){
  const file=databaseFile();
  const temp=file+'.tmp';
  const backup=file+'.bak';
@@ -280,8 +311,407 @@ if (process.env.POS_QA_MODE === '1') {
     }
   );
 }
-session.defaultSession.webRequest.onHeadersReceived((details,callback)=>{if(details.resourceType==='mainFrame'){callback({responseHeaders:{...details.responseHeaders,'Content-Security-Policy':[`default-src 'self'; script-src 'self'${process.env.POS_QA_MODE === '1' ? " 'sha256-Z2/iFzh9VMlVkEOar1f/oSHWwQk3ve1qk/C2WdsC4Xk='" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://royal-step-api-production.up.railway.app${app.isPackaged ? '' : ' http://127.0.0.1:3001 http://localhost:3001'}${process.env.POS_QA_MODE === '1' ? ' http://127.0.0.1:3002 http://localhost:3002' : ''}; object-src 'none'; base-uri 'none'; form-action 'none'`]}});}else callback({responseHeaders:details.responseHeaders});});await init();ipcMain.handle('config:get',(_,k)=>readConfig(k));ipcMain.handle('config:set',(_,k,v)=>{if(!['apiUrl','deviceId','locationId','shiftId','session'].includes(k))throw Error('Invalid setting');saveConfig(k,v);return true;});ipcMain.handle('catalog:list',()=>rows('SELECT * FROM catalog ORDER BY title,size,color'));ipcMain.handle('catalog:replace',(_,items)=>{if(!Array.isArray(items)||items.length>100000)throw Error('Invalid catalog');db.run('BEGIN');try{db.run('DELETE FROM catalog');for(const i of items){if(!i.id||!i.barcode||!Number.isFinite(Number(i.price)))throw Error('Invalid product variant');db.run('INSERT INTO catalog VALUES (?,?,?,?,?,?,?)',[i.id,i.barcode,i.sku,i.title,i.size,i.color,Number(i.price)]);}db.run('COMMIT');persist();return items.length;}catch(e){db.run('ROLLBACK');throw e;}});/* R10_1_STANDARD_SALE_INTEGRITY */
+session.defaultSession.webRequest.onHeadersReceived((details,callback)=>{if(details.resourceType==='mainFrame'){callback({responseHeaders:{...details.responseHeaders,'Content-Security-Policy':[`default-src 'self'; script-src 'self'${process.env.POS_QA_MODE === '1' ? " 'sha256-Z2/iFzh9VMlVkEOar1f/oSHWwQk3ve1qk/C2WdsC4Xk='" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://royal-step-api-production.up.railway.app${app.isPackaged ? '' : ' http://127.0.0.1:3001 http://localhost:3001'}${process.env.POS_QA_MODE === '1' ? ' http://127.0.0.1:3002 http://localhost:3002' : ''}; object-src 'none'; base-uri 'none'; form-action 'none'`]}});}else callback({responseHeaders:details.responseHeaders});});await init();ipcMain.handle('config:get',(_,k)=>readConfig(k));ipcMain.handle('config:set',(_,k,v)=>{if(!['apiUrl','deviceId','locationId','shiftId','session'].includes(k))throw Error('Invalid setting');if(
+ ['deviceId','locationId','shiftId'].includes(k)&&
+ offlineAuthority.snapshot()&&
+ readConfig(k)!==v
+){
+ throw Error(
+  'Reconcile offline authorization before changing terminal configuration'
+ );
+}
+saveConfig(k,v);return true;});ipcMain.handle('catalog:list',()=>rows('SELECT * FROM catalog ORDER BY title,size,color'));ipcMain.handle('catalog:replace',(_,items)=>{if(!Array.isArray(items)||items.length>100000)throw Error('Invalid catalog');db.run('BEGIN');try{db.run('DELETE FROM catalog');for(const i of items){if(!i.id||!i.barcode||!Number.isFinite(Number(i.price)))throw Error('Invalid product variant');db.run('INSERT INTO catalog VALUES (?,?,?,?,?,?,?)',[i.id,i.barcode,i.sku,i.title,i.size,i.color,Number(i.price)]);}db.run('COMMIT');persist();return items.length;}catch(e){db.run('ROLLBACK');throw e;}});/* R10_1_STANDARD_SALE_INTEGRITY */
+const offlineAuthority=require('./offline-authority.cjs')({
+ db,rows,persist,readConfig
+});
+
+// R10_3D25_SECURE_OFFLINE_TRANSPORT
+
+async function offlineApi(path,token,body){
+
+ if(
+  typeof token!=='string'||
+  token.length<20||
+  token.length>8192
+ ){
+  throw Error('Authenticated central session required');
+ }
+
+ const base=
+  process.env.POS_QA_MODE==='1'
+   ?'http://127.0.0.1:3002/api/v1'
+   :'https://royal-step-api-production.up.railway.app/api/v1';
+
+ const permitted=new Set([
+  '/pos/offline/authorizations',
+  '/pos/offline/authorizations/recover',
+  '/pos/offline/authorizations/reconcile',
+  '/pos/sales/sync'
+ ]);
+
+ if(!permitted.has(path)){
+  throw Error('Invalid offline API operation');
+ }
+
+ if(
+  process.env.POS_QA_MODE==='1'&&
+  fs.existsSync(
+   require('node:path').join(
+    app.getPath('userData'),
+    'M114E_QA_OFFLINE.flag'
+   )
+  )
+ ){
+  throw Error('QA_SIMULATED_OFFLINE');
+ }
+
+ const response=await fetch(base+path,{
+  method:'POST',
+  redirect:'error',
+  headers:{
+   'Content-Type':'application/json',
+   Authorization:'Bearer '+token
+  },
+  body:JSON.stringify(body),
+  signal:AbortSignal.timeout(30000)
+ });
+
+ const result=await response.json().catch(()=>null);
+
+ if(!response.ok){
+  throw Error('HTTP '+response.status+
+   ': Offline central operation rejected');
+ }
+
+ if(!result||typeof result!=='object'){
+  throw Error('Invalid central response');
+ }
+
+ return result;
+}
+
+let offlineOperationBusy=false;
+
+async function exclusiveOfflineOperation(operation){
+
+ assertPersistenceHealthy();
+ if(offlineOperationBusy){
+  throw Error('Another offline operation is in progress');
+ }
+
+ offlineOperationBusy=true;
+
+ try{
+  return await operation();
+ }finally{
+  offlineOperationBusy=false;
+ }
+}
+
+ipcMain.handle('offline:issue',(_,token,allocations)=>
+ exclusiveOfflineOperation(async()=>{
+
+  const request=offlineAuthority.prepare(allocations);
+
+  const response=await offlineApi(
+   '/pos/offline/authorizations',
+   token,
+   request
+  );
+
+  return offlineAuthority.activate(response);
+ })
+);
+
+ipcMain.handle('offline:snapshot',()=>
+ offlineAuthority.snapshot()
+);
+
+ipcMain.handle('offline:recover',(_,token)=>
+ exclusiveOfflineOperation(async()=>{
+
+  const response=await offlineApi(
+   '/pos/offline/authorizations/recover',
+   token,
+   offlineAuthority.recoveryRequest()
+  );
+
+  const local=offlineAuthority.snapshot();
+
+  if(!local||
+     response.authorizationId!==local.authorizationId){
+   throw Error('Central authorization identity mismatch');
+  }
+
+  if(local.status==='REQUESTED'){
+   return offlineAuthority.activate(response);
+  }
+
+  if(response.status==='RECONCILED'){
+   const transactions=response.transactions||[];
+
+   if(!Array.isArray(transactions)){
+    throw Error('Invalid central transaction register');
+   }
+
+   const finalSequence=transactions.reduce(
+    (n,x)=>Math.max(n,Number(x.sequence)),0
+   );
+
+   const cashTotal=transactions.reduce(
+    (n,x)=>n+Math.round(Number(x.cashTotal)*100),0
+   )/100;
+
+   offlineAuthority.markReconciled({
+    authorizationId:local.authorizationId,
+    status:'RECONCILED',
+    finalSequence,
+    cashTotal
+   });
+
+   return null;
+  }
+
+  if(
+   response.status!=='ISSUED'||
+   response.expired
+  ){
+   offlineAuthority.seal();
+  }
+
+  return offlineAuthority.snapshot();
+ })
+);
+
+ipcMain.handle('offline:sync',(_,id,token)=>
+ exclusiveOfflineOperation(async()=>{
+
+  const payload=offlineAuthority.syncPayload(id);
+
+  if(!payload)return null;
+
+  const result=await offlineApi(
+   '/pos/sales/sync',
+   token,
+   payload
+  );
+
+  if(
+   result.localSaleId!==id||
+   result.status!=='ACCEPTED'
+  ){
+   throw Error('Offline sale not authoritatively accepted');
+  }
+
+  return {
+   localSaleId:id,
+   status:'ACCEPTED'
+  };
+ })
+);
+
+ipcMain.handle('offline:seal',()=>{
+ assertPersistenceHealthy();
+
+ if(offlineOperationBusy){
+  throw Error('Offline operation already in progress');
+ }
+
+ return offlineAuthority.seal();
+});
+
+ipcMain.handle('offline:reconcile',(_,token,note)=>
+ exclusiveOfflineOperation(async()=>{
+
+  const request=
+   offlineAuthority.reconciliationRequest(note);
+
+  const response=await offlineApi(
+   '/pos/offline/authorizations/reconcile',
+   token,
+   request
+  );
+
+  offlineAuthority.markReconciled(response);
+
+  return true;
+ })
+);
+
+// R10_3D25_VERIFIED_CASHIER_CHECKOUT
+
+let verifiedCashier=null;
+
+function clearVerifiedCashier(){
+ verifiedCashier=null;
+}
+
+async function verifyCashierSession(token){
+
+ assertPersistenceHealthy();
+
+ clearVerifiedCashier();
+
+ if(
+  typeof token!=='string'||
+  token.length<20||
+  token.length>8192
+ ){
+  throw Error('Authenticated cashier session required');
+ }
+
+ const base=
+  process.env.POS_QA_MODE==='1'
+   ?'http://127.0.0.1:3002/api/v1'
+   :'https://royal-step-api-production.up.railway.app/api/v1';
+
+ const response=await fetch(base+'/auth/session',{
+  method:'GET',
+  redirect:'error',
+  headers:{
+   Authorization:'Bearer '+token
+  },
+  signal:AbortSignal.timeout(15000)
+ });
+
+ if(!response.ok){
+  throw Error('Cashier session verification failed');
+ }
+
+ const principal=await response.json();
+
+ if(
+  principal.authenticated!==true||
+  typeof principal.userId!=='string'||
+  !Array.isArray(principal.roles)||
+  !Array.isArray(principal.locations)
+ ){
+  throw Error('Invalid authenticated cashier identity');
+ }
+
+ const locationId=readConfig('locationId');
+
+ if(
+  locationId&&
+  !principal.roles.includes('SUPER_ADMIN')&&
+  !principal.locations.includes(locationId)
+ ){
+  throw Error('Cashier is not assigned to this branch');
+ }
+
+ verifiedCashier={
+  userId:principal.userId,
+  roles:principal.roles,
+  locations:principal.locations,
+  verifiedAt:Date.now(),
+  monotonicAt:process.hrtime.bigint(),
+  lastObservedTime:Date.now()
+ };
+
+ return {userId:verifiedCashier.userId};
+}
+
+function assertOfflineCashier(){
+
+ assertPersistenceHealthy();
+
+ if(offlineOperationBusy){
+  throw Error('Offline authorization operation in progress');
+ }
+
+ const state=offlineAuthority.snapshot();
+
+ if(
+  !state||
+  state.status!=='ACTIVE'||
+  state.expired
+ ){
+  throw Error('Valid offline authorization required');
+ }
+
+ if(
+  !verifiedCashier||
+  verifiedCashier.userId!==state.cashierId
+ ){
+  throw Error(
+   'Reconnect and authenticate the authorized cashier'
+  );
+ }
+
+ if(
+  !verifiedCashier.roles.includes('SUPER_ADMIN')&&
+  !verifiedCashier.locations.includes(state.locationId)
+ ){
+  throw Error('Cashier branch access denied');
+ }
+
+ const now=Date.now();
+
+ const elapsed=Number(
+  process.hrtime.bigint()-verifiedCashier.monotonicAt
+ )/1000000;
+
+ const expectedTime=
+  verifiedCashier.verifiedAt+elapsed;
+
+ if(
+  now<verifiedCashier.lastObservedTime||
+  Math.abs(now-expectedTime)>5000
+ ){
+  clearVerifiedCashier();
+
+  throw Error(
+   'System clock changed. Reconnect and authenticate again.'
+  );
+ }
+
+ verifiedCashier.lastObservedTime=now;
+
+ const issued=Date.parse(state.issuedAt);
+ const expiry=Date.parse(state.expiresAt);
+
+ if(
+  !Number.isFinite(issued)||
+  !Number.isFinite(expiry)||
+  now<issued||
+  now>=expiry||
+  expectedTime>=expiry||
+  elapsed>=4*60*60*1000
+ ){
+  throw Error('Offline authorization has expired');
+ }
+
+ return state;
+}
+
+ipcMain.handle(
+ 'offline:verify-cashier',
+ (_,token)=>verifyCashierSession(token)
+);
+
+ipcMain.handle(
+ 'offline:clear-cashier',
+ ()=>{
+  clearVerifiedCashier();
+  return true;
+ }
+);
+
+ipcMain.handle(
+ 'offline:preflight',
+ (_,payload)=>{
+
+  assertOfflineCashier();
+
+  offlineAuthority.prepareSale(payload);
+
+  return true;
+ }
+);
+
 ipcMain.handle('sales:save',(_,payload)=>{
+
+ assertPersistenceHealthy();
  if(!payload||typeof payload!=='object')
   throw Error('Invalid sale payload');
 
@@ -357,10 +787,40 @@ ipcMain.handle('sales:save',(_,payload)=>{
     tenderCents!==totalCents)
   throw Error('Tender total does not match sale total');
 
+ const offlineRequested=payload.offline===true;
+
+ if(offlineRequested){
+  assertOfflineCashier();
+ }
+
+ const currentOfflineState=offlineAuthority.snapshot();
+
+ if(
+  currentOfflineState&&
+  currentOfflineState.status==='ACTIVE'&&
+  !offlineRequested
+ ){
+  throw Error(
+   'Seal the active offline authorization before standard checkout'
+  );
+ }
+
+ const authority=offlineRequested
+  ?offlineAuthority.prepareSale(payload)
+  :null;
+
+ const {
+  offline,
+  offlineAuthorizationToken,
+  offlineAuthorizationId,
+  offlineSequence,
+  ...standardPayload
+ }=payload;
+
  const id=crypto.randomUUID();
 
  const saved={
-  ...payload,
+  ...standardPayload,
   localSaleId:id,
   soldAt:new Date().toISOString()
  };
@@ -384,6 +844,12 @@ ipcMain.handle('sales:save',(_,payload)=>{
    [crypto.randomUUID(),id]
   );
 
+  if(authority){
+   offlineAuthority.linkSale(
+    id,saved,authority
+   );
+  }
+
   db.run('COMMIT');
   persist();
 
@@ -393,7 +859,17 @@ ipcMain.handle('sales:save',(_,payload)=>{
   throw error;
  }
 });
-ipcMain.handle('receipt:print',async(_,id)=>{const sale=rows('SELECT * FROM sales WHERE id=?',[id])[0];if(!sale)throw Error('Unknown receipt');if(sale.status!=='ACCEPTED')throw Error('Receipt unavailable until central sale acceptance');const payload=JSON.parse(sale.payload);const win=new BrowserWindow({show:false,webPreferences:{sandbox:true,nodeIntegration:false}});const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const catalog=new Map(rows('SELECT * FROM catalog').map(x=>[x.id,x]));const total=payload.tenders.reduce((n,t)=>n+Math.round(t.amount*100),0)/100;const html=`<!doctype html><html><head><meta charset="utf-8"><style>body{font:13px monospace;width:76mm;margin:5mm}table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px dashed #bbb}h2{text-align:center}</style></head><body><h2>ROYAL STEP</h2><p>Receipt: ${esc(id)}<br>Sale: ${esc(payload.soldAt)}<br>Status: ${esc(sale.status)}${payload.customerId?`<br>Customer ID: ${esc(payload.customerId.slice(0,8))}`:""}</p><table>${payload.lines.map(l=>{const v=catalog.get(l.variantId)||{};return `<tr><td>${esc(v.title||l.variantId)}<br>${esc(v.sku||'')} / ${esc(v.size||'')}</td><td>${esc(l.quantity)} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â ${esc(l.unitPrice)}</td></tr>`}).join('')}</table><h3>Total: Rs ${esc(total.toFixed(2))}</h3><p>${payload.tenders.map(t=>esc(t.type)+': Rs '+esc(t.amount)).join('<br>')}</p><p>Thank you for shopping at Royal Step.</p><hr><p style="text-align:center;font-size:10px">Software by 7Solutions<br>03313621464</p></body></html>`;await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));return new Promise(resolve=>win.webContents.print({silent:false,printBackground:false},(success,reason)=>{win.close();resolve({success,reason});}));});/* R8_01G_4B5B_CLEARANCE_LEDGER */
+ipcMain.handle('receipt:print',async(_,id)=>{
+
+ assertPersistenceHealthy();const sale=rows('SELECT * FROM sales WHERE id=?',[id])[0];if(!sale)throw Error('Unknown receipt');const provisional=
+ sale.status==='PENDING'&&
+ rows(
+  'SELECT sale_id FROM offline_sale_links WHERE sale_id=?',
+  [id]
+ ).length===1;
+
+if(sale.status!=='ACCEPTED'&&!provisional)
+ throw Error('Receipt unavailable until central sale acceptance');const payload=JSON.parse(sale.payload);const win=new BrowserWindow({show:false,webPreferences:{sandbox:true,nodeIntegration:false}});const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const catalog=new Map(rows('SELECT * FROM catalog').map(x=>[x.id,x]));const total=payload.tenders.reduce((n,t)=>n+Math.round(t.amount*100),0)/100;const html=`<!doctype html><html><head><meta charset="utf-8"><style>body{font:13px monospace;width:76mm;margin:5mm}table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px dashed #bbb}h2{text-align:center}</style></head><body><h2>ROYAL STEP</h2>${provisional?`<h3>PROVISIONAL OFFLINE RECEIPT</h3><p>Central synchronization pending.</p>`:""}<p>Receipt: ${esc(id)}<br>Sale: ${esc(payload.soldAt)}<br>Status: ${esc(sale.status)}${payload.customerId?`<br>Customer ID: ${esc(payload.customerId.slice(0,8))}`:""}</p><table>${payload.lines.map(l=>{const v=catalog.get(l.variantId)||{};return `<tr><td>${esc(v.title||l.variantId)}<br>${esc(v.sku||'')} / ${esc(v.size||'')}</td><td>${esc(l.quantity)} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â ${esc(l.unitPrice)}</td></tr>`}).join('')}</table><h3>Total: Rs ${esc(total.toFixed(2))}</h3><p>${payload.tenders.map(t=>esc(t.type)+': Rs '+esc(t.amount)).join('<br>')}</p><p>Thank you for shopping at Royal Step.</p><hr><p style="text-align:center;font-size:10px">Software by 7Solutions<br>03313621464</p></body></html>`;await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));return new Promise(resolve=>win.webContents.print({silent:false,printBackground:false},(success,reason)=>{win.close();resolve({success,reason});}));});/* R8_01G_4B5B_CLEARANCE_LEDGER */
 
 ipcMain.handle('clearance:prepare',(_,payload)=>{
  if(
@@ -1437,7 +1913,18 @@ ipcMain.handle('discounted:receipt',async(_,id)=>{
  await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
  return new Promise(resolve=>win.webContents.print({silent:false,printBackground:false},(success,reason)=>{win.close();resolve({success,reason})}));
 });
-ipcMain.handle('sales:list',()=>rows('SELECT id,status,created_at,error,payload FROM sales ORDER BY created_at DESC LIMIT 100'));ipcMain.handle('sales:pending',()=>rows('SELECT s.id,s.payload,o.attempts FROM sales s JOIN outbox o ON o.sale_id=s.id ORDER BY s.created_at ASC'));ipcMain.handle('sales:result',(_,id,status,error)=>{
+ipcMain.handle('sales:list',()=>rows('SELECT id,status,created_at,error,payload FROM sales ORDER BY created_at DESC LIMIT 100'));ipcMain.handle('sales:pending',()=>rows('SELECT s.id,s.payload,o.attempts FROM sales s JOIN outbox o ON o.sale_id=s.id LEFT JOIN offline_sale_links l ON l.sale_id=s.id ORDER BY CASE WHEN l.sequence IS NULL THEN 1 ELSE 0 END,l.authorization_id,l.sequence,s.created_at ASC,s.id ASC'));ipcMain.handle('sales:result',(_,id,status,error)=>{
+ if(
+  status==='STOCK_CONFLICT'&&
+  rows(
+   'SELECT sale_id FROM offline_sale_links WHERE sale_id=?',
+   [id]
+  ).length
+ ){
+  throw Error(
+   'Offline transaction must remain pending until authoritative acceptance'
+  );
+ }
  if(!['ACCEPTED','STOCK_CONFLICT','PENDING'].includes(status))throw Error('Invalid status');
  const sale=rows('SELECT status FROM sales WHERE id=?',[id])[0];
  if(!sale)throw Error('Unknown sale ID');

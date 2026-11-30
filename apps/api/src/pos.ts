@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { BadRequestException, Body, ConflictException, Controller, Query, ForbiddenException, NotFoundException, Get, Injectable, Param, Post, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
@@ -42,6 +42,97 @@ export async function withPosTransactionRetry<T>(
 
   throw new ConflictException('POS transaction could not complete.');
 }
+
+// R10_3D25_OFFLINE_AUTHORIZATION_CONTRACT
+
+class OfflineAllocationRequestDto {
+ @IsUUID()
+ variantId!:string;
+
+ @IsInt()
+ @Min(1)
+ quantity!:number;
+}
+
+class IssueOfflineAuthorizationDto {
+ @IsUUID()
+ authorizationId!:string;
+
+ @IsString()
+ @Matches(/^[a-f0-9]{64}$/)
+ authorizationToken!:string;
+
+ @IsUUID()
+ deviceId!:string;
+
+ @IsUUID()
+ shiftId!:string;
+
+ @IsArray()
+ @ArrayMinSize(1)
+ @ValidateNested({each:true})
+ @Type(()=>OfflineAllocationRequestDto)
+ allocations!:OfflineAllocationRequestDto[];
+}
+
+
+class ReconcileOfflineAuthorizationDto {
+ @IsUUID()
+ authorizationId!:string;
+
+ @IsString()
+ @Matches(/^[a-f0-9]{64}$/)
+ authorizationToken!:string;
+
+ @IsInt()
+ @Min(0)
+ finalSequence!:number;
+
+ @IsNumber({maxDecimalPlaces:2})
+ @Min(0)
+ finalCashTotal!:number;
+
+ @IsString()
+ @MinLength(3)
+ @MaxLength(1000)
+ note!:string;
+}
+
+
+// R10_3D25_OFFLINE_LIFECYCLE
+
+class RecoverOfflineAuthorizationDto {
+ @IsUUID()
+ authorizationId!:string;
+
+ @IsString()
+ @Matches(/^[a-f0-9]{64}$/)
+ authorizationToken!:string;
+}
+
+class SuspendOfflineAuthorizationDto {
+ @IsUUID()
+ authorizationId!:string;
+
+ @IsString()
+ @MinLength(3)
+ @MaxLength(1000)
+ reason!:string;
+}
+
+
+// R10_3D25_DURABLE_EXCEPTIONS
+
+class ResumeOfflineAuthorizationDto {
+ @IsUUID()
+ authorizationId!:string;
+
+ @IsString()
+ @MinLength(3)
+ @MaxLength(1000)
+ reason!:string;
+}
+
 class RegisterDeviceDto {
  @IsString() @Matches(/^[A-Z0-9_-]{3,50}$/) code!: string;
  @IsUUID() locationId!: string;
@@ -247,6 +338,22 @@ class ClearanceSaleDto {
  tenders!:SaleTenderDto[];
 }
 class SyncSaleDto {
+
+ // R10_3D25_OFFLINE_SYNC_CONTRACT
+
+ @IsOptional()
+ @IsUUID()
+ offlineAuthorizationId?:string;
+
+ @IsOptional()
+ @IsString()
+ offlineAuthorizationToken?:string;
+
+ @IsOptional()
+ @IsInt()
+ @Min(1)
+ offlineSequence?:number;
+
  @IsOptional() @IsUUID() customerId?: string;
  @IsUUID() deviceId!: string;
  @IsUUID() localSaleId!: string;
@@ -279,6 +386,1370 @@ const pointsPer100=()=>{const raw=process.env.LOYALTY_POINTS_PER_100_PKR??'0';re
 @Injectable()
 export class PosService {
  constructor(private db:Db){}
+
+ // R10_3D25_OFFLINE_AUTHORIZATION_SERVICE
+
+ async issueOfflineAuthorization(
+  dto:IssueOfflineAuthorizationDto,
+  u:Principal
+ ){
+  // Activation remains disabled until synchronization
+  // and reconciliation are fully integrated.
+
+  // R10_3D25_CONTROLLED_ACTIVATION
+
+  if(process.env.POS_OFFLINE_AUTHORIZATION_ENABLED!=='true'){
+   throw new ConflictException(
+    'Offline authorization is disabled by deployment policy'
+   );
+  }
+
+  if(
+   !u.roles.includes('SUPER_ADMIN')&&
+   !u.roles.includes('BRANCH_MANAGER')
+  ){
+   throw new ForbiddenException(
+    'Manager authorization required'
+   );
+  }
+
+  return this.createOfflineAuthorization(dto,u);
+ }
+
+
+ // R10_3D25_OFFLINE_RECONCILIATION
+
+ async reconcileOfflineAuthorization(
+  dto:ReconcileOfflineAuthorizationDto,
+  u:Principal
+ ){
+  if(
+   !u.roles.includes('SUPER_ADMIN')&&
+   !u.roles.includes('BRANCH_MANAGER')
+  ){
+   throw new ForbiddenException('Manager required');
+  }
+
+  if(
+   !Number.isSafeInteger(dto.finalSequence)||
+   dto.finalSequence<0||
+   dto.finalSequence>2147483647||
+   !dto.note.trim()
+  ){
+   throw new BadRequestException(
+    'Invalid final reconciliation declaration'
+   );
+  }
+
+  const initial=
+   await this.db.posOfflineAuthorization.findUniqueOrThrow({
+    where:{id:dto.authorizationId}
+   });
+
+  this.branchAccess(u,initial.locationId);
+
+  return withPosTransactionRetry(()=>
+   this.db.$transaction(async tx=>{
+
+    await tx.$executeRaw`
+     SELECT pg_advisory_xact_lock(
+      hashtext(${`pos-shift-id:${initial.shiftId}`})
+     )
+    `;
+
+    await tx.$executeRaw`
+     SELECT pg_advisory_xact_lock(
+      hashtext(${`pos-offline-device:${initial.deviceId}`})
+     )
+    `;
+
+    const authorization=
+     await tx.posOfflineAuthorization.findUniqueOrThrow({
+      where:{id:dto.authorizationId},
+      include:{allocations:true}
+     });
+
+    this.branchAccess(u,authorization.locationId);
+
+    const suppliedHash=createHash('sha256')
+     .update(dto.authorizationToken)
+     .digest('hex');
+
+    if(suppliedHash!==authorization.authorizationHash){
+     throw new ForbiddenException(
+      'Invalid offline reconciliation credential'
+     );
+    }
+
+    if(authorization.cashierId===u.id){
+     throw new ForbiddenException(
+      'Independent manager reconciliation required'
+     );
+    }
+
+    // R10_3D25_EXCEPTION_RECONCILIATION_GUARD
+
+    const openOfflineExceptions=
+     await tx.posOfflineException.count({
+      where:{
+       authorizationId:dto.authorizationId,
+       status:'OPEN'
+      }
+     });
+
+    if(openOfflineExceptions>0){
+     throw new ConflictException(
+      'Unresolved offline transaction exceptions prevent reconciliation'
+     );
+    }
+
+    const records=
+     await tx.posOfflineTransaction.aggregate({
+      where:{authorizationId:authorization.id},
+      _count:{_all:true},
+      _min:{sequence:true},
+      _max:{sequence:true},
+      _sum:{cashTotal:true}
+     });
+
+    const unresolved=
+     await tx.posOfflineTransaction.count({
+      where:{
+       authorizationId:authorization.id,
+       status:{not:'ACCEPTED'}
+      }
+     });
+
+    if(unresolved!==0){
+     throw new ConflictException(
+      'Unresolved offline transactions prevent reconciliation'
+     );
+    }
+
+    const actualCount=records._count._all;
+    const actualLast=records._max.sequence??0;
+    const actualFirst=records._min.sequence??0;
+
+    const actualCash=
+     records._sum.cashTotal??new Prisma.Decimal(0);
+
+    if(
+     actualCount!==dto.finalSequence||
+     actualLast!==dto.finalSequence||
+     (actualCount>0&&actualFirst!==1)
+    ){
+     throw new ConflictException(
+      'Offline transaction sequence is incomplete'
+     );
+    }
+
+    if(!actualCash.equals(money(dto.finalCashTotal))){
+     throw new ConflictException(
+      'Offline cash declaration does not match accepted transactions'
+     );
+    }
+
+    if(authorization.status==='RECONCILED'){
+     return {
+      authorizationId:authorization.id,
+      status:authorization.status,
+      finalSequence:actualLast,
+      cashTotal:actualCash.toFixed(2),
+      duplicate:true
+     };
+    }
+
+    if(
+     authorization.status!=='ISSUED'&&
+     authorization.status!=='RECONCILING'
+    ){
+     throw new ConflictException(
+      'Authorization requires exception review'
+     );
+    }
+
+    const shift=
+     await tx.posShift.findUniqueOrThrow({
+      where:{id:authorization.shiftId}
+     });
+
+    if(
+     shift.status!=='OPEN'||
+     shift.deviceId!==authorization.deviceId||
+     shift.locationId!==authorization.locationId||
+     shift.cashierId!==authorization.cashierId
+    ){
+     throw new ConflictException(
+      'Offline authorization shift binding changed'
+     );
+    }
+
+    await tx.posOfflineAuthorization.update({
+     where:{id:authorization.id},
+     data:{status:'RECONCILING'}
+    });
+
+    const released:{
+     variantId:string;
+     quantity:number;
+    }[]=[];
+
+    for(const allocation of [...authorization.allocations]
+     .sort((a,b)=>a.variantId.localeCompare(b.variantId))){
+
+     const quantity=
+      allocation.allocatedQty-
+      allocation.consumedQty-
+      allocation.releasedQty;
+
+     if(quantity<0){
+      throw new ConflictException(
+       'Invalid offline allocation accounting'
+      );
+     }
+
+     if(quantity===0)continue;
+
+     await tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(
+       hashtext(${authorization.locationId+':'+allocation.variantId})
+      )
+     `;
+
+     const balance=
+      await tx.stockBalance.findUnique({
+       where:{
+        locationId_variantId:{
+         locationId:authorization.locationId,
+         variantId:allocation.variantId
+        }
+       }
+      });
+
+     if(!balance||balance.reservedOffline<quantity){
+      throw new ConflictException(
+       'Offline reservation balance requires investigation'
+      );
+     }
+
+     await tx.posOfflineAllocation.update({
+      where:{id:allocation.id},
+      data:{releasedQty:{increment:quantity}}
+     });
+
+     await tx.stockBalance.update({
+      where:{id:balance.id},
+      data:{
+       reservedOffline:{decrement:quantity},
+       version:{increment:1}
+      }
+     });
+
+     released.push({
+      variantId:allocation.variantId,
+      quantity
+     });
+    }
+
+    const reconciled=
+     await tx.posOfflineAuthorization.update({
+      where:{id:authorization.id},
+      data:{
+       status:'RECONCILED',
+       reconciledAt:new Date(),
+       reconciledById:u.id,
+       reconciliationNote:dto.note.trim()
+      }
+     });
+
+    await tx.auditLog.create({
+     data:{
+      actorId:u.id,
+      action:'POS_OFFLINE_AUTHORIZATION_RECONCILED',
+      entityType:'PosOfflineAuthorization',
+      entityId:authorization.id,
+      after:{
+       deviceId:authorization.deviceId,
+       locationId:authorization.locationId,
+       shiftId:authorization.shiftId,
+       finalSequence:actualLast,
+       acceptedCash:actualCash.toFixed(2),
+       released,
+       note:dto.note.trim()
+      }
+     }
+    });
+
+    return {
+     authorizationId:reconciled.id,
+     status:reconciled.status,
+     finalSequence:actualLast,
+     cashTotal:actualCash.toFixed(2),
+     released,
+     duplicate:false
+    };
+
+   },{
+    isolationLevel:
+     Prisma.TransactionIsolationLevel.Serializable,
+    timeout:30000
+   })
+  );
+ }
+
+
+ async listOfflineAuthorizations(
+  locationId:string|undefined,
+  page:string|undefined,
+  u:Principal
+ ){
+  if(
+   !u.roles.includes('SUPER_ADMIN')&&
+   !u.roles.includes('BRANCH_MANAGER')
+  ){
+   throw new ForbiddenException(
+    'Manager authorization required'
+   );
+  }
+
+  if(locationId){
+   this.branchAccess(u,locationId);
+  }
+
+  const pageNumber=Number(page||1);
+
+  if(
+   !Number.isSafeInteger(pageNumber)||
+   pageNumber<1||
+   pageNumber>100000
+  ){
+   throw new BadRequestException('Invalid page');
+  }
+
+  const records=await this.db.posOfflineAuthorization.findMany({
+   skip:(pageNumber-1)*100,
+   take:100,
+   where:{
+    ...(locationId?{locationId}:{}),
+    ...(!u.roles.includes('SUPER_ADMIN')
+     ?{AND:[{locationId:{in:u.locations}}]}
+     :{})
+   },
+   orderBy:{issuedAt:'desc'},
+   select:{
+    id:true,
+    deviceId:true,
+    locationId:true,
+    shiftId:true,
+    cashierId:true,
+    issuedById:true,
+    status:true,
+    issuedAt:true,
+    expiresAt:true,
+    reconciledAt:true,
+    reconciledById:true,
+    reconciliationNote:true,
+    allocations:{
+     select:{
+      variantId:true,
+      allocatedQty:true,
+      consumedQty:true,
+      releasedQty:true,
+      authorizedPrice:true
+     }
+    },
+    transactions:{
+     select:{
+      id:true,
+      localSaleId:true,
+      saleId:true,
+      sequence:true,
+      soldAt:true,
+      receivedAt:true,
+      acceptedAt:true,
+      cashTotal:true,
+      status:true,
+      exceptionReason:true
+     },
+     orderBy:{sequence:'asc'}
+    }
+   }
+  });
+
+  const permitted=records.filter(record=>{
+   try{
+    this.branchAccess(u,record.locationId);
+    return true;
+   }catch{
+    return false;
+   }
+  });
+
+  return permitted.map(record=>({
+   ...record,
+   expired:record.expiresAt.getTime()<=Date.now(),
+   remainingQty:record.allocations.reduce(
+    (total,line)=>total+
+     line.allocatedQty-
+     line.consumedQty-
+     line.releasedQty,
+    0
+   ),
+   acceptedTransactions:record.transactions.filter(
+    x=>x.status==='ACCEPTED'
+   ).length,
+   unresolvedTransactions:record.transactions.filter(
+    x=>x.status!=='ACCEPTED'
+   ).length
+  }));
+ }
+
+ async recoverOfflineAuthorization(
+  dto:RecoverOfflineAuthorizationDto,
+  u:Principal
+ ){
+  const record=await this.db.posOfflineAuthorization.findUnique({
+   where:{id:dto.authorizationId},
+   include:{
+    allocations:true,
+    transactions:{
+     orderBy:{sequence:'asc'},
+     select:{
+      localSaleId:true,
+      saleId:true,
+      sequence:true,
+      status:true,
+      cashTotal:true,
+      acceptedAt:true,
+      exceptionReason:true
+     }
+    }
+   }
+  });
+
+  if(!record){
+   throw new NotFoundException(
+    'Offline authorization not found'
+   );
+  }
+
+  this.branchAccess(u,record.locationId);
+
+  if(
+   record.cashierId!==u.id&&
+   !u.roles.includes('SUPER_ADMIN')&&
+   !u.roles.includes('BRANCH_MANAGER')
+  ){
+   throw new ForbiddenException(
+    'Authorization recovery access denied'
+   );
+  }
+
+  const suppliedHash=createHash('sha256')
+   .update(dto.authorizationToken)
+   .digest('hex');
+
+  if(record.authorizationHash!==suppliedHash){
+   throw new ForbiddenException(
+    'Invalid offline authorization credential'
+   );
+  }
+
+  return {
+   authorizationId:record.id,
+   deviceId:record.deviceId,
+   locationId:record.locationId,
+   shiftId:record.shiftId,
+   cashierId:record.cashierId,
+   issuedAt:record.issuedAt,
+   expiresAt:record.expiresAt,
+   status:record.status,
+   expired:record.expiresAt.getTime()<=Date.now(),
+   allowedTender:'CASH',
+   allocations:record.allocations.map(x=>({
+    variantId:x.variantId,
+    allocatedQty:x.allocatedQty,
+    consumedQty:x.consumedQty,
+    releasedQty:x.releasedQty,
+    authorizedPrice:x.authorizedPrice.toFixed(2)
+   })),
+   transactions:record.transactions
+  };
+ }
+
+ async suspendOfflineAuthorization(
+  dto:SuspendOfflineAuthorizationDto,
+  u:Principal
+ ){
+  if(
+   !u.roles.includes('SUPER_ADMIN')&&
+   !u.roles.includes('BRANCH_MANAGER')
+  ){
+   throw new ForbiddenException(
+    'Manager authorization required'
+   );
+  }
+
+  const reason=dto.reason.trim();
+
+  if(reason.length<3){
+   throw new BadRequestException(
+    'Suspension reason required'
+   );
+  }
+
+  const initial=await this.db.posOfflineAuthorization.findUnique({
+   where:{id:dto.authorizationId}
+  });
+
+  if(!initial){
+   throw new NotFoundException(
+    'Offline authorization not found'
+   );
+  }
+
+  this.branchAccess(u,initial.locationId);
+
+  return withPosTransactionRetry(()=>this.db.$transaction(
+   async tx=>{
+
+    await tx.$executeRaw`
+     SELECT pg_advisory_xact_lock(
+      hashtext(${'pos-shift-id:'+initial.shiftId})
+     )
+    `;
+
+    await tx.$executeRaw`
+     SELECT pg_advisory_xact_lock(
+      hashtext(${'pos-offline-device:'+initial.deviceId})
+     )
+    `;
+
+    const record=await tx.posOfflineAuthorization.findUnique({
+     where:{id:dto.authorizationId}
+    });
+
+    if(!record){
+     throw new NotFoundException(
+      'Offline authorization not found'
+     );
+    }
+
+    this.branchAccess(u,record.locationId);
+
+    if(record.cashierId===u.id){
+     throw new ForbiddenException(
+      'Independent manager required'
+     );
+    }
+
+    if(record.status==='SUSPENDED'){
+     return {
+      authorizationId:record.id,
+      status:record.status,
+      stockReleased:false,
+      duplicate:true
+     };
+    }
+
+    if(record.status!=='ISSUED'){
+     throw new ConflictException(
+      'Only issued authorizations can be suspended'
+     );
+    }
+
+    await tx.posOfflineAuthorization.update({
+     where:{id:record.id},
+     data:{
+      status:'SUSPENDED',
+      reconciliationNote:reason
+     }
+    });
+
+    await tx.auditLog.create({
+     data:{
+      actorId:u.id,
+      action:'POS_OFFLINE_AUTHORIZATION_SUSPENDED',
+      entityType:'PosOfflineAuthorization',
+      entityId:record.id,
+      after:{
+       deviceId:record.deviceId,
+       locationId:record.locationId,
+       shiftId:record.shiftId,
+       reason,
+       stockReleased:false
+      }
+     }
+    });
+
+    return {
+     authorizationId:record.id,
+     status:'SUSPENDED',
+     stockReleased:false,
+     duplicate:false
+    };
+
+   },
+   {
+    isolationLevel:Prisma.TransactionIsolationLevel.Serializable,
+    timeout:30000
+   }
+  ));
+ }
+
+
+ private async recordOfflineException(
+  dto:SyncSaleDto,
+  u:Principal,
+  error:unknown
+ ){
+  if(
+   !dto.offlineAuthorizationId||
+   !dto.offlineAuthorizationToken||
+   !dto.offlineSequence||
+   !Number.isSafeInteger(dto.offlineSequence)||
+   dto.offlineSequence<1||
+   dto.offlineSequence>2147483647
+  ){
+   return;
+  }
+
+  const authorization=
+   await this.db.posOfflineAuthorization.findUnique({
+    where:{id:dto.offlineAuthorizationId}
+   });
+
+  if(!authorization){
+   return;
+  }
+
+  this.branchAccess(u,authorization.locationId);
+
+  if(
+   authorization.cashierId!==u.id&&
+   !u.roles.includes('SUPER_ADMIN')&&
+   !u.roles.includes('BRANCH_MANAGER')
+  ){
+   return;
+  }
+
+  const suppliedHash=createHash('sha256')
+   .update(dto.offlineAuthorizationToken)
+   .digest('hex');
+
+  if(
+   suppliedHash!==authorization.authorizationHash||
+   authorization.deviceId!==dto.deviceId||
+   authorization.shiftId!==dto.shiftId
+  ){
+   return;
+  }
+
+  const {
+   offlineAuthorizationToken,
+   ...safePayload
+  }=dto;
+
+  const payloadHash=hash(safePayload);
+
+  const payload=JSON.parse(
+   JSON.stringify(safePayload)
+  ) as Prisma.InputJsonValue;
+
+  // Do not persist arbitrary database error messages.
+  const reason=
+   error instanceof BadRequestException
+    ?'OFFLINE_VALIDATION_REJECTED'
+    :error instanceof ForbiddenException
+     ?'OFFLINE_ACCESS_REJECTED'
+     :error instanceof ConflictException
+      ?'OFFLINE_TRANSACTION_CONFLICT'
+      :'OFFLINE_PROCESSING_FAILED';
+
+  await withPosTransactionRetry(()=>this.db.$transaction(
+   async tx=>{
+
+    await tx.$executeRaw`
+     SELECT pg_advisory_xact_lock(
+      hashtext(${'pos-shift-id:'+authorization.shiftId})
+     )
+    `;
+
+    const current=
+     await tx.posOfflineAuthorization.findUnique({
+      where:{id:authorization.id}
+     });
+
+    if(!current||current.status==='RECONCILED'){
+     return;
+    }
+
+    const accepted=
+     await tx.posOfflineTransaction.findFirst({
+      where:{
+       authorizationId:authorization.id,
+       localSaleId:dto.localSaleId,
+       payloadHash,
+       status:'ACCEPTED'
+      }
+     });
+
+    if(accepted){
+     return;
+    }
+
+    const previous=
+     await tx.posOfflineException.findUnique({
+      where:{
+       authorizationId_localSaleId_payloadHash:{
+        authorizationId:authorization.id,
+        localSaleId:dto.localSaleId,
+        payloadHash
+       }
+      }
+     });
+
+    if(previous?.status==='RESOLVED'){
+     return;
+    }
+
+    await tx.posOfflineException.upsert({
+     where:{
+      authorizationId_localSaleId_payloadHash:{
+       authorizationId:authorization.id,
+       localSaleId:dto.localSaleId,
+       payloadHash
+      }
+     },
+     create:{
+      authorizationId:authorization.id,
+      locationId:authorization.locationId,
+      deviceId:authorization.deviceId,
+      localSaleId:dto.localSaleId,
+      sequence:dto.offlineSequence!,
+      payloadHash,
+      payload,
+      reason
+     },
+     update:{
+      reason,
+      attempts:{increment:1},
+      lastReceivedAt:new Date()
+     }
+    });
+
+   },
+   {
+    isolationLevel:Prisma.TransactionIsolationLevel.Serializable,
+    timeout:30000
+   }
+  ));
+ }
+
+ private async resolveAcceptedOfflineException(
+  dto:SyncSaleDto,
+  u:Principal
+ ){
+  if(!dto.offlineAuthorizationId){
+   return;
+  }
+
+  const {
+   offlineAuthorizationToken,
+   ...safePayload
+  }=dto;
+
+  const payloadHash=hash(safePayload);
+
+  const accepted=
+   await this.db.posOfflineTransaction.findFirst({
+    where:{
+     authorizationId:dto.offlineAuthorizationId,
+     deviceId:dto.deviceId,
+     localSaleId:dto.localSaleId,
+     payloadHash,
+     status:'ACCEPTED'
+    },
+    include:{authorization:true}
+   });
+
+  if(!accepted?.saleId){
+   return;
+  }
+
+  this.branchAccess(
+   u,
+   accepted.authorization.locationId
+  );
+
+  await this.db.posOfflineException.updateMany({
+   where:{
+    authorizationId:dto.offlineAuthorizationId,
+    localSaleId:dto.localSaleId,
+    payloadHash,
+    status:'OPEN'
+   },
+   data:{
+    status:'RESOLVED',
+    resolvedAt:new Date(),
+    resolvedById:u.id,
+    acceptedSaleId:accepted.saleId,
+    resolutionNote:'Authoritative sale synchronization accepted'
+   }
+  });
+ }
+
+ async listOfflineExceptions(
+  locationId:string|undefined,
+  page:string|undefined,
+  u:Principal
+ ){
+  if(
+   !u.roles.includes('SUPER_ADMIN')&&
+   !u.roles.includes('BRANCH_MANAGER')
+  ){
+   throw new ForbiddenException(
+    'Manager authorization required'
+   );
+  }
+
+  if(locationId){
+   this.branchAccess(u,locationId);
+  }
+
+  const pageNumber=Number(page||1);
+
+  if(
+   !Number.isSafeInteger(pageNumber)||
+   pageNumber<1||
+   pageNumber>100000
+  ){
+   throw new BadRequestException('Invalid page');
+  }
+
+  const where:Prisma.PosOfflineExceptionWhereInput={
+   ...(locationId?{locationId}:{}),
+   ...(!u.roles.includes('SUPER_ADMIN')
+    ?{
+      AND:[
+       {locationId:{in:u.locations}}
+      ]
+     }
+    :{})
+  };
+
+  const [total,items]=await Promise.all([
+   this.db.posOfflineException.count({where}),
+   this.db.posOfflineException.findMany({
+    where,
+    orderBy:[
+     {lastReceivedAt:'desc'},
+     {id:'desc'}
+    ],
+    skip:(pageNumber-1)*100,
+    take:100,
+    select:{
+     id:true,
+     authorizationId:true,
+     locationId:true,
+     deviceId:true,
+     localSaleId:true,
+     sequence:true,
+     reason:true,
+     status:true,
+     attempts:true,
+     firstReceivedAt:true,
+     lastReceivedAt:true,
+     resolvedAt:true,
+     resolvedById:true,
+     resolutionNote:true,
+     acceptedSaleId:true
+    }
+   })
+  ]);
+
+  return {
+   page:pageNumber,
+   pageSize:100,
+   total,
+   items
+  };
+ }
+
+
+ async resumeOfflineAuthorization(
+  dto:ResumeOfflineAuthorizationDto,
+  u:Principal
+ ){
+  if(
+   !u.roles.includes('SUPER_ADMIN')&&
+   !u.roles.includes('BRANCH_MANAGER')
+  ){
+   throw new ForbiddenException(
+    'Manager authorization required'
+   );
+  }
+
+  const reason=dto.reason.trim();
+
+  if(reason.length<3){
+   throw new BadRequestException(
+    'Recovery reason required'
+   );
+  }
+
+  const initial=
+   await this.db.posOfflineAuthorization.findUnique({
+    where:{id:dto.authorizationId}
+   });
+
+  if(!initial){
+   throw new NotFoundException(
+    'Offline authorization not found'
+   );
+  }
+
+  this.branchAccess(u,initial.locationId);
+
+  return withPosTransactionRetry(()=>this.db.$transaction(
+   async tx=>{
+
+    await tx.$executeRaw`
+     SELECT pg_advisory_xact_lock(
+      hashtext(${'pos-shift-id:'+initial.shiftId})
+     )
+    `;
+
+    await tx.$executeRaw`
+     SELECT pg_advisory_xact_lock(
+      hashtext(${'pos-offline-device:'+initial.deviceId})
+     )
+    `;
+
+    const record=
+     await tx.posOfflineAuthorization.findUnique({
+      where:{id:initial.id}
+     });
+
+    if(!record){
+     throw new NotFoundException(
+      'Offline authorization not found'
+     );
+    }
+
+    this.branchAccess(u,record.locationId);
+
+    if(record.cashierId===u.id){
+     throw new ForbiddenException(
+      'Independent manager required'
+     );
+    }
+
+    if(record.status==='RECONCILING'){
+     return {
+      authorizationId:record.id,
+      status:record.status,
+      newOfflineSalesAllowed:false,
+      duplicate:true
+     };
+    }
+
+    if(record.status!=='SUSPENDED'){
+     throw new ConflictException(
+      'Authorization is not suspended'
+     );
+    }
+
+    await tx.posOfflineAuthorization.update({
+     where:{id:record.id},
+     data:{
+      status:'RECONCILING',
+      reconciliationNote:reason
+     }
+    });
+
+    await tx.auditLog.create({
+     data:{
+      actorId:u.id,
+      action:'POS_OFFLINE_AUTHORIZATION_RECOVERY_STARTED',
+      entityType:'PosOfflineAuthorization',
+      entityId:record.id,
+      after:{
+       locationId:record.locationId,
+       deviceId:record.deviceId,
+       reason,
+       newOfflineSalesAllowed:false,
+       stockReleased:false
+      }
+     }
+    });
+
+    return {
+     authorizationId:record.id,
+     status:'RECONCILING',
+     newOfflineSalesAllowed:false,
+     duplicate:false
+    };
+
+   },
+   {
+    isolationLevel:Prisma.TransactionIsolationLevel.Serializable,
+    timeout:30000
+   }
+  ));
+ }
+
+ private async createOfflineAuthorization(
+  dto:IssueOfflineAuthorizationDto,
+  u:Principal
+ ){
+  if(dto.allocations.length>500){
+   throw new BadRequestException(
+    'Maximum 500 allocated variants per authorization'
+   );
+  }
+
+  const variantIds=dto.allocations.map(x=>x.variantId);
+
+  if(new Set(variantIds).size!==variantIds.length){
+   throw new BadRequestException(
+    'Duplicate offline allocation variants'
+   );
+  }
+
+  for(const line of dto.allocations){
+   if(
+    !Number.isSafeInteger(line.quantity)||
+    line.quantity<1||
+    line.quantity>10000
+   ){
+    throw new BadRequestException(
+     'Invalid offline allocation quantity'
+    );
+   }
+  }
+
+  return withPosTransactionRetry(
+   ()=>this.db.$transaction(async tx=>{
+
+    await tx.$executeRaw`
+     SELECT pg_advisory_xact_lock(
+      hashtext(${`pos-shift-id:${dto.shiftId}`})
+     )
+    `;
+
+    await tx.$executeRaw`
+     SELECT pg_advisory_xact_lock(
+      hashtext(${`pos-offline-device:${dto.deviceId}`})
+     )
+    `;
+
+    const device=await tx.posDevice.findUnique({
+     where:{id:dto.deviceId}
+    });
+
+    if(!device||!device.active){
+     throw new ForbiddenException(
+      'Active POS device required'
+     );
+    }
+
+    this.branchAccess(u,device.locationId);
+
+    const location=await tx.location.findUnique({
+     where:{id:device.locationId}
+    });
+
+    if(
+     !location||
+     !location.active||
+     location.type!=='BRANCH'
+    ){
+     throw new ConflictException(
+      'Active retail branch required'
+     );
+    }
+
+    const shift=await tx.posShift.findUnique({
+     where:{id:dto.shiftId}
+    });
+
+    if(
+     !shift||
+     shift.status!=='OPEN'||
+     shift.deviceId!==device.id||
+     shift.locationId!==device.locationId
+    ){
+     throw new ConflictException(
+      'Matching open POS shift required'
+     );
+    }
+
+    if(
+     shift.cashierId!==u.id&&
+     !u.roles.includes('SUPER_ADMIN')&&
+     !u.roles.includes('BRANCH_MANAGER')
+    ){
+     throw new ForbiddenException(
+      'Not authorized for this shift'
+     );
+    }
+
+    if(shift.cashierId===u.id){
+     throw new ForbiddenException(
+      'Independent manager authorization required'
+     );
+    }
+
+    if(shift.cashierId===u.id){
+     throw new ForbiddenException(
+      'Independent manager authorization required'
+     );
+    }
+
+    const cashier=await tx.user.findUnique({
+     where:{id:shift.cashierId}
+    });
+
+    if(!cashier||cashier.status!=='ACTIVE'){
+     throw new ForbiddenException(
+      'Active shift cashier required'
+     );
+    }
+
+    const previousAuthorization=
+     await tx.posOfflineAuthorization.findUnique({
+      where:{id:dto.authorizationId},
+      include:{allocations:true}
+     });
+
+    if(previousAuthorization){
+
+     const requestedHash=createHash('sha256')
+      .update(dto.authorizationToken)
+      .digest('hex');
+
+     if(
+      previousAuthorization.authorizationHash!==requestedHash||
+      previousAuthorization.deviceId!==device.id||
+      previousAuthorization.locationId!==device.locationId||
+      previousAuthorization.shiftId!==shift.id||
+      previousAuthorization.cashierId!==shift.cashierId
+     ){
+      throw new ConflictException(
+       'Authorization identity cannot be reused'
+      );
+     }
+
+     const originalAllocations=
+      previousAuthorization.allocations
+       .map(x=>({
+        variantId:x.variantId,
+        quantity:x.allocatedQty
+       }))
+       .sort((a,b)=>a.variantId.localeCompare(b.variantId));
+
+     const requestedAllocations=
+      dto.allocations
+       .map(x=>({
+        variantId:x.variantId,
+        quantity:x.quantity
+       }))
+       .sort((a,b)=>a.variantId.localeCompare(b.variantId));
+
+     if(
+      JSON.stringify(originalAllocations)!==
+      JSON.stringify(requestedAllocations)
+     ){
+      throw new ConflictException(
+       'Authorization allocation request has changed'
+      );
+     }
+
+     return {
+      authorizationId:previousAuthorization.id,
+      authorizationToken:dto.authorizationToken,
+      deviceId:previousAuthorization.deviceId,
+      locationId:previousAuthorization.locationId,
+      shiftId:previousAuthorization.shiftId,
+      cashierId:previousAuthorization.cashierId,
+      issuedAt:previousAuthorization.issuedAt,
+      expiresAt:previousAuthorization.expiresAt,
+      status:previousAuthorization.status,
+      allowedTender:'CASH',
+      duplicate:true,
+      allocations:previousAuthorization.allocations.map(x=>({
+       variantId:x.variantId,
+       allocatedQty:x.allocatedQty,
+       consumedQty:x.consumedQty,
+       releasedQty:x.releasedQty,
+       authorizedPrice:x.authorizedPrice.toFixed(2)
+      }))
+     };
+    }
+
+const outstanding=
+     await tx.posOfflineAuthorization.findFirst({
+      where:{
+       deviceId:device.id,
+       status:{
+        in:['ISSUED','RECONCILING','SUSPENDED']
+       }
+      }
+     });
+
+    if(outstanding){
+     throw new ConflictException(
+      'Device has an unresolved offline authorization'
+     );
+    }
+
+    const authorizationId=dto.authorizationId;
+
+    const authorizationToken=dto.authorizationToken;
+
+    const authorizationHash=createHash('sha256')
+     .update(authorizationToken)
+     .digest('hex');
+
+    const issuedAt=new Date();
+
+    const expiresAt=new Date(
+     issuedAt.getTime()+4*60*60*1000
+    );
+
+    const authorization=
+     await tx.posOfflineAuthorization.create({
+      data:{
+       id:authorizationId,
+       deviceId:device.id,
+       locationId:device.locationId,
+       shiftId:shift.id,
+       cashierId:shift.cashierId,
+       issuedById:u.id,
+       issuedAt,
+       expiresAt,
+       authorizationHash
+      }
+     });
+
+    const allocations:Array<{
+     variantId:string;
+     allocatedQty:number;
+     authorizedPrice:string;
+    }>=[];
+
+    for(const line of [...dto.allocations].sort(
+     (a,b)=>a.variantId.localeCompare(b.variantId)
+    )){
+     await tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(
+       hashtext(${device.locationId+':'+line.variantId})
+      )
+     `;
+
+     const variant=await tx.productVariant.findUnique({
+      where:{id:line.variantId}
+     });
+
+     if(!variant||!variant.active){
+      throw new BadRequestException(
+       `Inactive or missing variant ${line.variantId}`
+      );
+     }
+
+     const balance=await tx.stockBalance.findUnique({
+      where:{
+       locationId_variantId:{
+        locationId:device.locationId,
+        variantId:line.variantId
+       }
+      }
+     });
+
+     const available=balance
+      ?balance.onHand-
+       balance.reservedOnline-
+       balance.reservedReplenish-balance.reservedOffline-
+       balance.quarantined-
+       balance.safetyBuffer
+      :0;
+
+     if(!balance||available<line.quantity){
+      throw new ConflictException(
+       `Insufficient allocatable stock: ${line.variantId}`
+      );
+     }
+
+     // Reserve through the existing protected quantity.
+     // Reconciliation must release only this authorization's
+     // remaining allocation.
+
+     await tx.stockBalance.update({
+      where:{id:balance.id},
+      data:{
+       reservedOffline:{
+        increment:line.quantity
+       },
+       version:{increment:1}
+      }
+     });
+
+     await tx.posOfflineAllocation.create({
+      data:{
+       authorizationId,
+       variantId:line.variantId,
+       allocatedQty:line.quantity,
+       authorizedPrice:variant.price,
+       authorizedCost:variant.cost
+      }
+     });
+
+     allocations.push({
+      variantId:line.variantId,
+      allocatedQty:line.quantity,
+      authorizedPrice:variant.price.toFixed(2)
+     });
+    }
+
+    await tx.auditLog.create({
+     data:{
+      actorId:u.id,
+      action:'POS_OFFLINE_AUTHORIZATION_ISSUED',
+      entityType:'PosOfflineAuthorization',
+      entityId:authorization.id,
+      after:{
+       deviceId:device.id,
+       locationId:device.locationId,
+       shiftId:shift.id,
+       cashierId:shift.cashierId,
+       expiresAt:expiresAt.toISOString(),
+       allocations
+      }
+     }
+    });
+
+    return {
+     authorizationId,
+     authorizationToken,
+     deviceId:device.id,
+     locationId:device.locationId,
+     shiftId:shift.id,
+     cashierId:shift.cashierId,
+     issuedAt:issuedAt.toISOString(),
+     expiresAt:expiresAt.toISOString(),
+     allowedTender:'CASH',
+     allocations
+    };
+
+   },{
+    isolationLevel:
+     Prisma.TransactionIsolationLevel.Serializable,
+    timeout:30000
+   })
+  );
+ }
+
 
  // R10_3D24_48D3G4D4I2_REFUND_POSITION_API
 
@@ -559,6 +2030,25 @@ async closeShift(id:string,dto:CloseShiftDto,u:Principal){
 
   if(shift.status!=='OPEN'){
    throw new ConflictException('Shift already closed');
+  }
+
+
+  // R10_3D25_OFFLINE_SHIFT_CLOSING_GUARD
+
+  const unresolvedOfflineAuthorizations=
+   await tx.posOfflineAuthorization.count({
+    where:{
+     shiftId:id,
+     status:{
+      in:['ISSUED','RECONCILING','SUSPENDED']
+     }
+    }
+   });
+
+  if(unresolvedOfflineAuthorizations>0){
+   throw new ConflictException(
+    'Resolve outstanding offline POS authorizations before closing the shift'
+   );
   }
 
   const sales=await tx.posSale.findMany({
@@ -1287,7 +2777,7 @@ const closedAt=new Date();
   const lines=dto.lines.map(l=>{
    const v=variants.find(v=>v.id===l.variantId);
    const b=balances.find(b=>b.variantId===l.variantId);
-   const available=b?b.onHand-b.reservedOnline-b.reservedReplenish-b.quarantined-b.safetyBuffer:0;
+   const available=b?b.onHand-b.reservedOnline-b.reservedReplenish-b.reservedOffline-b.quarantined-b.safetyBuffer:0;
    const catalogCents=v?Math.round(v.price.toNumber()*100):null;
    const submittedCents=Math.round(l.unitPrice*100);
    const issues=[...(!v||!v.active?['UNKNOWN_OR_INACTIVE_VARIANT']:[]),
@@ -1583,7 +3073,7 @@ const closedAt=new Date();
      const available=
       balance.onHand-
       balance.reservedOnline-
-      balance.reservedReplenish-
+      balance.reservedReplenish-balance.reservedOffline-
       balance.quarantined-
       balance.safetyBuffer;
 
@@ -1860,7 +3350,7 @@ const closedAt=new Date();
     const priceCents=Math.round(variant.price.toNumber()*100);
     if(priceCents!==Math.round(line.unitPrice*100))throw new ConflictException('Price changed. Refresh cart before payment');
     const balance=await tx.stockBalance.upsert({where:{locationId_variantId:{locationId:device.locationId,variantId:line.variantId}},create:{locationId:device.locationId,variantId:line.variantId},update:{}});
-    if(balance.onHand-balance.reservedOnline-balance.reservedReplenish-balance.quarantined-balance.safetyBuffer<line.quantity)throw new ConflictException('Insufficient branch stock');
+    if(balance.onHand-balance.reservedOnline-balance.reservedReplenish-balance.reservedOffline-balance.quarantined-balance.safetyBuffer<line.quantity)throw new ConflictException('Insufficient branch stock');
     lines.push({variantId:line.variantId,quantity:line.quantity,grossCents:priceCents*line.quantity,priceCents,balanceId:balance.id,unitCostAtSale:variant.cost});
    }
    const subtotal=lines.reduce((n,l)=>n+l.grossCents,0);
@@ -1887,6 +3377,84 @@ const closedAt=new Date();
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:15000});
  }
  async syncSale(dto:SyncSaleDto,u:Principal){
+
+  try{
+
+   const result=await this.syncSaleInternal(dto,u);
+
+   if(dto.offlineAuthorizationId){
+    await this.resolveAcceptedOfflineException(dto,u);
+   }
+
+   return result;
+
+  }catch(error){
+
+   if(dto.offlineAuthorizationId){
+    try{
+     await this.recordOfflineException(dto,u,error);
+    }catch(recordingError){
+     // Preserve the original failure and avoid reporting
+     // an unaccepted transaction as successful.
+     console.error(
+      'Offline exception persistence failed'
+     );
+    }
+   }
+
+   throw error;
+  }
+ }
+
+ private async syncSaleInternal(dto:SyncSaleDto,u:Principal){
+
+  // R10_3D25_ATOMIC_OFFLINE_SYNC
+
+  const offlineRequested=
+   dto.offlineAuthorizationId!==undefined||
+   dto.offlineAuthorizationToken!==undefined||
+   dto.offlineSequence!==undefined;
+
+  if(offlineRequested){
+   if(
+    !dto.offlineAuthorizationId||
+    !dto.offlineAuthorizationToken||
+    !/^[a-f0-9]{64}$/.test(dto.offlineAuthorizationToken)||
+    !Number.isSafeInteger(dto.offlineSequence)||
+    Number(dto.offlineSequence)<1||
+    Number(dto.offlineSequence)>2147483647
+   ){
+    throw new BadRequestException(
+     'Incomplete offline authorization contract'
+    );
+   }
+
+   if(
+    dto.customerId||
+    dto.tenders.length!==1||
+    dto.tenders[0].type!=='CASH'||
+    dto.tenders[0].reference
+   ){
+    throw new BadRequestException(
+     'Offline sales support standard anonymous cash transactions only'
+    );
+   }
+
+   if(
+    !dto.lines.length||
+    dto.lines.some(line=>
+     !Number.isSafeInteger(line.quantity)||
+     line.quantity<=0||
+     !Number.isFinite(line.unitPrice)||
+     line.unitPrice<0
+    )
+   ){
+    throw new BadRequestException(
+     'Invalid offline sale lines'
+    );
+   }
+  }
+
   for(const tender of dto.tenders){
    this.assertPhysicalTender(tender.type);
   }
@@ -1894,9 +3462,22 @@ const closedAt=new Date();
   const device=await this.db.posDevice.findUniqueOrThrow({where:{id:dto.deviceId}});
   this.branchAccess(u,device.locationId);
   if(!device.active)throw new ForbiddenException('Device disabled');
-  const payloadHash=hash(dto);
+  const {offlineAuthorizationToken,...salePayload}=dto;
+  const payloadHash=offlineRequested?hash(salePayload):hash(dto);
   const expectedTotal=dto.lines.reduce((sum,l)=>sum+Math.round(l.unitPrice*100)*l.quantity,0);
   const paidTotal=dto.tenders.reduce((sum,t)=>sum+Math.round(t.amount*100),0);
+
+  if(offlineRequested&&(
+   !Number.isSafeInteger(expectedTotal)||
+   !Number.isSafeInteger(paidTotal)||
+   expectedTotal<0||
+   expectedTotal>999999999999
+  )){
+   throw new BadRequestException(
+    'Offline sale total exceeds supported monetary bounds'
+   );
+  }
+
   if(expectedTotal!==paidTotal)throw new BadRequestException('Tender amounts must equal sale total');
   if(new Date(dto.soldAt).getTime()>Date.now()+5*60_000)throw new BadRequestException('Sale timestamp is in the future');
   return withPosTransactionRetry(() => this.db.$transaction(async tx=>{
@@ -1912,6 +3493,46 @@ const closedAt=new Date();
   });
    if(existing){if(existing.cashierId!==u.id&&!u.roles.includes('SUPER_ADMIN')&&!u.roles.includes('BRANCH_MANAGER'))throw new ForbiddenException('Not shift owner');
     if(existing.payloadHash!==payloadHash)throw new ConflictException('Local sale ID reused with different payload');
+
+    // R10_3D25_AUTHENTICATED_DUPLICATE_RECOVERY
+
+    const offlineRecord=
+     await tx.posOfflineTransaction.findUnique({
+      where:{saleId:existing.id},
+      include:{authorization:true}
+     });
+
+    if(offlineRecord||offlineRequested){
+     if(!offlineRecord||!offlineRequested){
+      throw new ConflictException(
+       'Offline transaction identity mismatch'
+      );
+     }
+
+     const authorization=offlineRecord.authorization;
+
+     const suppliedHash=createHash('sha256')
+      .update(offlineAuthorizationToken!)
+      .digest('hex');
+
+     if(
+      authorization.id!==dto.offlineAuthorizationId||
+      authorization.authorizationHash!==suppliedHash||
+      authorization.deviceId!==dto.deviceId||
+      authorization.shiftId!==dto.shiftId||
+      authorization.locationId!==device.locationId||
+      authorization.cashierId!==existing.cashierId||
+      offlineRecord.sequence!==dto.offlineSequence||
+      offlineRecord.localSaleId!==dto.localSaleId||
+      offlineRecord.payloadHash!==payloadHash||
+      offlineRecord.status!=='ACCEPTED'
+     ){
+      throw new ForbiddenException(
+       'Offline duplicate authorization mismatch'
+      );
+     }
+    }
+
     return {id:existing.id,localSaleId:existing.localSaleId,status:existing.status,conflictReason:existing.conflictReason,duplicate:true};
    }
    // Existing local sales may sync after shift close. The shift must still belong to this device.
@@ -1919,20 +3540,162 @@ const closedAt=new Date();
    if(shift.deviceId!==dto.deviceId||shift.locationId!==device.locationId)throw new BadRequestException('Shift does not belong to this device');
    if(shift.cashierId!==u.id&&!u.roles.includes('SUPER_ADMIN')&&!u.roles.includes('BRANCH_MANAGER'))throw new ForbiddenException('Not shift owner');
    if(new Date(dto.soldAt)<shift.openedAt || (shift.closedAt && new Date(dto.soldAt)>shift.closedAt))throw new BadRequestException('Sale time outside shift');
+
+   const offlineAuthorization=offlineRequested
+    ?await tx.posOfflineAuthorization.findUnique({
+      where:{id:dto.offlineAuthorizationId!},
+      include:{allocations:true}
+     })
+    :null;
+
+   if(offlineRequested){
+    if(!offlineAuthorization){
+     throw new ForbiddenException(
+      'Offline authorization not found'
+     );
+    }
+
+    const suppliedHash=createHash('sha256')
+     .update(offlineAuthorizationToken!)
+     .digest('hex');
+
+    if(
+     suppliedHash!==offlineAuthorization.authorizationHash||
+     offlineAuthorization.deviceId!==dto.deviceId||
+     offlineAuthorization.locationId!==device.locationId||
+     offlineAuthorization.shiftId!==dto.shiftId||
+     offlineAuthorization.cashierId!==shift.cashierId
+    ){
+     throw new ForbiddenException(
+      'Offline authorization binding mismatch'
+     );
+    }
+
+    if(
+     offlineAuthorization.status!=='ISSUED'&&
+     offlineAuthorization.status!=='RECONCILING'
+    ){
+     throw new ConflictException(
+      'Offline authorization requires manager reconciliation'
+     );
+    }
+
+    if(shift.status!=='OPEN'){
+     throw new ConflictException(
+      'Offline sale requires an unresolved open shift'
+     );
+    }
+
+    const soldAt=new Date(dto.soldAt);
+
+    if(
+     !Number.isFinite(soldAt.getTime())||
+     soldAt<offlineAuthorization.issuedAt||
+     soldAt>offlineAuthorization.expiresAt
+    ){
+     throw new ConflictException(
+      'Sale occurred outside the authorized offline period'
+     );
+    }
+
+    const previous=
+     await tx.posOfflineTransaction.findFirst({
+      where:{
+       OR:[
+        {
+         deviceId:dto.deviceId,
+         localSaleId:dto.localSaleId
+        },
+        {
+         authorizationId:offlineAuthorization.id,
+         sequence:dto.offlineSequence!
+        }
+       ]
+      }
+     });
+
+    if(previous){
+     throw new ConflictException(
+      'Offline transaction identity already registered'
+     );
+    }
+
+    const last=
+     await tx.posOfflineTransaction.aggregate({
+      where:{
+       authorizationId:offlineAuthorization.id
+      },
+      _max:{sequence:true}
+     });
+
+    if(dto.offlineSequence!==(last._max.sequence??0)+1){
+     throw new ConflictException(
+      'Synchronize offline transactions in sequence'
+     );
+    }
+   }
+
    let conflictReason:string|undefined;
-   const balances:{variantId:string;id:string;onHand:number;reservedOnline:number;reservedReplenish:number;quarantined:number;safetyBuffer:number}[]=[];
+   const balances:{variantId:string;id:string;onHand:number;reservedOnline:number;reservedReplenish:number;reservedOffline:number;quarantined:number;safetyBuffer:number}[]=[];
    for(const line of [...dto.lines].sort((a,b)=>a.variantId.localeCompare(b.variantId))){
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${device.locationId+':'+line.variantId}))`;
     const variant=await tx.productVariant.findUnique({where:{id:line.variantId}});
-    if(!variant||!variant.active)throw new BadRequestException(`Unknown or inactive variant ${line.variantId}`);
+
+    const allocation=offlineAuthorization?.allocations.find(
+     item=>item.variantId===line.variantId
+    );
+
+    if(offlineAuthorization){
+     if(
+      !allocation||
+      allocation.allocatedQty-
+       allocation.consumedQty-
+       allocation.releasedQty<line.quantity
+     ){
+      throw new ConflictException(
+       'Offline allocation exceeded'
+      );
+     }
+
+     if(
+      !allocation.authorizedPrice.equals(
+       money(line.unitPrice)
+      )
+     ){
+      throw new ConflictException(
+       'Offline authorized price mismatch'
+      );
+     }
+    }
+
+    if(!variant||(!variant.active&&!offlineAuthorization)){
+     throw new BadRequestException(
+      `Unknown or inactive variant ${line.variantId}`
+     );
+    }
+
     // Opt-in server-authoritative price validation. No coupon/loyalty discount is accepted.
     // An offline catalog with stale prices must be refreshed or reviewed; never silently reprice a paid sale.
-    if(process.env.POS_STRICT_CATALOG_PRICING==='true' && Math.round(variant.price.toNumber()*100)!==Math.round(line.unitPrice*100)){
+    if(!offlineAuthorization && process.env.POS_STRICT_CATALOG_PRICING==='true' && Math.round(variant.price.toNumber()*100)!==Math.round(line.unitPrice*100)){
      throw new ConflictException(`Price mismatch for variant ${line.variantId}. Sale not accepted; reconcile payment and refresh catalog before retry.`);
     }
     const balance=await tx.stockBalance.upsert({where:{locationId_variantId:{locationId:device.locationId,variantId:line.variantId}},create:{locationId:device.locationId,variantId:line.variantId},update:{}});
     balances.push({...balance});
-    if(balance.onHand-balance.reservedOnline-balance.reservedReplenish-balance.quarantined-balance.safetyBuffer<line.quantity){
+
+if(
+     balance.onHand-
+     balance.reservedOnline-
+     balance.reservedReplenish-balance.reservedOffline-
+     balance.quarantined-
+     balance.safetyBuffer+
+     (offlineAuthorization?line.quantity:0)
+     <line.quantity
+    ){
+     if(offlineAuthorization){
+      throw new ConflictException(
+       'Reserved offline stock requires reconciliation'
+      );
+     }
      conflictReason=`Insufficient sellable branch stock for variant ${line.variantId}`;
      break;
     }
@@ -1949,7 +3712,11 @@ const closedAt=new Date();
      unitPrice:money(l.unitPrice),
      unitCostAtSale:conflictReason
       ?null
-      :costEvidence?.cost??null
+      :offlineAuthorization
+       ?offlineAuthorization.allocations.find(
+         allocation=>allocation.variantId===l.variantId
+        )?.authorizedCost??null
+       :costEvidence?.cost??null
     };
    }))},tenders:{create:dto.tenders.map(t=>({type:t.type,amount:money(t.amount),reference:t.reference}))}}});
    if(!conflictReason && dto.customerId){
@@ -1965,10 +3732,100 @@ const closedAt=new Date();
    if(!conflictReason){
     for(const line of dto.lines){
      const balance=balances.find(b=>b.variantId===line.variantId)!;
-     await tx.stockBalance.update({where:{id:balance.id},data:{onHand:{decrement:line.quantity},version:{increment:1}}});
+
+     if(offlineAuthorization){
+      const allocation=
+       offlineAuthorization.allocations.find(
+        item=>item.variantId===line.variantId
+       )!;
+
+      if(balance.reservedOffline<line.quantity){
+       throw new ConflictException(
+        'Offline reserved quantity missing'
+       );
+      }
+
+      await tx.posOfflineAllocation.update({
+       where:{id:allocation.id},
+       data:{
+        consumedQty:{increment:line.quantity}
+       }
+      });
+     }
+
+     await tx.stockBalance.update({
+      where:{id:balance.id},
+      data:{
+       onHand:{decrement:line.quantity},
+       ...(offlineAuthorization?{
+        reservedOffline:{
+         decrement:line.quantity
+        }
+       }:{}),
+       version:{increment:1}
+      }
+     });
+
      await tx.stockMovement.create({data:{locationId:device.locationId,variantId:line.variantId,type:'SALE',quantityDelta:-line.quantity,referenceType:'POS_SALE',referenceId:sale.id,idempotencyKey:`pos:${sale.id}:${line.variantId}`,actorId:shift.cashierId}});
     }
    }
+
+   if(offlineAuthorization&&!conflictReason){
+    await tx.posOfflineTransaction.create({
+     data:{
+      authorizationId:offlineAuthorization.id,
+      deviceId:dto.deviceId,
+      localSaleId:dto.localSaleId,
+      saleId:sale.id,
+      sequence:dto.offlineSequence!,
+      soldAt:new Date(dto.soldAt),
+      payloadHash,
+      payload:JSON.parse(JSON.stringify(salePayload)),
+      cashTotal:new Prisma.Decimal(expectedTotal).div(100),
+      status:'ACCEPTED',
+      acceptedAt:new Date()
+     }
+    });
+    // R10_3D25_ATOMIC_EXCEPTION_RESOLUTION
+
+    await tx.posOfflineException.updateMany({
+     where:{
+      authorizationId:dto.offlineAuthorizationId!,
+      localSaleId:dto.localSaleId,
+      payloadHash,
+      status:'OPEN'
+     },
+     data:{
+      status:'RESOLVED',
+      resolvedAt:new Date(),
+      resolvedById:u.id,
+      acceptedSaleId:sale.id,
+      resolutionNote:
+       'Resolved within authoritative sale transaction'
+     }
+    });
+
+    // R10_3D25_ATOMIC_EXCEPTION_RESOLUTION
+
+    await tx.posOfflineException.updateMany({
+     where:{
+      authorizationId:dto.offlineAuthorizationId!,
+      localSaleId:dto.localSaleId,
+      payloadHash,
+      status:'OPEN'
+     },
+     data:{
+      status:'RESOLVED',
+      resolvedAt:new Date(),
+      resolvedById:u.id,
+      acceptedSaleId:sale.id,
+      resolutionNote:
+       'Resolved within authoritative sale transaction'
+     }
+    });
+
+   }
+
    await tx.auditLog.create({data:{actorId:u.id,action:conflictReason?'POS_STOCK_CONFLICT':'POS_SALE_SYNC',entityType:'PosSale',entityId:sale.id,after:{status:sale.status,deviceId:dto.deviceId,localSaleId:dto.localSaleId}}});
    return {id:sale.id,localSaleId:sale.localSaleId,status:sale.status,conflictReason:sale.conflictReason,duplicate:false};
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:15000}));
@@ -7334,7 +9191,7 @@ const original=await tx.posSale.findUnique({
      const available=
       balance.onHand-
       balance.reservedOnline-
-      balance.reservedReplenish-
+      balance.reservedReplenish-balance.reservedOffline-
       balance.quarantined-
       balance.safetyBuffer;
 
@@ -12095,6 +13952,79 @@ export class PosController {
  }
 
  constructor(private pos:PosService){}
+
+ // R10_3D25_OFFLINE_AUTHORIZATION_ROUTE
+
+
+ @Post('offline/authorizations/reconcile')
+ @Roles('SUPER_ADMIN','BRANCH_MANAGER')
+ reconcileOfflineAuthorizationRoute(
+  @Body() dto:ReconcileOfflineAuthorizationDto,
+  @CurrentUser() u:Principal
+ ){
+  return this.pos.reconcileOfflineAuthorization(dto,u);
+ }
+
+
+ @Get('offline/authorizations')
+ @Roles('SUPER_ADMIN','BRANCH_MANAGER')
+ listOfflineAuthorizationsRoute(
+  @Query('locationId') locationId:string|undefined,
+  @Query('page') page:string|undefined,
+  @CurrentUser() u:Principal
+ ){
+  return this.pos.listOfflineAuthorizations(locationId,page,u);
+ }
+
+ @Post('offline/authorizations/recover')
+ @Roles('SUPER_ADMIN','BRANCH_MANAGER','CASHIER')
+ recoverOfflineAuthorizationRoute(
+  @Body() dto:RecoverOfflineAuthorizationDto,
+  @CurrentUser() u:Principal
+ ){
+  return this.pos.recoverOfflineAuthorization(dto,u);
+ }
+
+ @Post('offline/authorizations/suspend')
+ @Roles('SUPER_ADMIN','BRANCH_MANAGER')
+ suspendOfflineAuthorizationRoute(
+  @Body() dto:SuspendOfflineAuthorizationDto,
+  @CurrentUser() u:Principal
+ ){
+  return this.pos.suspendOfflineAuthorization(dto,u);
+ }
+
+
+ @Get('offline/exceptions')
+ @Roles('SUPER_ADMIN','BRANCH_MANAGER')
+ listOfflineExceptionsRoute(
+  @Query('locationId') locationId:string|undefined,
+  @Query('page') page:string|undefined,
+  @CurrentUser() u:Principal
+ ){
+  return this.pos.listOfflineExceptions(
+   locationId,page,u
+  );
+ }
+
+ @Post('offline/authorizations/resume')
+ @Roles('SUPER_ADMIN','BRANCH_MANAGER')
+ resumeOfflineAuthorizationRoute(
+  @Body() dto:ResumeOfflineAuthorizationDto,
+  @CurrentUser() u:Principal
+ ){
+  return this.pos.resumeOfflineAuthorization(dto,u);
+ }
+
+ @Post('offline/authorizations')
+ @Roles('SUPER_ADMIN','BRANCH_MANAGER')
+ issueOfflineAuthorizationRoute(
+  @Body() dto:IssueOfflineAuthorizationDto,
+  @CurrentUser() u:Principal
+ ){
+  return this.pos.issueOfflineAuthorization(dto,u);
+ }
+
 
  // R10_3D7_HQ_OVERSIGHT_ROUTE
  // R10_3D10C_OWNER_DIRECTORY_ROUTE
