@@ -98,18 +98,15 @@ export default function OfflinePosPage(){
  const api=useCallback(async(
   path:string,
   method='GET',
-  body?:unknown,
-  accessToken=token
+  body?:unknown
  )=>{
 
   const response=await fetch('/api/v1'+path,{
    method,
+   credentials:'same-origin',
    cache:'no-store',
    headers:{
-    'Content-Type':'application/json',
-    ...(accessToken
-     ?{Authorization:'Bearer '+accessToken}
-     :{})
+    'Content-Type':'application/json'
    },
    ...(body===undefined
     ?{}
@@ -117,6 +114,14 @@ export default function OfflinePosPage(){
   });
 
   const result=await response.json().catch(()=>null);
+
+  if(response.status===401){
+   setToken('');
+   setAuthorizations([]);
+   setExceptions([]);
+   setExceptionTotal(0);
+   setSelected('');
+  }
 
   if(!response.ok){
    throw Error(
@@ -128,7 +133,7 @@ export default function OfflinePosPage(){
   }
 
   return result;
- },[token]);
+ },[]);
 
  const load=useCallback(async()=>{
 
@@ -183,37 +188,48 @@ export default function OfflinePosPage(){
 
   try{
 
-   const result=await api(
-    '/auth/login',
-    'POST',
-    {email,password},
-    ''
+   const response=await fetch(
+    '/api/admin-session/login',
+    {
+     method:'POST',
+     credentials:'same-origin',
+     cache:'no-store',
+     headers:{
+      'Content-Type':'application/json'
+     },
+     body:JSON.stringify({email,password})
+    }
    );
 
-   setPassword('');
+   const result=await response.json().catch(()=>null);
 
-   if(typeof result?.accessToken!=='string'){
-    throw Error('Authentication failed');
+   if(!response.ok||result?.authenticated!==true){
+    throw Error(result?.message||'Authentication failed');
    }
 
-   const principal=await api(
-    '/auth/session',
-    'GET',
-    undefined,
-    result.accessToken
+   const access=await fetch(
+    '/api/v1/pos/offline/authorizations?page=1',
+    {
+     credentials:'same-origin',
+     cache:'no-store'
+    }
    );
 
-   if(
-    !Array.isArray(principal.roles)||
-    !principal.roles.some(
-     (role:string)=>
-      role==='SUPER_ADMIN'||role==='BRANCH_MANAGER'
-    )
-   ){
-    throw Error('Manager access required');
+   if(!access.ok){
+
+    await fetch('/api/admin-session/logout',{
+     method:'POST',
+     credentials:'same-origin'
+    });
+
+    throw Error(
+     access.status===403
+      ?'Manager access required'
+      :'Unable to verify manager access'
+    );
    }
 
-   setToken(result.accessToken);
+   setToken('SESSION');
    setMessage('Manager session authenticated.');
 
   }catch(error){
@@ -224,15 +240,70 @@ export default function OfflinePosPage(){
   }
  }
 
- function logout(){
-  setToken('');
-  setAuthorizations([]);
-  setExceptions([]);
-  setExceptionTotal(0);
-  setSelected('');
-  setReason('');
-  setMessage('');
+ async function logout(){
+
+  setBusy(true);
+
+  try{
+
+   const response=await fetch(
+    '/api/admin-session/logout',
+    {
+     method:'POST',
+     credentials:'same-origin',
+     cache:'no-store'
+    }
+   );
+
+   if(!response.ok){
+    throw Error('Unable to close admin session');
+   }
+
+   setToken('');
+   setAuthorizations([]);
+   setExceptions([]);
+   setExceptionTotal(0);
+   setSelected('');
+   setReason('');
+   setMessage('');
+
+  }catch(error){
+   setMessage(String(error));
+  }finally{
+   setBusy(false);
+  }
  }
+
+ useEffect(()=>{
+
+  let cancelled=false;
+
+  async function restoreSession(){
+
+   try{
+
+    const response=await fetch(
+     '/api/v1/pos/offline/authorizations?page=1',
+     {
+      credentials:'same-origin',
+      cache:'no-store'
+     }
+    );
+
+    if(!cancelled&&response.ok){
+     setToken('SESSION');
+    }
+
+   }catch{
+    // Remain unauthenticated.
+   }
+  }
+
+  void restoreSession();
+
+  return()=>{cancelled=true;};
+
+ },[]);
 
  async function lifecycle(
   authorizationId:string,
@@ -394,7 +465,7 @@ export default function OfflinePosPage(){
        Refresh
       </button>
 
-      <button onClick={logout}>Sign out</button>
+      <button disabled={busy} onClick={()=>void logout()}>Sign out</button>
 
      </section>
 

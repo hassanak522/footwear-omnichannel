@@ -486,6 +486,8 @@ ipcMain.handle('offline:recover',(_,token)=>
 ipcMain.handle('offline:sync',(_,id,token)=>
  exclusiveOfflineOperation(async()=>{
 
+  assertPersistenceHealthy();
+
   const payload=offlineAuthority.syncPayload(id);
 
   if(!payload)return null;
@@ -500,8 +502,59 @@ ipcMain.handle('offline:sync',(_,id,token)=>
    result.localSaleId!==id||
    result.status!=='ACCEPTED'
   ){
-   throw Error('Offline sale not authoritatively accepted');
+   throw Error(
+    'Offline sale not authoritatively accepted'
+   );
   }
+
+  const sale=rows(
+   'SELECT status FROM sales WHERE id=?',
+   [id]
+  )[0];
+
+  if(!sale){
+   throw Error('Local offline sale not found');
+  }
+
+  if(sale.status==='ACCEPTED'){
+   return {
+    localSaleId:id,
+    status:'ACCEPTED'
+   };
+  }
+
+  if(sale.status!=='PENDING'){
+   throw Error(
+    'Unexpected local offline transaction status'
+   );
+  }
+
+  db.run('BEGIN');
+
+  try{
+
+   db.run(
+    'UPDATE sales SET status=?,error=NULL WHERE id=?',
+    ['ACCEPTED',id]
+   );
+
+   db.run(
+    'DELETE FROM outbox WHERE sale_id=?',
+    [id]
+   );
+
+   db.run('COMMIT');
+
+  }catch(error){
+
+   try{
+    db.run('ROLLBACK');
+   }catch{}
+
+   throw error;
+  }
+
+  persist();
 
   return {
    localSaleId:id,
@@ -1914,6 +1967,30 @@ ipcMain.handle('discounted:receipt',async(_,id)=>{
  return new Promise(resolve=>win.webContents.print({silent:false,printBackground:false},(success,reason)=>{win.close();resolve({success,reason})}));
 });
 ipcMain.handle('sales:list',()=>rows('SELECT id,status,created_at,error,payload FROM sales ORDER BY created_at DESC LIMIT 100'));ipcMain.handle('sales:pending',()=>rows('SELECT s.id,s.payload,o.attempts FROM sales s JOIN outbox o ON o.sale_id=s.id LEFT JOIN offline_sale_links l ON l.sale_id=s.id ORDER BY CASE WHEN l.sequence IS NULL THEN 1 ELSE 0 END,l.authorization_id,l.sequence,s.created_at ASC,s.id ASC'));ipcMain.handle('sales:result',(_,id,status,error)=>{
+
+ assertPersistenceHealthy();
+
+ const offlineLink=rows(
+  'SELECT sale_id FROM offline_sale_links WHERE sale_id=?',
+  [id]
+ )[0];
+
+ if(offlineLink&&status==='ACCEPTED'){
+
+  const existing=rows(
+   'SELECT status FROM sales WHERE id=?',
+   [id]
+  )[0];
+
+  if(existing?.status==='ACCEPTED'){
+   return true;
+  }
+
+  throw Error(
+   'Offline acceptance requires authoritative central confirmation'
+  );
+ }
+
  if(
   status==='STOCK_CONFLICT'&&
   rows(

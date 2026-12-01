@@ -29,8 +29,8 @@ function upstreamOrigin() {
 
   return url.origin;
 }
-async function proxy(request: NextRequest, context: { params: { path: string[] } }) {
-  const segments = context.params.path;
+async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const segments = (await context.params).path;
   if (!segments?.length || !allowed.has(segments[0]) || segments.some(s => !/^[a-zA-Z0-9_-]{1,120}$/.test(s))) return NextResponse.json({ message: 'Not found' }, { status: 404 });
   const token = request.cookies.get('rs_admin_session')?.value;
   if (!token) return NextResponse.json({ message: 'Sign in to Royal Step' }, { status: 401 });

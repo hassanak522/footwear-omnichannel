@@ -20,5 +20,21 @@
   "devDependencies": {
     "turbo": "^2.0.0",
     "typescript": "^5.0.0"
+  },
+  "allowScripts": {
+    "bcrypt@6.0.0": true,
+    "electron-winstaller@5.4.0": true,
+    "esbuild@0.28.2": true,
+    "esbuild@0.25.12": true,
+    "prisma@7.10.1": true,
+    "@prisma/engines@7.10.1": true
+  },
+  "overrides": {
+    "lodash": "4.18.1",
+    "effect@<=3.22.0": "3.22.1",
+    "minimatch@>=7.0.0 <=11.0.0": "11.0.9"
+  },
+  "engines": {
+    "node": "24.x"
   }
 }

@@ -1,3 +1,4 @@
+import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { ConflictException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -9,7 +10,7 @@ const LOCATION = '8bfeb93a-4081-41ff-9109-057f6d8fe3d6';
 const DEVICE = '9142e314-4148-4ae5-bd0f-8cf4dce5f441';
 const CASHIER = '24a7bff7-e9c5-4e7d-97dc-f26715f9d7c6';
 
-const db = new PrismaClient();
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
 const service = new PosService(db as unknown as Db);
 const principal = {
   id: CASHIER,

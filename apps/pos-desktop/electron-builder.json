@@ -6,16 +6,17 @@
   },
   "files": [
     "dist/**/*",
-    "electron/main.cjs",
-    "electron/preload.cjs",
-    "package.json"
+    "package.json",
+    "electron/**/*.cjs"
   ],
   "asar": true,
   "win": {
     "target": [
       {
         "target": "nsis",
-        "arch": ["x64"]
+        "arch": [
+          "x64"
+        ]
       }
     ]
   },
