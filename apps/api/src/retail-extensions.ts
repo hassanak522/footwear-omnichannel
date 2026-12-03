@@ -111,13 +111,25 @@ class CreateManagedStaffDto {
  @IsEmail() email!:string;
  @IsString() @MinLength(2) name!:string;
  @IsString() @MinLength(10) password!:string;
- @IsIn(['WAREHOUSE_MANAGER','BRANCH_MANAGER','CASHIER']) role!:string;
+ @IsIn([
+  'WAREHOUSE_MANAGER',
+  'BRANCH_MANAGER',
+  'CASHIER',
+  'FINANCE_OFFICER',
+  'FINANCE_MANAGER'
+ ]) role!:string;
  @IsUUID() locationId!:string;
 }
 class UpdateManagedStaffDto {
  @IsOptional() @IsEmail() email?:string;
  @IsOptional() @IsString() @MinLength(2) name?:string;
- @IsOptional() @IsIn(['WAREHOUSE_MANAGER','BRANCH_MANAGER','CASHIER']) role?:string;
+ @IsOptional() @IsIn([
+  'WAREHOUSE_MANAGER',
+  'BRANCH_MANAGER',
+  'CASHIER',
+  'FINANCE_OFFICER',
+  'FINANCE_MANAGER'
+ ]) role?:string;
  @IsOptional() @IsUUID() locationId?:string;
  @IsOptional() @IsIn(['ACTIVE','DISABLED']) status?:'ACTIVE'|'DISABLED';
 }
@@ -130,11 +142,22 @@ class ResetManagedPasswordDto {
 export class StaffManagementController {
  constructor(private db:Db){}
 
+ // R11_E3B_FINANCE_STAFF
+
  private readonly allowedRoles=[
   'WAREHOUSE_MANAGER',
   'BRANCH_MANAGER',
-  'CASHIER'
+  'CASHIER',
+  'FINANCE_OFFICER',
+  'FINANCE_MANAGER'
  ];
+
+ private isFinanceRole(role:string){
+  return [
+   'FINANCE_OFFICER',
+   'FINANCE_MANAGER'
+  ].includes(role);
+ }
 
  private async validateAssignment(role:string,locationId:string){
   if(!this.allowedRoles.includes(role)){
@@ -149,9 +172,10 @@ export class StaffManagementController {
    throw new BadRequestException('Invalid or inactive location');
   }
 
-  const expectedType=role==='WAREHOUSE_MANAGER'
-   ? 'WAREHOUSE'
-   : 'BRANCH';
+  const expectedType=
+   role==='WAREHOUSE_MANAGER'||this.isFinanceRole(role)
+    ?'WAREHOUSE'
+    :'BRANCH';
 
   if(location.type!==expectedType){
    throw new BadRequestException(
@@ -159,9 +183,23 @@ export class StaffManagementController {
    );
   }
 
-  const dbRole=await this.db.role.findUnique({
-   where:{code:role}
-  });
+  // Only the existing SUPER_ADMIN-protected
+  // staff management controller may provision roles.
+
+  const dbRole=this.isFinanceRole(role)
+   ?await this.db.role.upsert({
+     where:{code:role},
+     update:{},
+     create:{
+      code:role,
+      name:role==='FINANCE_MANAGER'
+       ?'Finance Manager'
+       :'Finance Officer'
+     }
+    })
+   :await this.db.role.findUnique({
+     where:{code:role}
+    });
 
   if(!dbRole){
    throw new BadRequestException('Role not configured');

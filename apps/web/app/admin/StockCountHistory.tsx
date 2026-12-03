@@ -197,7 +197,7 @@ export default function StockCountHistory() {
     const link = document.createElement('a');
 
     link.href = url;
-    link.download = 'royal-step-stock-reconciliation.csv';
+    link.download = 'walkify-stock-reconciliation.csv';
     document.body.appendChild(link);
     link.click();
     link.remove();

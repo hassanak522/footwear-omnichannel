@@ -227,7 +227,7 @@ export default function BranchInventoryIntelligence() {
     const link = document.createElement('a');
 
     link.href = url;
-    link.download = 'royal-step-inventory-' +
+    link.download = 'walkify-inventory-' +
       new Date().toISOString().slice(0, 10) + '.csv';
 
     document.body.appendChild(link);

@@ -1,7 +1,9 @@
+import { assertFinanceReadLocation } from './finance-read-access';
+// R11_E4B_FINANCE_READ_ACCESS
 import { BadRequestException, Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Db } from './db';
-import { assertLocation, CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard } from './auth';
+import { CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard } from './auth';
 
 @Controller('finance-command-center')
 @UseGuards(JwtAuthGuard,RolesGuard)
@@ -12,7 +14,7 @@ export class FinanceCommandCenterController {
   private scope(locationId:string,user:Principal){
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(locationId||''))
       throw new BadRequestException('Valid locationId UUID required');
-    assertLocation(user,locationId);
+    assertFinanceReadLocation(user,locationId);
   }
   private dates(from:string,to:string){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(from||'')||!/^\d{4}-\d{2}-\d{2}$/.test(to||''))
@@ -26,6 +28,7 @@ export class FinanceCommandCenterController {
 
   // M75: aged alert feed. On-demand only; no scheduler/email/push delivery.
   @Get('alert-feed')
+  @Roles('SUPER_ADMIN','BRANCH_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER')
   async alertFeed(@Query('locationId') locationId:string,@Query('olderThanDays') daysRaw:string,
     @CurrentUser() user:Principal){
     this.scope(locationId,user);
@@ -60,6 +63,7 @@ export class FinanceCommandCenterController {
 
   // M76: date-filtered invoice register; no verified supplier relation assumed.
   @Get('invoice-statement-range')
+  @Roles('SUPER_ADMIN','BRANCH_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER')
   async statement(@Query('locationId') locationId:string,
     @Query('from') from:string,@Query('to') to:string,@CurrentUser() user:Principal){
     this.scope(locationId,user);
@@ -94,6 +98,7 @@ export class FinanceCommandCenterController {
 
   // M77: single API to navigate casework + alerts; read-only operational overview.
   @Get('workflow')
+  @Roles('SUPER_ADMIN','BRANCH_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER')
   async workflow(@Query('locationId') locationId:string,@CurrentUser() user:Principal){
     this.scope(locationId,user);
     const [cases,pending,locks]=await Promise.all([

@@ -207,7 +207,7 @@ export default function PaymentsPage(){
 
     const a=document.createElement("a");
     a.href=url;
-    a.download="royal-step-supplier-payments.csv";
+    a.download="walkify-supplier-payments.csv";
     a.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }

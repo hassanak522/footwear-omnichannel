@@ -106,13 +106,102 @@ export class RolesGuard implements CanActivate {
  constructor(private reflector:Reflector){}
  canActivate(ctx:ExecutionContext){
   const required=this.reflector.getAllAndOverride<string[]>('roles',[ctx.getHandler(),ctx.getClass()]);
-  if(!required?.length)return true;
   const user=ctx.switchToHttp().getRequest().user as Principal;
-  if(!user || !required.some(r=>user.roles.includes(r)))throw new ForbiddenException();
+
+  // R11_E6_FINANCE_AUTHORIZATION_BOUNDARY
+  //
+  // Finance accounts must receive explicit endpoint
+  // authorization. Administrative location assignment
+  // does not confer operational privileges.
+
+  const financeAccount=user?.roles.some(role=>
+   role==='FINANCE_OFFICER'||
+   role==='FINANCE_MANAGER'
+  )??false;
+
+  if(financeAccount){
+
+   const financeAuthorized=required?.some(role=>
+    (
+     role==='FINANCE_OFFICER'||
+     role==='FINANCE_MANAGER'
+    )&&user.roles.includes(role)
+   )??false;
+
+   if(!financeAuthorized){
+    throw new ForbiddenException(
+     'Endpoint is not authorized for dedicated finance accounts'
+    );
+   }
+  }
+
+  if(!required?.length)return true;
+
+  if(
+   !user||
+   !required.some(role=>user.roles.includes(role))
+  ){
+   throw new ForbiddenException();
+  }
+
   return true;
  }
 }
-export const JwtAuthGuard=AuthGuard('jwt');
+@Injectable()
+export class JwtAuthGuard extends AuthGuard('jwt'){
+
+ async canActivate(ctx:ExecutionContext):Promise<boolean>{
+
+  const authenticated=await super.canActivate(ctx);
+
+  if(!authenticated){
+   return false;
+  }
+
+  const request=ctx.switchToHttp().getRequest();
+  const user=request.user as Principal;
+
+  const financeAccount=user?.roles.some(role=>
+   role==='FINANCE_OFFICER'||
+   role==='FINANCE_MANAGER'
+  )??false;
+
+  if(!financeAccount){
+   return true;
+  }
+
+  // Permit the authenticated identity endpoint.
+  // The route handler and controller must both match.
+
+  if(
+   ctx.getClass()===AuthController&&
+   ctx.getHandler()===AuthController.prototype.session
+  ){
+   return true;
+  }
+
+  const required=
+   new Reflector().getAllAndOverride<string[]>(
+    'roles',
+    [ctx.getHandler(),ctx.getClass()]
+   );
+
+  const explicitlyAuthorized=required?.some(role=>
+   (
+    role==='FINANCE_OFFICER'||
+    role==='FINANCE_MANAGER'
+   )&&user.roles.includes(role)
+  )??false;
+
+  if(!explicitlyAuthorized){
+   throw new ForbiddenException(
+    'Dedicated finance endpoint authorization required'
+   );
+  }
+
+  return true;
+ }
+}
 @Controller('auth') export class AuthController { constructor(private auth:AuthService){} @Post('login') login(@Body() dto:LoginDto){return this.auth.login(dto);} @Get('session') @UseGuards(JwtAuthGuard) session(@CurrentUser() user:Principal){return {
  authenticated:true,
  userId:user.id,

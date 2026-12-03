@@ -91,7 +91,7 @@ function downloadCsv(branches:Branch[]){
  const url=URL.createObjectURL(blob);
  const anchor=document.createElement('a');
  anchor.href=url;
- anchor.download='royal-step-closing-exceptions.csv';
+ anchor.download='walkify-closing-exceptions.csv';
  document.body.appendChild(anchor);
  anchor.click();
  anchor.remove();
@@ -144,7 +144,7 @@ function escalationOf(branch:Branch):Escalation{
 
 function exportManagementSummary(report:Report){
  const lines=[
-  'ROYAL STEP - HQ CLOSING MANAGEMENT SUMMARY',
+  'WALKIFY - HQ CLOSING MANAGEMENT SUMMARY',
   'Generated: '+report.generatedAt,
   'Period: '+report.dates.slice().reverse().join(', '),
   '',
@@ -191,7 +191,7 @@ function exportManagementSummary(report:Report){
  const anchor=document.createElement('a');
 
  anchor.href=url;
- anchor.download='royal-step-hq-closing-summary.txt';
+ anchor.download='walkify-hq-closing-summary.txt';
 
  document.body.appendChild(anchor);
  anchor.click();
@@ -299,7 +299,7 @@ export default function ClosingOversight(){
     <div>
      <h1>HQ Closing Oversight</h1>
      <p>
-      Royal Step — cross-branch financial closing controls
+      Walkify — cross-branch financial closing controls
      </p>
     </div>
 

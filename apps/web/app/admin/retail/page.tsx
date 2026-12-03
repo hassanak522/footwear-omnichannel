@@ -127,7 +127,7 @@ export default function RetailOperations(){
      fontWeight:700,
      letterSpacing:1
     }}>
-     ROYAL STEP / RETAIL
+     WALKIFY / RETAIL
     </div>
 
     <h1 style={{color:"#104c72",margin:"8px 0"}}>

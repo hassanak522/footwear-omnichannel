@@ -5,9 +5,407 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';import{createRoot}
 import { recoverPendingSale } from './sale-recovery';
 type Line={item:Variant;qty:number};const money=(n:number)=>'Rs. '+n.toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});
 const DEFAULT_API_URL =
-  import.meta.env.VITE_POS_QA_MODE === 'true'
+  (import.meta.env.DEV && import.meta.env.VITE_POS_QA_MODE === 'true')
     ? 'http://127.0.0.1:3002/api/v1'
     : 'https://royal-step-api-production.up.railway.app/api/v1';
+
+// R11_D3B_MANAGER_OPERATIONS
+
+function ManagerReturnWorkspace({
+ request,
+ api,
+ location,
+ token,
+ shiftId,
+ deviceId
+}:{
+ request:(
+  path:string,
+  method?:string,
+  body?:unknown
+ )=>Promise<any>;
+ api:string;
+ location:string;
+ token:string;
+ shiftId:string;
+ deviceId:string;
+}){
+
+ const[email,setEmail]=useState('');
+ const[password,setPassword]=useState('');
+ const[busy,setBusy]=useState(false);
+ const[message,setMessage]=useState('');
+
+ const[authorization,setAuthorization]=useState<{
+  accessToken:string;
+  managerId:string;
+  expiresAt:number;
+  context:string;
+ }|null>(null);
+
+ const context=JSON.stringify([
+  api,location,token,shiftId,deviceId
+ ]);
+
+ const active=authorization!==null&&
+  authorization.context===context&&
+  authorization.expiresAt>Date.now();
+
+ useEffect(()=>{
+  setAuthorization(null);
+  setPassword('');
+  setMessage('');
+ },[api,location,token,shiftId,deviceId]);
+
+ useEffect(()=>{
+
+  if(!authorization)return;
+
+  const timer=window.setTimeout(()=>{
+
+   setAuthorization(null);
+   setPassword('');
+   setMessage(
+    'Manager authorization expired. Reauthorize to continue or recover the existing transaction.'
+   );
+
+  },Math.max(
+   0,authorization.expiresAt-Date.now()
+  ));
+
+  return ()=>window.clearTimeout(timer);
+
+ },[authorization]);
+
+ async function managerRequest(
+  accessToken:string,
+  path:string,
+  method='GET',
+  body?:unknown
+ ){
+
+  if(!navigator.onLine){
+   throw Error(
+    'Returns and exchanges require an online connection'
+   );
+  }
+
+  const response=await fetch(
+   api.replace(/\/$/,'')+path,
+   {
+    method,
+    headers:{
+     'Content-Type':'application/json',
+     Authorization:'Bearer '+accessToken
+    },
+    ...(body!==undefined?{
+     body:JSON.stringify(body)
+    }:{})
+   }
+  );
+
+  const data=await response.json().catch(()=>({}));
+
+  if(!response.ok){
+
+   if(response.status===401||response.status===403){
+    setMessage(
+     'Manager access rejected. Verify branch assignment and permissions.'
+    );
+   }
+
+   throw Error(
+    'HTTP '+response.status+': '+
+    (
+     Array.isArray(data.message)
+      ?data.message.join(', ')
+      :data.message||'Request failed'
+    )
+   );
+  }
+
+  return data;
+ }
+
+ async function authorize(){
+
+  if(busy)return;
+
+  if(
+   !token||
+   !location||
+   !shiftId||
+   !deviceId||
+   !navigator.onLine
+  ){
+   setMessage(
+    'An online terminal with an active cashier shift is required.'
+   );
+   return;
+  }
+
+  if(!email.trim()||!password){
+   setMessage('Enter manager credentials.');
+   return;
+  }
+
+  setBusy(true);
+  setAuthorization(null);
+  setMessage('');
+
+  const credentials={
+   email:email.trim(),
+   password
+  };
+
+  setPassword('');
+
+  try{
+
+   const cashierSession=await request(
+    '/auth/session'
+   );
+
+   const login=await request(
+    '/auth/login',
+    'POST',
+    credentials
+   );
+
+   if(
+    !login||
+    typeof login.accessToken!=='string'||
+    !login.accessToken
+   ){
+    throw Error('Manager authentication failed');
+   }
+
+   const managerSession=await managerRequest(
+    login.accessToken,
+    '/auth/session'
+   );
+
+   const roles=Array.isArray(managerSession.roles)
+    ?managerSession.roles:[];
+
+   const locations=Array.isArray(
+    managerSession.locations
+   )?managerSession.locations:[];
+
+   const hq=roles.includes('SUPER_ADMIN');
+
+   const branchManager=
+    roles.includes('BRANCH_MANAGER')&&
+    locations.includes(location);
+
+   if(
+    managerSession.authenticated!==true||
+    !managerSession.userId||
+    (!hq&&!branchManager)
+   ){
+    throw Error(
+     'An authorized manager for this branch is required'
+    );
+   }
+
+   if(
+    !cashierSession.userId||
+    cashierSession.authenticated!==true
+   ){
+    throw Error(
+     'Unable to verify the active cashier identity'
+    );
+   }
+
+   const cashierIsManager=
+    Array.isArray(cashierSession.roles)&&
+    (
+     cashierSession.roles.includes('SUPER_ADMIN')||
+     cashierSession.roles.includes('BRANCH_MANAGER')
+    );
+
+   if(
+    !cashierIsManager&&
+    cashierSession.userId===managerSession.userId
+   ){
+    throw Error(
+     'Independent manager authorization required'
+    );
+   }
+
+   setAuthorization({
+    accessToken:login.accessToken,
+    managerId:managerSession.userId,
+    expiresAt:Date.now()+5*60*1000,
+    context
+   });
+
+   setEmail('');
+
+   setMessage(
+    'Manager operations unlocked for five minutes. Cashier shift unchanged.'
+   );
+
+  }catch(error:any){
+
+   setAuthorization(null);
+
+   setMessage(
+    error?.message||'Manager authorization failed'
+   );
+
+  }finally{
+
+   setBusy(false);
+   setPassword('');
+
+  }
+ }
+
+ async function authorizedRequest(
+  path:string,
+  method='GET',
+  body?:unknown
+ ){
+
+  if(
+   !authorization||
+   authorization.context!==context||
+   authorization.expiresAt<=Date.now()
+  ){
+   throw Error(
+    'Manager authorization expired. Reauthorize and recover the existing transaction before retrying payment.'
+   );
+  }
+
+  return managerRequest(
+   authorization.accessToken,
+   path,
+   method,
+   body
+  );
+ }
+
+ return <>
+
+  <section className="panel rs-manager-workspace">
+
+   <div className="rs-manager-heading">
+
+    <div>
+     <h2>Returns & exchanges</h2>
+     <p className="hint">
+      Manager-authorized operations without changing the active cashier shift.
+     </p>
+    </div>
+
+    <span className={
+     active
+      ?'rs-manager-state unlocked'
+      :'rs-manager-state'
+    }>
+     {active?'Authorized':'Locked'}
+    </span>
+
+   </div>
+
+   {!active&&(
+
+    <div className="rs-manager-fields">
+
+     <label>
+      Manager email
+      <input
+       type="email"
+       value={email}
+       autoComplete="off"
+       disabled={busy}
+       onChange={e=>setEmail(e.target.value)}
+      />
+     </label>
+
+     <label>
+      Manager password
+      <input
+       type="password"
+       value={password}
+       autoComplete="off"
+       disabled={busy}
+       onChange={e=>setPassword(e.target.value)}
+       onKeyDown={e=>{
+        if(e.key==='Enter')void authorize();
+       }}
+      />
+     </label>
+
+     <button
+      disabled={
+       busy||
+       !token||
+       !shiftId||
+       !deviceId||
+       !location||
+       !email.trim()||
+       !password
+      }
+      onClick={()=>void authorize()}
+     >
+      {busy?'Authorizing...':'Authorize operations'}
+     </button>
+
+    </div>
+
+   )}
+
+   {active&&(
+
+    <div className="rs-manager-active">
+
+     <p>
+      Manager access is temporary. Complete or reconcile
+      outstanding transactions before locking this workspace.
+     </p>
+
+     <button
+      className="secondary"
+      onClick={()=>{
+
+       if(!window.confirm(
+        'Lock manager operations? Any unresolved payment must be recovered before retrying.'
+       ))return;
+
+       setAuthorization(null);
+       setPassword('');
+       setMessage('Manager operations locked.');
+
+      }}
+     >
+      Lock manager operations
+     </button>
+
+    </div>
+
+   )}
+
+   {message&&<p role="status">{message}</p>}
+
+  </section>
+
+  {active&&authorization&&(
+
+   <ReturnsPanel
+    request={authorizedRequest}
+    location={location}
+    token={authorization.accessToken}
+    shiftId={shiftId}
+    deviceId={deviceId}
+   />
+
+  )}
+
+ </>;
+}
+
 function App(){const[api,setApi]=useState(DEFAULT_API_URL);const[email,setEmail]=useState('');const[password,setPassword]=useState('');const[token,setToken]=useState('');const[device,setDevice]=useState('');const[deviceCode,setDeviceCode]=useState('POS-01');const[branches,setBranches]=useState<{id:string;name:string;type:string;active:boolean}[]>([]);const[location,setLocation]=useState('');const[shift,setShift]=useState('');const[opening,setOpening]=useState('0');const[items,setItems]=useState<Variant[]>([]);const[cart,setCart]=useState<Line[]>([]);const[query,setQuery]=useState('');const[tender,setTender]=useState<'CASH'|'CARD'|'SPLIT'>('CASH');const[cashAmount,setCashAmount]=useState('0');
 // R10_3D22_CASH_TENDER
 const[cashReceived,setCashReceived]=useState('');const[closingCash,setClosingCash]=useState('0');const[reference,setReference]=useState('');const[status,setStatus]=useState('');const[busy,setBusy]=useState(false);const[online,setOnline]=useState(navigator.onLine);const[tab,setTab]=useState<'sale'|'history'|'settings'>('sale');const[history,setHistory]=useState<any[]>([]);const[historyFilter,setHistoryFilter]=useState<'ALL'|'PENDING'|'STOCK_CONFLICT'|'ACCEPTED'>('ALL');const[pending,setPending]=useState(0);const syncingRef=useRef(false);const checkoutLockRef=useRef(false);const authBlockedRef=useRef(false);const[autoSync,setAutoSync]=useState(true);const[serverShiftSummary,setServerShiftSummary]=useState<any>(null);const[serverSummaryFetchedAt,setServerSummaryFetchedAt]=useState("");const[reviewAcknowledged,setReviewAcknowledged]=useState(false);const[customerQuery,setCustomerQuery]=useState('');const[customerMatches,setCustomerMatches]=useState<{id:string;name:string;phone:string}[]>([]);const[selectedCustomer,setSelectedCustomer]=useState<{id:string;name:string;phone:string}|null>(null);const[promoCode,setPromoCode]=useState('');const[promoQuote,setPromoQuote]=useState<any>(null);const[discountAttempts,setDiscountAttempts]=useState<any[]>([]);
@@ -242,6 +640,28 @@ async function reconcileOfflineAuthority(){
   setBusy(false);
  }
 }
+
+// R11_D2B_DESKTOP_DISCOUNT
+
+// R11_D2B_DURABLE_PAYMENT
+
+const manualCheckoutEnabled=
+ import.meta.env.VITE_ENABLE_MANUAL_DISCOUNT_CHECKOUT==='true';
+
+const[discountManagerEmail,setDiscountManagerEmail]=
+ useState('');
+
+const[discountManagerPassword,setDiscountManagerPassword]=
+ useState('');
+
+const[manualDiscountKind,setManualDiscountKind]=
+ useState<'PERCENT'|'FIXED'>('PERCENT');
+
+const[manualDiscountValue,setManualDiscountValue]=
+ useState('');
+
+const[manualDiscountReason,setManualDiscountReason]=
+ useState('');
 
 const[clearanceQuote,setClearanceQuote]=useState<any>(null);
 const[clearanceSignature,setClearanceSignature]=useState('');
@@ -644,6 +1064,122 @@ const results=useMemo(()=>{
   .map(r=>r.item);
 },[query,items]);
 
+const stockCartSignature=JSON.stringify(
+ cart.map(line=>({
+  id:line.item.id,
+  quantity:line.qty
+ }))
+);
+
+useEffect(()=>{
+
+ let disposed=false;
+ let inFlight=false;
+
+ setLiveStock({});
+
+ if(!token||!location||!online||!results.length){
+  setLiveStockStatus(
+   results.length?'UNAVAILABLE':'IDLE'
+  );
+  return;
+ }
+
+ setLiveStockStatus('LOADING');
+
+ const refreshStock=async()=>{
+
+  if(disposed||inFlight)return;
+
+  inFlight=true;
+
+  try{
+
+   const response=await request(
+    '/pos/checkout/preflight',
+    'POST',
+    {
+     locationId:location,
+     lines:results.map(v=>({
+      variantId:v.id,
+      quantity:1,
+      unitPrice:v.price
+     }))
+    }
+   );
+
+   if(!Array.isArray(response?.lines)){
+    throw new Error('Invalid availability response');
+   }
+
+   const checkedAt=new Date().toLocaleTimeString();
+
+   const next:Record<string,LiveStockEntry>={};
+
+   for(const line of response.lines){
+
+    if(
+     typeof line.variantId!=='string'||
+     !Number.isFinite(Number(line.available))||
+     !Array.isArray(line.issues)
+    ){
+     continue;
+    }
+
+    next[line.variantId]={
+     available:Math.max(
+      0,Math.floor(Number(line.available))
+     ),
+     issues:line.issues,
+     checkedAt
+    };
+   }
+
+   if(!disposed){
+    setLiveStock(next);
+    setLiveStockStatus('READY');
+   }
+
+  }catch{
+
+   if(!disposed){
+    setLiveStock({});
+    setLiveStockStatus('UNAVAILABLE');
+   }
+
+  }finally{
+
+   inFlight=false;
+
+  }
+ };
+
+ const initial=window.setTimeout(
+  ()=>void refreshStock(),
+  350
+ );
+
+ const interval=window.setInterval(
+  ()=>void refreshStock(),
+  15000
+ );
+
+ return ()=>{
+  disposed=true;
+  window.clearTimeout(initial);
+  window.clearInterval(interval);
+ };
+
+},[
+ token,
+ location,
+ online,
+ api,
+ results,
+ stockCartSignature,
+ history
+]);
+
 function scanProduct(){
  if(busy||checkoutLockRef.current)return;
 
@@ -702,8 +1238,42 @@ async function checkCheckout(){
  finally{setBusy(false)}
 }
 // R8_01G_4B5_CLEARANCE_QUOTE
+const manualDiscountEntered=
+ manualDiscountValue.trim()!=='';
+
+const manualDiscountNumber=
+ Number(manualDiscountValue);
+
+const manualDiscountValid=
+ manualDiscountEntered&&
+ Number.isFinite(manualDiscountNumber)&&
+ manualDiscountNumber>0&&
+ Math.abs(
+  manualDiscountNumber*100-
+  Math.round(manualDiscountNumber*100)
+ )<0.000001&&
+ (
+  manualDiscountKind!=='PERCENT'||
+  manualDiscountNumber<=100
+ )&&
+ manualDiscountReason.trim().length>=3&&
+ manualDiscountReason.trim().length<=500;
+
+const manualDiscountRequest=
+ manualDiscountValid?{
+  kind:manualDiscountKind,
+  value:manualDiscountNumber,
+  reason:manualDiscountReason.trim()
+ }:undefined;
+
 const clearanceCartSignature=JSON.stringify({
  location,
+ device,
+ shift,
+ customerId:selectedCustomer?.id??null,
+ manualDiscountKind,
+ manualDiscountValue,
+ manualDiscountReason,
  lines:cart.map(l=>({
   variantId:l.item.id,
   quantity:l.qty,
@@ -729,20 +1299,22 @@ async function quoteClearance(){
  setClearanceSignature('');
 
  try{
-  const signature=JSON.stringify({
-   location,
-   lines:cart.map(l=>({
-    variantId:l.item.id,
-    quantity:l.qty,
-    unitPrice:l.item.price
-   })).sort((a,b)=>a.variantId.localeCompare(b.variantId))
-  });
+  if(manualDiscountEntered&&!manualDiscountValid){
+   throw new Error(
+    'Enter a valid discount and a reason of at least 3 characters.'
+   );
+  }
+
+  const signature=clearanceCartSignature;
 
   const result=await request(
    '/pos/checkout/clearance-quote',
    'POST',
    {
     locationId:location,
+    ...(manualDiscountRequest?{
+     manualDiscount:manualDiscountRequest
+    }:{}),
     lines:cart.map(l=>({
      variantId:l.item.id,
      quantity:l.qty
@@ -756,6 +1328,15 @@ async function quoteClearance(){
    result.advisoryOnly!==true
   ){
    throw new Error('Unexpected clearance quote response');
+  }
+
+  if(
+   manualDiscountEntered&&
+   !result.combinedDiscount
+  ){
+   throw new Error(
+    'Server does not support combined discount quotation.'
+   );
   }
 
   setClearanceQuote(result);
@@ -772,6 +1353,117 @@ async function quoteClearance(){
   setClearanceBusy(false);
  }
 }
+// R11_D2B_AUTOMATIC_QUOTATION
+
+useEffect(()=>{
+
+ if(
+  !token||
+  !online||
+  !location||
+  !shift||
+  !cart.length||
+  busy||
+  clearanceBusy||
+  (manualDiscountEntered&&!manualDiscountValid)
+ ){
+  return;
+ }
+
+ if(
+  currentClearanceQuote&&
+  Date.now()<Date.parse(currentClearanceQuote.expiresAt)
+ ){
+  return;
+ }
+
+ const timer=window.setTimeout(()=>{
+  void quoteClearance();
+ },650);
+
+ return ()=>window.clearTimeout(timer);
+
+},[
+ clearanceCartSignature,
+ token,
+ online,
+ api,
+ busy
+]);
+
+useEffect(()=>{
+
+ if(
+  !currentClearanceQuote||
+  !online||
+  !token||
+  busy||
+  clearanceBusy||
+  !cart.length
+ ){
+  return;
+ }
+
+ const expires=Date.parse(
+  currentClearanceQuote.expiresAt
+ );
+
+ if(!Number.isFinite(expires))return;
+
+ const timer=window.setTimeout(()=>{
+  if(!checkoutLockRef.current){
+   void quoteClearance();
+  }
+ },Math.max(1000,expires-Date.now()+100));
+
+ return ()=>window.clearTimeout(timer);
+
+},[
+ currentClearanceQuote,
+ online,
+ token,
+ busy,
+ clearanceBusy,
+ clearanceCartSignature
+]);
+
+const combinedDiscountQuote=
+ currentClearanceQuote?.combinedDiscount;
+
+const quotedManualDiscount=
+ Number(combinedDiscountQuote?.manualDiscount??0);
+
+const quotedClearanceDiscount=
+ Number(
+  combinedDiscountQuote?.clearanceDiscount??
+  currentClearanceQuote?.discount??
+  0
+ );
+
+const quotedDiscountTotal=
+ Number(
+  combinedDiscountQuote?.totalDiscount??
+  currentClearanceQuote?.discount??
+  0
+ );
+
+const quotedFinalPayable=
+ Number(
+  combinedDiscountQuote?.total??
+  currentClearanceQuote?.total??
+  total
+ );
+
+const discountManagerRequired=
+ combinedDiscountQuote?.managerRequired===true;
+
+function clearManualDiscount(){
+ setManualDiscountValue('');
+ setManualDiscountReason('');
+ setClearanceQuote(null);
+ setClearanceSignature('');
+}
+
 async function quotePromotion(){
  if(!token||!location||!cart.length){setStatus('Sign in, select branch and add products first');return;}
  setBusy(true);try{
@@ -893,6 +1585,18 @@ async function reconcileClearanceAttempt(a:any){
 }
 
 async function completeClearanceCheckout(){
+
+ if(manualDiscountEntered&&(
+  !manualCheckoutEnabled||
+  !manualDiscountRequest
+ )){
+  setStatus(
+   'Manual discount checkout is disabled or incomplete. '+
+   'Do not collect payment.'
+  );
+  return;
+ }
+
  if(!clearanceCheckoutEnabled){
   setStatus('Clearance checkout is disabled in this desktop build.');
   return;
@@ -920,8 +1624,25 @@ async function completeClearanceCheckout(){
   return;
  }
 
- const due=Math.round(Number(quote.total)*100);
- const discount=Math.round(Number(quote.discount)*100);
+ if(manualDiscountEntered&&!quote.combinedDiscount){
+  setStatus('Obtain a valid combined discount quote first.');
+  return;
+ }
+
+ const due=Math.round(
+  Number(quote.combinedDiscount?.total??quote.total)*100
+ );
+
+ const discount=Math.round(
+  Number(
+   quote.combinedDiscount?.totalDiscount??quote.discount
+  )*100
+ );
+
+ if(manualDiscountEntered&&due<=0){
+  setStatus('Manual discount must leave a positive payable amount.');
+  return;
+ }
 
  if(
   !Number.isSafeInteger(due)||
@@ -970,9 +1691,9 @@ async function completeClearanceCheckout(){
  }
 
  if(!window.confirm(
-  'CLEARANCE CHECKOUT: This records a real sale and reduces '+
-  'branch stock. Confirm payment has already been authorized '+
-  'for the discounted amount. Continue?'
+  'Prepare discounted checkout for '+money(due/100)+
+  '? Do not collect payment until authorization and '+
+  'transaction preparation are confirmed.'
  ))return;
 
  checkoutLockRef.current=true;
@@ -1002,8 +1723,87 @@ async function completeClearanceCheckout(){
    ]
   };
 
-  // Persist before any network submission.
-  const attempt=await window.pos.prepareClearance(snapshot);
+  const manualRequest=manualDiscountRequest;
+
+  let checkoutPayload={
+   ...snapshot,
+   ...(manualRequest?{
+    manualDiscount:manualRequest,
+    localSaleId:crypto.randomUUID()
+   }:{})
+  };
+
+  if(manualRequest&&quote.combinedDiscount.managerRequired){
+
+   if(
+    !discountManagerEmail.trim()||
+    !discountManagerPassword
+   ){
+    throw Error('Independent manager credentials required');
+   }
+
+   let approval:any;
+
+   try{
+
+    approval=await request(
+     '/pos/checkout/clearance-quote/approve',
+     'POST',
+     {
+      locationId:snapshot.locationId,
+      deviceId:snapshot.deviceId,
+      shiftId:snapshot.shiftId,
+      localSaleId:checkoutPayload.localSaleId,
+      ...(snapshot.customerId?{
+       customerId:snapshot.customerId
+      }:{}),
+      lines:snapshot.lines.map(line=>({
+       variantId:line.variantId,
+       quantity:line.quantity
+      })),
+      manualDiscount:manualRequest,
+      managerEmail:discountManagerEmail.trim(),
+      managerPassword:discountManagerPassword
+     }
+    );
+
+   }catch{
+    throw Error(
+     'Manager authorization failed. No payment should be collected.'
+    );
+   }finally{
+    setDiscountManagerPassword('');
+   }
+
+   if(
+    !approval.approvalId||
+    !Number.isFinite(Date.parse(approval.expiresAt))||
+    Date.parse(approval.expiresAt)<=Date.now()||
+    Math.round(Number(approval.quote?.total)*100)!==due||
+    Math.round(
+     Number(approval.quote?.manualDiscount)*100
+    )!==Math.round(
+     Number(quote.combinedDiscount.manualDiscount)*100
+    )||
+    JSON.stringify(approval.quote?.lines)!==
+     JSON.stringify(quote.combinedDiscount.lines)
+   ){
+    throw Error(
+     'Approval quotation changed. Refresh before collecting payment.'
+    );
+   }
+
+   checkoutPayload={
+    ...checkoutPayload,
+    ...{manualDiscountApprovalId:approval.approvalId}
+   };
+  }
+
+  // Persist exact transaction identity and authorized payload.
+  // Manager credentials are never included in this payload.
+  const attempt=await window.pos.prepareClearance(
+   checkoutPayload
+  );
 
   await refreshClearanceAttempts();
 
@@ -1035,6 +1835,17 @@ async function completeClearanceCheckout(){
      'Central attempt already accepted. Reconcile original sale.'
     );
    }
+   if(!window.confirm(
+    'Transaction prepared and registered. Collect or verify '+
+    'payment of '+money(due/100)+
+    ' using the selected tender. Press OK only after payment '+
+    'is confirmed. Cancel requires reconciliation of this attempt.'
+   )){
+    throw Error(
+     'Payment not confirmed. Reconcile the registered attempt.'
+    );
+   }
+
    const response=await request(
     '/pos/checkout/clearance-sale',
     'POST',
@@ -1065,6 +1876,10 @@ async function completeClearanceCheckout(){
    );
 
    setCart([]);
+   setManualDiscountValue('');
+   setManualDiscountReason('');
+   setDiscountManagerEmail('');
+   setDiscountManagerPassword('');
    setClearanceQuote(null);
    setClearanceSignature('');
    setSelectedCustomer(null);
@@ -1122,99 +1937,21 @@ async function reconcileDiscountAttempt(a:any){
  }catch(e){setStatus('Recovery lookup failed: '+String(e)+'. Do not collect payment again.');}
  finally{setBusy(false);}
 }
-async function completeDiscountedSandbox(){
- if(import.meta.env.VITE_ENABLE_DISCOUNT_SANDBOX!=='true'){setStatus('Discount sandbox disabled. Set VITE_ENABLE_DISCOUNT_SANDBOX=true in a test environment and rebuild.');return;}
- if(!token||!online||!device||!shift||!location||!cart.length||!promoCode.trim()){
-  setStatus('Discounted checkout requires online login, open shift, cart and promotion code');return;
- }
- if(!promoQuote?.promotion?.eligible){setStatus('Get an eligible HQ promotion quote first');return;}
- // Sandbox-only by explicit cashier confirmation. No physical tender capture occurs in this UI.
- if(!window.confirm('SANDBOX TEST ONLY: This will post an ACCEPTED sale and deduct REAL database stock. Do not use for customer payments. Continue?'))return;
- const totalCents=Math.round(Number(promoQuote.total)*100);
- if(!Number.isInteger(totalCents)||totalCents<0){setStatus('Invalid quoted total');return;}
- const cashCents=tender==='CASH'?totalCents:tender==='CARD'?0:Math.round(Number(cashAmount)*100);
- if(!Number.isFinite(cashCents)||cashCents<0||cashCents>totalCents||(tender==='SPLIT'&&(cashCents===0||cashCents===totalCents))){setStatus('Invalid split tender');return;}
- if((tender==='CARD'||tender==='SPLIT')&&!reference.trim()){setStatus('Card terminal reference required');return;}
- const snapshot={deviceId:device,shiftId:shift,locationId:location,promotionCode:promoCode.trim().toUpperCase(),
-  ...(selectedCustomer?{customerId:selectedCustomer.id}:{}),
-  lines:cart.map(l=>({variantId:l.item.id,quantity:l.qty,unitPrice:l.item.price})),
-  tenders:[...(cashCents>0?[{type:'CASH',amount:cashCents/100}]:[]),...(totalCents-cashCents>0?[{type:'CARD',amount:(totalCents-cashCents)/100,reference:reference.trim()}]:[])]};
- setBusy(true);
- try{
-  const attempt=await window.pos.prepareDiscounted(snapshot);
-  await refreshDiscountAttempts();
-  try{
-   const result=await request('/pos/checkout/online-discounted-sale','POST',attempt.payload);
-   if(result.status!=='ACCEPTED')throw Error('Unexpected server response; reconcile attempt');
-   await window.pos.updateDiscounted(attempt.id,'ACCEPTED',result);
-   setCart([]);setPromoQuote(null);setPromoCode('');setSelectedCustomer(null);setReference('');setCashAmount('0');
-   setStatus('Discounted sandbox sale accepted. Print receipt from discounted checkout history.');
-  }catch(e){
-   await window.pos.updateDiscounted(attempt.id,'UNKNOWN',undefined,String(e));
-   setStatus('Uncertain checkout result: '+String(e)+'. Do not resubmit or charge again. Use recovery lookup.');
-  }
-  await refreshDiscountAttempts();
- }catch(e){setStatus('Cannot save durable checkout attempt: '+String(e));}
- finally{setBusy(false);}
-}
 // R10_3D22_CHECKOUT_PREFLIGHT
 // R10_3D22_STOCK_LOOKUP
-const[stockLookup,setStockLookup]=useState<
- Record<string,{message:string;checkedAt:string}>
+type LiveStockEntry={
+ available:number;
+ issues:string[];
+ checkedAt:string;
+};
+
+const[liveStock,setLiveStock]=useState<
+ Record<string,LiveStockEntry>
 >({});
 
-async function checkProductAvailability(v:Variant){
- if(!token||!location||!navigator.onLine){
-  setStatus('Online login and branch selection required for stock lookup.');
-  return;
- }
-
- setBusy(true);
-
- try{
-  const quantity=(cart.find(
-   l=>l.item.id===v.id
-  )?.qty||0)+1;
-
-  const result=await request(
-   '/pos/checkout/preflight',
-   'POST',
-   {
-    locationId:location,
-    lines:[{
-     variantId:v.id,
-     quantity,
-     unitPrice:v.price
-    }]
-   }
-  );
-
-  const line=result?.lines?.find(
-   (item:any)=>item.variantId===v.id
-  );
-
-  if(!line||!Array.isArray(line.issues)){
-   throw new Error('Invalid stock response');
-  }
-
-  const message=line.issues.length
-   ?line.issues.join(', ')
-   :`${quantity} unit(s) passed current stock and price checks`;
-
-  setStockLookup(previous=>({
-   ...previous,
-   [v.id]:{
-    message,
-    checkedAt:new Date().toLocaleTimeString()
-   }
-  }));
-
- }catch(e){
-  setStatus('Stock lookup failed: '+String(e));
- }finally{
-  setBusy(false);
- }
-}
+const[liveStockStatus,setLiveStockStatus]=useState<
+ 'IDLE'|'LOADING'|'READY'|'UNAVAILABLE'
+>('IDLE');
 
 async function validateRetailCheckout(){
  if(!navigator.onLine){
@@ -1267,6 +2004,14 @@ async function validateRetailCheckout(){
 }
 
 async function complete(){
+ if(manualDiscountEntered){
+  setStatus(
+   'Remove the manual discount before standard checkout. '+
+   'Manual discount payment is not yet enabled.'
+  );
+  return;
+ }
+
  if(checkoutLockRef.current||busy)return;
 
  // R10_3D25_AUTHORIZED_OFFLINE_CHECKOUT
@@ -1938,6 +2683,191 @@ return <div className="app"><aside className="sidebar"><div className="brand"><d
 <h2>Checkout preflight (online, advisory)</h2>
 <button className="secondary" disabled={busy||!token||!cart.length} onClick={()=>void checkCheckout()}>Check HQ prices and branch stock</button>
 <p className="hint">This check does not authorize discounts or reserve stock. Offline sales still require reconciliation.</p>
+<section
+ className="rs-discount-workspace"
+ aria-label="Manual and clearance discounts"
+>
+ <div className="rs-discount-heading">
+  <div>
+   <h2>Checkout discounts</h2>
+   <p className="hint">
+    Branch clearance campaigns and manual customer discounts.
+   </p>
+  </div>
+  <span className="rs-discount-limit">
+   Cashier limit: 20%
+  </span>
+ </div>
+
+ <div className="rs-discount-inputs">
+
+  <label>
+   Discount type
+   <select
+    value={manualDiscountKind}
+    disabled={busy||clearanceBusy||!online}
+    onChange={e=>{
+     setManualDiscountKind(
+      e.target.value as 'PERCENT'|'FIXED'
+     );
+    }}
+   >
+    <option value="PERCENT">Percentage (%)</option>
+    <option value="FIXED">Fixed amount (PKR)</option>
+   </select>
+  </label>
+
+  <label>
+   Discount value
+   <input
+    type="number"
+    min="0.01"
+    max={manualDiscountKind==='PERCENT'?100:undefined}
+    step="0.01"
+    value={manualDiscountValue}
+    disabled={busy||clearanceBusy||!online}
+    placeholder={
+     manualDiscountKind==='PERCENT'
+      ?'e.g. 10'
+      :'e.g. 500'
+    }
+    onChange={e=>setManualDiscountValue(e.target.value)}
+   />
+  </label>
+
+  <label className="rs-discount-reason">
+   Discount reason
+   <input
+    value={manualDiscountReason}
+    maxLength={500}
+    disabled={busy||clearanceBusy||!online}
+    placeholder="Reason for customer discount"
+    onChange={e=>setManualDiscountReason(e.target.value)}
+   />
+  </label>
+
+ </div>
+
+ <div className="rs-discount-actions">
+
+  <button
+   className="secondary"
+   disabled={
+    busy||
+    clearanceBusy||
+    !online||
+    !token||
+    !shift||
+    !cart.length||
+    !manualDiscountValid
+   }
+   onClick={()=>void quoteClearance()}
+  >
+   {clearanceBusy?'Calculating...':'Calculate discount'}
+  </button>
+
+  <button
+   className="secondary"
+   disabled={busy||clearanceBusy}
+   onClick={clearManualDiscount}
+  >
+   Remove manual discount
+  </button>
+
+ </div>
+
+ {manualDiscountEntered&&!manualDiscountValid&&(
+  <p className="rs-discount-warning">
+   Enter a positive discount and a reason of at least
+   three characters.
+  </p>
+ )}
+
+ {currentClearanceQuote&&(
+  <div className="rs-discount-summary">
+
+   <div>
+    <span>Original subtotal</span>
+    <strong>{money(total)}</strong>
+   </div>
+
+   <div>
+    <span>Clearance discount</span>
+    <strong>- {money(quotedClearanceDiscount)}</strong>
+   </div>
+
+   <div>
+    <span>Manual discount</span>
+    <strong>- {money(quotedManualDiscount)}</strong>
+   </div>
+
+   <div>
+    <span>Total discount</span>
+    <strong>{money(quotedDiscountTotal)}</strong>
+   </div>
+
+   <div className="rs-discount-grand">
+    <span>Quoted final payable</span>
+    <strong>{money(quotedFinalPayable)}</strong>
+   </div>
+
+  </div>
+ )}
+
+ {manualDiscountEntered&&combinedDiscountQuote&&(
+  <div className={
+   discountManagerRequired
+    ?'rs-discount-warning'
+    :'rs-discount-success'
+  }>
+   {discountManagerRequired
+    ?'Independent manager approval required.'
+    :'Within the cashier discount authorization limit.'}
+  </div>
+ )}
+
+ {manualDiscountEntered&&
+  discountManagerRequired&&
+  manualCheckoutEnabled&&(
+   <div className="rs-discount-inputs">
+    <label>
+     Manager email
+     <input
+      type="email"
+      autoComplete="off"
+      value={discountManagerEmail}
+      disabled={busy||!online}
+      onChange={e=>setDiscountManagerEmail(e.target.value)}
+     />
+    </label>
+    <label>
+     Manager password
+     <input
+      type="password"
+      autoComplete="off"
+      value={discountManagerPassword}
+      disabled={busy||!online}
+      onChange={e=>setDiscountManagerPassword(e.target.value)}
+     />
+    </label>
+   </div>
+ )}
+
+ {manualDiscountEntered&&!manualCheckoutEnabled&&(
+  <p className="hint">
+   Quotation only. Manual discount payment is disabled
+   in this desktop build.
+  </p>
+ )}
+
+ {!online&&(
+  <p className="rs-discount-warning">
+   Discounts require an active online connection.
+  </p>
+ )}
+
+</section>
+
 <section aria-label="Clearance checkout control">
 <h3>Clearance checkout</h3>
 <p className="hint">
@@ -1948,6 +2878,7 @@ is saved locally before submission.
  className="secondary"
  disabled={
   !clearanceCheckoutEnabled||
+  (manualDiscountEntered&&(!manualCheckoutEnabled||!manualDiscountValid))||
   busy||
   clearanceBusy||
   !online||
@@ -1955,13 +2886,13 @@ is saved locally before submission.
   !shift||
   !currentClearanceQuote||
   !currentClearanceQuote.stockReady||
-  Number(currentClearanceQuote.discount)<=0||
+  Number(currentClearanceQuote.combinedDiscount?.totalDiscount??currentClearanceQuote.discount)<=0||
   Date.now()>=Date.parse(currentClearanceQuote.expiresAt)
  }
  onClick={()=>void completeClearanceCheckout()}
 >
  {clearanceCheckoutEnabled
-  ?'Record clearance sale at HQ discounted total'
+  ?'Complete discounted checkout'
   :'Clearance checkout disabled'}
 </button>
 <p className="hint">
@@ -2022,7 +2953,7 @@ or change the normal checkout total.
   <p className="hint">
    Stock: {currentClearanceQuote.stockReady?'Available at quote time':'Insufficient'}
    {' | '}
-   Clearance checkout remains disabled in this desktop workflow.
+   Clearance quote is subject to checkout availability and server authorization.
    Final discounts and stock must be recalculated by the server.
   </p>
  </div>
@@ -2047,40 +2978,108 @@ onKeyDown={e=>{
   scanProduct();
  }
 }}/></div><div className="hint">Barcode scanners that act as keyboards work in this field. Press Enter for an exact single match.</div>{query.trim()&&results.length>0&&(
- <div style={{margin:'10px 0'}}>
-  <strong>Branch availability lookup</strong>
-
-  {results.slice(0,8).map(v=>(
-   <div key={v.id} style={{
-    display:'flex',
-    flexWrap:'wrap',
-    alignItems:'center',
-    gap:8,
-    margin:'6px 0'
-   }}>
-    <span>{v.title} / {v.size} / {v.color}</span>
-
-    <button
-     className="secondary"
-     disabled={busy||!token||!location||!online}
-     onClick={()=>void checkProductAvailability(v)}
-    >
-     Check availability
-    </button>
-
-    {stockLookup[v.id]&&(
-     <small>
-      {stockLookup[v.id].message}
-      {' '}({stockLookup[v.id].checkedAt})
-     </small>
-    )}
-   </div>
-  ))}
-
-  <small>Availability is checked on request, not reserved.</small>
+ <div className="rs-live-stock-status">
+  {liveStockStatus==='LOADING'
+   ?'Checking current branch stock...'
+   :liveStockStatus==='READY'
+    ?'Branch stock snapshot - refreshed every 15 seconds'
+    :'Live branch stock unavailable'}
  </div>
 )}
-<div className="results">{query&&results.length===0&&<div className="empty">No matching cached products</div>}{results.map(v=><button className="product" key={v.id} onClick={()=>add(v)}><div className="shoe"><Package size={22}/></div><div className="productinfo"><strong>{v.title}</strong><small>{v.sku} · Size {v.size} · {v.color}</small><small>Barcode: {v.barcode}</small></div><strong>{money(v.price)}</strong><Plus size={18}/></button>)}{!query&&<div className="empty"><Search size={34}/><h3>Ready to scan</h3><p>Search a product or scan a barcode to add it to the sale.</p></div>}</div></section><section className="panel cartpanel"><div className="carthead"><h2>Current sale</h2><span>{cart.reduce((s,l)=>s+l.qty,0)} pairs</span></div><div className="cartitems">{cart.length===0?<div className="empty">Your cart is empty</div>:cart.map(l=><div className="cartline" key={l.item.id}><div className="productinfo"><strong>{l.item.title}</strong><small>{l.item.sku} · {l.item.size} · {l.item.color}</small><small>{money(l.item.price)} each</small></div><div className="qty"><button onClick={()=>change(l.item.id,-1)}><Minus size={14}/></button>{l.qty}<button onClick={()=>change(l.item.id,1)}><Plus size={14}/></button></div><strong>{money(l.item.price*l.qty)}</strong><button className="iconbutton" disabled={busy} onClick={()=>removeLine(l.item.id)}><Trash2 size={16}/></button></div>)}</div><div className="summary"><button className="secondary" disabled={busy||!cart.length} onClick={clearCart}>Clear cart</button><div><span>Subtotal</span><strong>{money(total)}</strong></div><div><span>Discount / Tax</span><span>Not configured</span></div><div className="grand"><span>Total due</span><strong>{money(total)}</strong></div><div className="tenders"><button className={tender==='CASH'?'selected':''} onClick={()=>setTender('CASH')}>Cash</button><button className={tender==='CARD'?'selected':''} onClick={()=>setTender('CARD')}>Card</button><button className={tender==='SPLIT'?'selected':''} onClick={()=>setTender('SPLIT')}>Split</button></div>{tender==='CASH'&&(
+<div className="results">{query&&results.length===0&&<div className="empty">No matching cached products</div>}{results.map(v=>{
+
+ const snapshot=liveStock[v.id];
+
+ const inCart=cart.find(
+  line=>line.item.id===v.id
+ )?.qty||0;
+
+ const inactive=Boolean(
+  snapshot?.issues.includes(
+   'UNKNOWN_OR_INACTIVE_VARIANT'
+  )
+ );
+
+ const priceChanged=Boolean(
+  snapshot?.issues.includes('PRICE_CHANGED')
+ );
+
+ const remaining=snapshot
+  ?Math.max(0,snapshot.available-inCart)
+  :null;
+
+ const blocked=Boolean(
+  !offlineCheckoutMode&&
+  snapshot&&(
+   inactive||
+   priceChanged||
+   remaining===0
+  )
+ );
+
+ return <button
+  className="product"
+  key={v.id}
+  disabled={busy||blocked}
+  onClick={()=>add(v)}
+ >
+  <div className="shoe">
+   <Package size={22}/>
+  </div>
+
+  <div className="productinfo">
+
+   <strong>{v.title}</strong>
+
+   <small>
+    {v.sku} / Size {v.size} / {v.color}
+   </small>
+
+   <small>Barcode: {v.barcode}</small>
+
+   <small className={
+    'rs-stock-label '+
+    (
+     inactive||priceChanged||remaining===0
+      ?'rs-stock-unavailable'
+      :remaining===null
+       ?'rs-stock-unknown'
+       :remaining<=3
+        ?'rs-stock-low'
+        :'rs-stock-available'
+    )
+   }>
+
+    {offlineCheckoutMode
+     ?'Offline authorization limits apply'
+     :inactive
+      ?'Product inactive'
+      :priceChanged
+       ?'Catalog price changed - refresh catalog'
+       :remaining===null
+        ?'Stock not verified'
+        :remaining===0
+         ?'No additional stock available'
+         :`${remaining} additional pair(s) available`}
+
+   </small>
+
+   {snapshot&&!offlineCheckoutMode&&
+    <small>
+     Branch sellable: {snapshot.available}
+     {' | In cart: '}{inCart}
+     {' | Checked: '}{snapshot.checkedAt}
+    </small>
+   }
+
+  </div>
+
+  <strong>{money(v.price)}</strong>
+
+  <Plus size={18}/>
+
+ </button>;
+})}{!query&&<div className="empty"><Search size={34}/><h3>Ready to scan</h3><p>Search a product or scan a barcode to add it to the sale.</p></div>}</div></section><section className="panel cartpanel"><div className="carthead"><h2>Current sale</h2><span>{cart.reduce((s,l)=>s+l.qty,0)} pairs</span></div><div className="cartitems">{cart.length===0?<div className="empty">Your cart is empty</div>:cart.map(l=><div className="cartline" key={l.item.id}><div className="productinfo"><strong>{l.item.title}</strong><small>{l.item.sku} · {l.item.size} · {l.item.color}</small><small>{money(l.item.price)} each</small></div><div className="qty"><button onClick={()=>change(l.item.id,-1)}><Minus size={14}/></button>{l.qty}<button onClick={()=>change(l.item.id,1)}><Plus size={14}/></button></div><strong>{money(l.item.price*l.qty)}</strong><button className="iconbutton" disabled={busy} onClick={()=>removeLine(l.item.id)}><Trash2 size={16}/></button></div>)}</div><div className="summary"><button className="secondary" disabled={busy||!cart.length} onClick={clearCart}>Clear cart</button><div><span>Subtotal</span><strong>{money(total)}</strong></div><div><span>Discount / Tax</span><span>Not configured</span></div><div className="grand"><span>Total due</span><strong>{money(total)}</strong></div><div className="tenders"><button className={tender==='CASH'?'selected':''} onClick={()=>setTender('CASH')}>Cash</button><button className={tender==='CARD'?'selected':''} onClick={()=>setTender('CARD')}>Card</button><button className={tender==='SPLIT'?'selected':''} onClick={()=>setTender('SPLIT')}>Split</button></div>{tender==='CASH'&&(
  <div style={{
   padding:12,
   margin:'12px 0',
@@ -2144,7 +3143,7 @@ onKeyDown={e=>{
   </div>
  </div>
 )}
-{tender==='SPLIT'&&<label>Cash portion (PKR)<input type="number" min="0" max={total} step="0.01" value={cashAmount} onChange={e=>setCashAmount(e.target.value)}/><span className="hint">Card portion: {money(Math.max(0,total-(Number(cashAmount)||0)))}</span></label>}{(tender==='CARD'||tender==='SPLIT')&&<label>Card reference<input value={reference} onChange={e=>setReference(e.target.value)} placeholder="Approved terminal reference"/></label>}<button className="secondary" disabled={import.meta.env.VITE_ENABLE_DISCOUNT_SANDBOX!=='true'||busy||!online||!token||!promoQuote?.promotion?.eligible||!cart.length||!shift} onClick={()=>void completeDiscountedSandbox()}>SANDBOX ONLY · Record discounted test sale</button><p className="hint">Posts real database inventory movement; use test data only. Not approved for real payments.</p><button className="checkout" onClick={complete} disabled={busy||!cart.length||!shift}>Complete sale · Save locally</button><p className="hint">Offline sales are provisional until HQ accepts them. A stock conflict requires manager reconciliation; a card reference is not proof of payment authorization.</p></div></section></div>}
+{tender==='SPLIT'&&<label>Cash portion (PKR)<input type="number" min="0" max={total} step="0.01" value={cashAmount} onChange={e=>setCashAmount(e.target.value)}/><span className="hint">Card portion: {money(Math.max(0,total-(Number(cashAmount)||0)))}</span></label>}{(tender==='CARD'||tender==='SPLIT')&&<label>Card reference<input value={reference} onChange={e=>setReference(e.target.value)} placeholder="Approved terminal reference"/></label>}<button className="checkout" onClick={complete} disabled={busy||!cart.length||!shift}>Complete sale · Save locally</button><p className="hint">Offline sales are provisional until HQ accepts them. A stock conflict requires manager reconciliation; a card reference is not proof of payment authorization.</p></div></section></div>}
 {tab==='history'&&<section className="panel"><h2>Discounted checkout recovery</h2><button className="secondary" onClick={()=>void refreshDiscountAttempts()}>Refresh attempts</button><div className="tablewrap"><table><thead><tr><th>Attempt</th><th>Status</th><th>Recorded</th><th>Action</th></tr></thead><tbody>{discountAttempts.map(a=><tr key={a.id}><td>{a.id.slice(0,8)}</td><td>{a.status}</td><td>{new Date(a.created_at).toLocaleString()}</td><td>{a.status==='ACCEPTED'?<button className="secondary" onClick={async()=>{try{const r=await window.pos.printDiscounted(a.id);if(!r.success)setStatus('Print failed: '+r.reason)}catch(e){setStatus(String(e))}}}>Print discounted receipt</button>:<button className="secondary" disabled={busy||!token} onClick={()=>void reconcileDiscountAttempt(a)}>Check server status</button>}</td></tr>)}</tbody></table></div></section>}
 {tab==='history'&&
 <section className="panel">
@@ -2210,7 +3209,7 @@ UNKNOWN and PREPARED attempts must be reconciled.
   request={request}
  />
 )}
-{tab==='history'&&<ReturnsPanel request={request} location={location} token={token} shiftId={shift} deviceId={device}/>}{tab==='history'&&<section className="panel"><div className="carthead"><h2>Local sales history</h2><span>{pending} waiting for sync</span></div><div style={{display:'flex',gap:12,flexWrap:'wrap',marginBottom:12}}>
+{tab==='history'&&<ManagerReturnWorkspace request={request} api={api} location={location} token={token} shiftId={shift} deviceId={device}/>}{tab==='history'&&<section className="panel"><div className="carthead"><h2>Local sales history</h2><span>{pending} waiting for sync</span></div><div style={{display:'flex',gap:12,flexWrap:'wrap',marginBottom:12}}>
   <div className="hint">
     Total recorded: <strong>{history.length}</strong>
   </div>

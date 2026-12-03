@@ -68,6 +68,246 @@ export class PurchasingController {
     take:200
   });
 }
+
+ // R11_E3_PURCHASING_FINANCE
+
+ @Get('financial-summary')
+ @Roles(
+  'SUPER_ADMIN',
+  'FINANCE_OFFICER',
+  'FINANCE_MANAGER'
+ )
+ async financialSummary(
+  @Query('from') from:string,
+  @Query('to') to:string,
+  @Query('warehouseId') warehouseId?:string
+ ){
+
+  const validDate=(value:string)=>{
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(value||'')){
+    return false;
+   }
+
+   const date=new Date(value+'T00:00:00Z');
+
+   return Number.isFinite(date.getTime())&&
+    date.toISOString().slice(0,10)===value;
+  };
+
+  if(!validDate(from)||!validDate(to)||from>to){
+   throw new BadRequestException(
+    'Select a valid reporting period'
+   );
+  }
+
+  const start=new Date(from+'T00:00:00+05:00');
+  const end=new Date(to+'T00:00:00+05:00');
+
+  end.setTime(end.getTime()+86400000);
+
+  if(end.getTime()-start.getTime()>366*86400000){
+   throw new BadRequestException(
+    'Reporting period cannot exceed 366 days'
+   );
+  }
+
+  if(warehouseId){
+
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(warehouseId)){
+    throw new BadRequestException(
+     'Invalid warehouse ID'
+    );
+   }
+
+   const location=await this.db.location.findUnique({
+    where:{id:warehouseId}
+   });
+
+   if(!location||location.type!=='WAREHOUSE'){
+    throw new BadRequestException(
+     'Invalid purchasing warehouse'
+    );
+   }
+  }
+
+  const orders=await this.db.purchaseOrder.findMany({
+   where:{
+    createdAt:{gte:start,lt:end},
+    status:{notIn:['CANCELLED','DRAFT']},
+    ...(warehouseId?{warehouseId}:{})
+   },
+   include:{
+    supplier:{select:{
+     id:true,
+     code:true,
+     name:true
+    }},
+    lines:true
+   },
+   orderBy:{createdAt:'desc'},
+   take:5001
+  });
+
+  if(orders.length>5000){
+   throw new BadRequestException(
+    'More than 5000 purchase orders. Select a shorter reporting period.'
+   );
+  }
+
+  const zero=()=>new Prisma.Decimal(0);
+
+  const totals={
+   orderedValue:zero(),
+   receivedValue:zero(),
+   outstandingValue:zero(),
+   orderedUnits:0,
+   receivedUnits:0,
+   outstandingUnits:0
+  };
+
+  const suppliers=new Map<string,{
+   supplierId:string;
+   supplierCode:string;
+   supplierName:string;
+   orders:number;
+   orderedValue:Prisma.Decimal;
+   receivedValue:Prisma.Decimal;
+   outstandingValue:Prisma.Decimal;
+  }>();
+
+  const rows=orders.map(order=>{
+
+   let orderedValue=zero();
+   let receivedValue=zero();
+   let outstandingValue=zero();
+
+   let orderedUnits=0;
+   let receivedUnits=0;
+   let outstandingUnits=0;
+
+   for(const line of order.lines){
+
+    if(
+     line.orderedQty<1||
+     line.receivedQty<0||
+     line.receivedQty>line.orderedQty||
+     line.unitCost.lt(0)
+    ){
+     throw new ConflictException(
+      'Purchase order financial integrity requires review: '+
+      order.reference
+     );
+    }
+
+    const remaining=line.orderedQty-line.receivedQty;
+
+    orderedUnits+=line.orderedQty;
+    receivedUnits+=line.receivedQty;
+    outstandingUnits+=remaining;
+
+    orderedValue=orderedValue.plus(
+     line.unitCost.mul(line.orderedQty)
+    );
+
+    receivedValue=receivedValue.plus(
+     line.unitCost.mul(line.receivedQty)
+    );
+
+    outstandingValue=outstandingValue.plus(
+     line.unitCost.mul(remaining)
+    );
+   }
+
+   totals.orderedValue=
+    totals.orderedValue.plus(orderedValue);
+
+   totals.receivedValue=
+    totals.receivedValue.plus(receivedValue);
+
+   totals.outstandingValue=
+    totals.outstandingValue.plus(outstandingValue);
+
+   totals.orderedUnits+=orderedUnits;
+   totals.receivedUnits+=receivedUnits;
+   totals.outstandingUnits+=outstandingUnits;
+
+   const supplier=suppliers.get(order.supplierId)||{
+    supplierId:order.supplierId,
+    supplierCode:order.supplier.code,
+    supplierName:order.supplier.name,
+    orders:0,
+    orderedValue:zero(),
+    receivedValue:zero(),
+    outstandingValue:zero()
+   };
+
+   supplier.orders++;
+
+   supplier.orderedValue=
+    supplier.orderedValue.plus(orderedValue);
+
+   supplier.receivedValue=
+    supplier.receivedValue.plus(receivedValue);
+
+   supplier.outstandingValue=
+    supplier.outstandingValue.plus(outstandingValue);
+
+   suppliers.set(order.supplierId,supplier);
+
+   return {
+    id:order.id,
+    reference:order.reference,
+    supplierId:order.supplierId,
+    supplierName:order.supplier.name,
+    warehouseId:order.warehouseId,
+    status:order.status,
+    createdAt:order.createdAt,
+    receivedAt:order.receivedAt,
+    orderedUnits,
+    receivedUnits,
+    outstandingUnits,
+    orderedValue:orderedValue.toFixed(2),
+    receivedValue:receivedValue.toFixed(2),
+    outstandingValue:outstandingValue.toFixed(2)
+   };
+
+  });
+
+  return {
+   currency:'PKR',
+   timezone:'Asia/Karachi',
+   from,
+   to,
+   generatedAt:new Date().toISOString(),
+   basis:'PURCHASE_ORDER_CREATION_DATE',
+   summary:{
+    orders:orders.length,
+    suppliers:suppliers.size,
+    orderedUnits:totals.orderedUnits,
+    receivedUnits:totals.receivedUnits,
+    outstandingUnits:totals.outstandingUnits,
+    orderedValue:totals.orderedValue.toFixed(2),
+    receivedValue:totals.receivedValue.toFixed(2),
+    outstandingValue:totals.outstandingValue.toFixed(2)
+   },
+   suppliers:Array.from(suppliers.values()).map(s=>({
+    ...s,
+    orderedValue:s.orderedValue.toFixed(2),
+    receivedValue:s.receivedValue.toFixed(2),
+    outstandingValue:s.outstandingValue.toFixed(2)
+   })),
+   rows,
+   notes:[
+    'Values use original purchase order unit costs.',
+    'Orders are selected by creation date; received quantities reflect their current state.',
+    'Received value includes recorded received quantities, including damaged merchandise where recorded.',
+    'Outstanding commitments are not confirmed supplier liabilities.',
+    'Received inventory value is not an operating expense or proof of supplier payment.',
+    'Draft and cancelled orders are excluded.'
+   ]
+  };
+ }
+
  @Post('orders') async order(@Body() dto:PoDto,@CurrentUser() u:Principal){
   assertLocation(u,dto.warehouseId);
   if(new Set(dto.lines.map(l=>l.variantId)).size!==dto.lines.length)throw new BadRequestException('Duplicate variants');
@@ -473,7 +713,30 @@ class PriceDto { @IsUUID() variantId!:string; @IsNumber({maxDecimalPlaces:2}) @M
 @Controller('governance') @UseGuards(...guards)
 export class GovernanceController {
  constructor(private db:Db){}
- @Get('price-requests') @Roles('SUPER_ADMIN','BRANCH_MANAGER') requests(){return this.db.priceChangeRequest.findMany({orderBy:{createdAt:'desc'},take:200});}
+ @Get('price-requests')
+ @Roles('SUPER_ADMIN','BRANCH_MANAGER')
+ async requests(@CurrentUser() u:Principal){
+
+  const isHQ=u.roles.includes('SUPER_ADMIN');
+
+  const rows=await this.db.priceChangeRequest.findMany({
+   where:isHQ?{}:{requestedById:u.id},
+   orderBy:{createdAt:'desc'},
+   take:200
+  });
+
+  return rows.map(row=>({
+   ...row,
+   canApprove:isHQ&&
+    row.status==='PENDING'&&
+    row.requestedById!==u.id,
+   canReject:isHQ&&
+    row.status==='PENDING'&&
+    row.requestedById!==u.id,
+   canWithdraw:row.status==='PENDING'&&
+    row.requestedById===u.id
+  }));
+ }
  @Post('price-requests') @Roles('SUPER_ADMIN','BRANCH_MANAGER') request(@Body() dto:PriceDto,@CurrentUser() u:Principal){return this.db.priceChangeRequest.create({data:{variantId:dto.variantId,proposedPrice:new Prisma.Decimal(dto.proposedPrice.toFixed(2)),reason:dto.reason,requestedById:u.id}});}
  @Post('price-requests/:id/approve') @Roles('SUPER_ADMIN') approve(@Param('id') id:string,@CurrentUser() u:Principal){return this.db.$transaction(async tx=>{
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`price:${id}`}))`;
@@ -492,6 +755,139 @@ export class GovernanceController {
   await tx.auditLog.create({data:{actorId:u.id,action:'PRICE_APPROVED',entityType:'ProductVariant',entityId:r.variantId,before:{price:before.price.toString()},after:{price:r.proposedPrice.toString(),requestId:id}}});
   return {id,status:'APPROVED'};
  });}
+
+ // R11_E2_PRICE_DECISIONS
+
+ private async decidePriceRequest(
+  id:string,
+  decision:'REJECTED'|'WITHDRAWN',
+  body:{reason?:string},
+  u:Principal
+ ){
+
+  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  if(!uuid.test(id||'')){
+   throw new BadRequestException(
+    'Invalid price request ID'
+   );
+  }
+
+  const reason=typeof body?.reason==='string'
+   ?body.reason.trim():'';
+
+  if(reason.length<5||reason.length>500){
+   throw new BadRequestException(
+    'Decision reason must contain 5 to 500 characters'
+   );
+  }
+
+  return this.db.$transaction(async tx=>{
+
+   await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(
+     hashtext(${`price:${id}`})
+    )
+   `;
+
+   const row=await tx.priceChangeRequest.findUnique({
+    where:{id}
+   });
+
+   if(!row){
+    throw new BadRequestException(
+     'Price request not found'
+    );
+   }
+
+   if(decision==='REJECTED'){
+
+    if(!u.roles.includes('SUPER_ADMIN')){
+     throw new ForbiddenException(
+      'HQ authorization required'
+     );
+    }
+
+    if(row.requestedById===u.id){
+     throw new ForbiddenException(
+      'Withdraw your own request instead'
+     );
+    }
+
+   }else{
+
+    if(row.requestedById!==u.id){
+     throw new ForbiddenException(
+      'Only the original requester may withdraw this request'
+     );
+    }
+
+   }
+
+   if(row.status!=='PENDING'){
+    throw new ConflictException(
+     'This price request has already been reviewed'
+    );
+   }
+
+   const updated=await tx.priceChangeRequest.update({
+    where:{id},
+    data:{
+     status:decision,
+     reviewedById:u.id,
+     reviewedAt:new Date()
+    }
+   });
+
+   await tx.auditLog.create({
+    data:{
+     actorId:u.id,
+     action:'PRICE_'+decision,
+     entityType:'PriceChangeRequest',
+     entityId:id,
+     before:{
+      status:row.status,
+      proposedPrice:row.proposedPrice.toString()
+     },
+     after:{
+      status:decision,
+      reason,
+      variantId:row.variantId,
+      requestedById:row.requestedById
+     }
+    }
+   });
+
+   return updated;
+
+  });
+
+ }
+
+ @Post('price-requests/:id/reject')
+ @Roles('SUPER_ADMIN')
+ rejectPriceRequest(
+  @Param('id') id:string,
+  @Body() body:{reason?:string},
+  @CurrentUser() u:Principal
+ ){
+  return this.decidePriceRequest(
+   id,'REJECTED',body,u
+  );
+ }
+
+ @Post('price-requests/:id/withdraw')
+ @Roles('SUPER_ADMIN','BRANCH_MANAGER')
+ withdrawPriceRequest(
+  @Param('id') id:string,
+  @Body() body:{reason?:string},
+  @CurrentUser() u:Principal
+ ){
+  return this.decidePriceRequest(
+   id,'WITHDRAWN',body,u
+  );
+ }
+
  @Get('branch-performance') @Roles('SUPER_ADMIN') async performance(){
   const [locations,sales,balances]=await Promise.all([this.db.location.findMany({where:{type:'BRANCH'},select:{id:true,code:true,name:true}}),this.db.posSale.findMany({where:{status:'ACCEPTED'},select:{locationId:true,total:true,tenders:{select:{type:true,amount:true}}}}),this.db.stockBalance.findMany({select:{locationId:true,onHand:true,quarantined:true,reservedOnline:true,reservedReplenish:true,reservedOffline:true,safetyBuffer:true}})]);
   return locations.map(l=>{const s=sales.filter(x=>x.locationId===l.id),b=balances.filter(x=>x.locationId===l.id);return {branch:l.code,name:l.name,acceptedSales:s.length,grossSales:s.reduce((n,x)=>n+x.total.toNumber(),0).toFixed(2),cash:s.flatMap(x=>x.tenders).filter(t=>t.type==='CASH').reduce((n,t)=>n+t.amount.toNumber(),0).toFixed(2),card:s.flatMap(x=>x.tenders).filter(t=>t.type==='CARD').reduce((n,t)=>n+t.amount.toNumber(),0).toFixed(2),sellableUnits:b.reduce((n,x)=>n+x.onHand-x.quarantined-x.reservedOnline-x.reservedReplenish-x.reservedOffline-x.safetyBuffer,0)};});

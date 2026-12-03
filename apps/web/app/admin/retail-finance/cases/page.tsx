@@ -294,7 +294,7 @@ export default function RetailCaseworkPage(){
  letterSpacing:1,
  marginTop:18
 }}>
- ROYAL STEP / FINANCE
+ WALKIFY / FINANCE
 </div>
 
 <h1 style={{

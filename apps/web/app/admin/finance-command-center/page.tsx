@@ -39,7 +39,7 @@ export default function FinanceCommandCenter() {
           fontWeight:700,
           letterSpacing:1
         }}>
-          ROYAL STEP / FINANCE
+          WALKIFY / FINANCE
         </div>
 
         <h1 style={{

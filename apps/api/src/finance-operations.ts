@@ -1,7 +1,9 @@
+import { assertFinanceReadLocation } from './finance-read-access';
+// R11_E4B_FINANCE_READ_ACCESS
 import { BadRequestException, Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Db } from './db';
-import { assertLocation, CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard } from './auth';
+import { CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard } from './auth';
 
 @Controller('finance-operations')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -15,7 +17,7 @@ export class FinanceOperationsController {
         ids.some(x => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x))) {
       throw new BadRequestException('Provide 1–10 valid location UUIDs');
     }
-    ids.forEach(id => assertLocation(user, id));
+    ids.forEach(id => assertFinanceReadLocation(user, id));
     return ids;
   }
 
@@ -35,6 +37,7 @@ export class FinanceOperationsController {
 
   // M66: location comparison with consistent date filter; manual snapshot provenance.
   @Get('compare')
+  @Roles('SUPER_ADMIN','BRANCH_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER')
   async compare(@Query('locationIds') raw: string,
     @Query('from') from: string, @Query('to') to: string,
     @CurrentUser() user: Principal) {
@@ -74,12 +77,13 @@ export class FinanceOperationsController {
 
   // M67: single-invoice statement, no supplier aggregation without a validated supplier relation.
   @Get('invoice-statement')
+  @Roles('SUPER_ADMIN','BRANCH_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER')
   async invoiceStatement(@Query('invoiceId') invoiceId: string,
     @CurrentUser() user: Principal) {
     if (!invoiceId) throw new BadRequestException('invoiceId required');
     const invoice = await this.db.supplierInvoice.findUnique({ where: { id: invoiceId } });
     if (!invoice) throw new BadRequestException('Invoice not found');
-    assertLocation(user, invoice.warehouseId);
+    assertFinanceReadLocation(user, invoice.warehouseId);
     const [requests, settlements] = await Promise.all([
       this.db.supplierPaymentRequest.findMany({
         where: { invoiceId }, orderBy: { createdAt: 'asc' }, take: 1000
@@ -108,6 +112,7 @@ export class FinanceOperationsController {
 
   // M68: read-only exception queue derived from disputes, unreviewed evidence and over-reserved invoices.
   @Get('exceptions')
+  @Roles('SUPER_ADMIN','BRANCH_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER')
   async exceptions(@Query('locationId') locationId: string,
     @CurrentUser() user: Principal) {
     this.locationIds(locationId, user);

@@ -1,5 +1,16 @@
 import {
+  calculateManualDiscount
+} from './pos-discount-policy';
+
+import {
+  createManualDiscountApproval
+} from './pos-discount-authorization';
+
+import {
   BadRequestException,
+  ForbiddenException,
+  ConflictException,
+  HttpException,
   Body,
   Controller,
   Post,
@@ -10,6 +21,12 @@ import {
   ArrayMinSize,
   IsArray,
   IsInt,
+  IsIn,
+  IsNumber,
+  IsString,
+  IsOptional,
+  MinLength,
+  MaxLength,
   IsUUID,
   Min,
   ValidateNested
@@ -34,7 +51,28 @@ class ClearanceLineDto {
   quantity!:number;
 }
 
+// R11_D2B_COMBINED_QUOTE
+
+class QuoteManualDiscountDto {
+  @IsIn(['PERCENT','FIXED'])
+  kind!:'PERCENT'|'FIXED';
+
+  @IsNumber({maxDecimalPlaces:2})
+  @Min(0.01)
+  value!:number;
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason!:string;
+}
+
 class ClearanceQuoteDto {
+  @IsOptional()
+  @ValidateNested()
+  @Type(()=>QuoteManualDiscountDto)
+  manualDiscount?:QuoteManualDiscountDto;
+
   @IsUUID()
   locationId!:string;
 
@@ -43,6 +81,31 @@ class ClearanceQuoteDto {
   @ValidateNested({each:true})
   @Type(()=>ClearanceLineDto)
   lines!:ClearanceLineDto[];
+}
+
+class DiscountApprovalDto extends ClearanceQuoteDto {
+  @IsUUID()
+  deviceId!:string;
+
+  @IsUUID()
+  shiftId!:string;
+
+  @IsUUID()
+  localSaleId!:string;
+
+  @IsOptional()
+  @IsUUID()
+  customerId?:string;
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(254)
+  managerEmail!:string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(256)
+  managerPassword!:string;
 }
 
 const cents=(v:Prisma.Decimal)=>
@@ -124,6 +187,13 @@ export class PosClearanceController {
     let discountCents=0;
     let stockReady=true;
 
+    const manualDiscountInputs:{
+      variantId:string;
+      quantity:number;
+      grossCents:number;
+      clearanceCents:number;
+    }[]=[];
+
     const lines=dto.lines.map(line=>{
       const variant=variantMap.get(line.variantId);
 
@@ -196,6 +266,13 @@ export class PosClearanceController {
       subtotalCents+=gross;
       discountCents+=lineDiscount;
 
+      manualDiscountInputs.push({
+        variantId:line.variantId,
+        quantity:line.quantity,
+        grossCents:gross,
+        clearanceCents:lineDiscount
+      });
+
       if(!Number.isSafeInteger(subtotalCents)||
          !Number.isSafeInteger(discountCents)){
         throw new BadRequestException('Cart amount exceeds safe range');
@@ -221,7 +298,39 @@ export class PosClearanceController {
       };
     });
 
+    const combined=calculateManualDiscount(
+      manualDiscountInputs,
+      dto.manualDiscount
+    );
+
+    if(dto.manualDiscount&&combined.netCents<=0){
+      throw new BadRequestException(
+        'Manual discount must leave a positive payable amount'
+      );
+    }
+
     return {
+      // Existing clearance response fields remain unchanged.
+      // Combined fields are authoritative for manual checkout.
+      combinedDiscount:{
+        subtotal:formatted(combined.grossCents),
+        clearanceDiscount:formatted(combined.clearanceCents),
+        afterClearance:formatted(combined.afterClearanceCents),
+        manualDiscount:formatted(combined.manualCents),
+        totalDiscount:formatted(combined.totalDiscountCents),
+        total:formatted(combined.netCents),
+        managerRequired:combined.managerRequired,
+        reason:combined.reason,
+        lines:combined.lines.map(line=>({
+          variantId:line.variantId,
+          quantity:line.quantity,
+          gross:formatted(line.grossCents),
+          clearanceDiscount:formatted(line.clearanceCents),
+          manualDiscount:formatted(line.manualCents),
+          net:formatted(line.netCents)
+        }))
+      },
+
       locationId:dto.locationId,
       quotedAt:now.toISOString(),
       expiresAt:new Date(now.getTime()+60000).toISOString(),
@@ -241,6 +350,188 @@ export class PosClearanceController {
       checkoutEnabled:false,
       warning:
         'Preview only. Final sale must recalculate discounts and stock inside its database transaction.'
+    };
+  }
+
+  // Process-local protection against repeated credential attempts.
+  // Distributed throttling is required for multi-replica deployment.
+
+  private readonly approvalAttempts=
+    new Map<string,{count:number;until:number}>();
+
+  private recordApprovalAttempt(key:string):void {
+
+    const now=Date.now();
+
+    for(const [id,entry] of this.approvalAttempts){
+      if(entry.until<=now){
+        this.approvalAttempts.delete(id);
+      }
+    }
+
+    const existing=this.approvalAttempts.get(key);
+
+    if(existing&&existing.count>=5){
+      throw new HttpException(
+        'Too many manager authorization attempts. Retry later.',
+        429
+      );
+    }
+
+    if(existing){
+      existing.count++;
+    }else{
+      this.approvalAttempts.set(key,{
+        count:1,
+        until:now+5*60*1000
+      });
+    }
+  }
+
+  @Post('approve')
+  async approve(
+    @Body() dto:DiscountApprovalDto,
+    @CurrentUser() user:Principal
+  ){
+
+    assertLocation(user,dto.locationId);
+
+    // Prevent approval issuance before financial integration.
+    // This flag must remain disabled until final publication.
+
+    if(process.env.POS_CLEARANCE_CHECKOUT_ENABLED!=='true'||process.env.POS_MANUAL_DISCOUNT_CHECKOUT_ENABLED!=='true'||process.env.POS_MANUAL_DISCOUNT_APPROVAL_ENABLED!=='true'){
+      throw new ForbiddenException(
+        'Manual discount authorization is not enabled'
+      );
+    }
+
+    if(!dto.manualDiscount){
+      throw new BadRequestException(
+        'Manual discount request required'
+      );
+    }
+
+    const shift=await this.db.posShift.findUnique({
+      where:{id:dto.shiftId}
+    });
+
+    if(
+      !shift||
+      shift.status!=='OPEN'||
+      shift.cashierId!==user.id||
+      shift.locationId!==dto.locationId||
+      shift.deviceId!==dto.deviceId
+    ){
+      throw new ForbiddenException(
+        'Active cashier shift required'
+      );
+    }
+
+    const device=await this.db.posDevice.findUnique({
+      where:{id:dto.deviceId}
+    });
+
+    if(
+      !device||
+      !device.active||
+      device.locationId!==dto.locationId
+    ){
+      throw new ForbiddenException(
+        'Active branch device required'
+      );
+    }
+
+    if(dto.customerId){
+
+      const customer=await this.db.retailCustomer.findUnique({
+        where:{id:dto.customerId}
+      });
+
+      if(!customer){
+        throw new BadRequestException(
+          'Customer not found'
+        );
+      }
+    }
+
+    const quote=await this.quote(dto,user);
+
+    if(!quote.stockReady){
+      throw new ConflictException(
+        'Insufficient sellable stock'
+      );
+    }
+
+    const combined=quote.combinedDiscount;
+
+    const calculation=calculateManualDiscount(
+      combined.lines.map(line=>({
+        variantId:line.variantId,
+        quantity:line.quantity,
+        grossCents:cents(
+          new Prisma.Decimal(line.gross)
+        ),
+        clearanceCents:cents(
+          new Prisma.Decimal(line.clearanceDiscount)
+        )
+      })),
+      dto.manualDiscount
+    );
+
+    if(!calculation.managerRequired){
+      throw new BadRequestException(
+        'Discount is within cashier authorization limit'
+      );
+    }
+
+    this.recordApprovalAttempt(
+      'cashier:'+user.id
+    );
+
+    this.recordApprovalAttempt(
+      'manager:'+dto.managerEmail.trim().toLowerCase()
+    );
+
+    const request=dto.manualDiscount;
+
+    const approval=await this.db.$transaction(
+      async tx=>{
+
+        await tx.$executeRaw`
+          SELECT pg_advisory_xact_lock(
+            hashtext(${`pos-shift-id:${dto.shiftId}`})
+          )
+        `;
+
+        return createManualDiscountApproval(
+          tx,
+          {
+            locationId:dto.locationId,
+            deviceId:dto.deviceId,
+            shiftId:dto.shiftId,
+            localSaleId:dto.localSaleId,
+            cashierId:user.id,
+            customerId:dto.customerId
+          },
+          request,
+          calculation,
+          {
+            email:dto.managerEmail,
+            password:dto.managerPassword
+          },
+          user
+        );
+      },
+      {
+        isolationLevel:
+          Prisma.TransactionIsolationLevel.Serializable,
+        timeout:15000
+      }
+    );
+
+    return {
+      ...approval,
+      quote:combined
     };
   }
 }

@@ -344,7 +344,7 @@ export default function HistoricalRetailFinance(){
   fontWeight:700,
   letterSpacing:1
 }}>
-  ROYAL STEP / FINANCE
+  WALKIFY / FINANCE
 </div>
 <h1 style={{
   color:"#104c72",

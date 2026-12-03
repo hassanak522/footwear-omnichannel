@@ -9,7 +9,7 @@ export default function RetailOperationsPage(){
    <h1>Retail Operations</h1>
 
    <p>
-    Royal Step branch operations and management accountability.
+    Walkify branch operations and management accountability.
    </p>
 
    <div style={{

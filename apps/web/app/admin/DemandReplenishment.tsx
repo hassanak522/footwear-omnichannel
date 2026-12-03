@@ -256,7 +256,7 @@ export default function DemandReplenishment() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'royal-step-demand-replenishment.csv';
+    link.download = 'walkify-demand-replenishment.csv';
     document.body.appendChild(link);
     link.click();
     link.remove();

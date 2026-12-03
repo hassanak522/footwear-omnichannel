@@ -72,6 +72,34 @@ export default function CorrectiveActionsPage(){
     );
    }
 
+   // R11_E2_CORRECTIVE_ACTION_CONTRACT
+
+   if(!Array.isArray(data.queue)||!Array.isArray(history)){
+    throw new Error(
+     'Unexpected corrective action response. Reload the workspace.'
+    );
+   }
+
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+   const validAction=(row:Action)=>
+    row!==null&&
+    typeof row.id==='string'&&
+    uuid.test(row.id)&&
+    typeof row.updatedAt==='string'&&
+    Number.isFinite(Date.parse(row.updatedAt))&&
+    ['OPEN','IN_PROGRESS','COMPLETED'].includes(row.status);
+
+   if(
+    !data.queue.every(validAction)||
+    !history.every(validAction)
+   ){
+    setRows([]);
+    throw new Error(
+     'The server returned an invalid corrective action record. No action can be updated until the record is corrected.'
+    );
+   }
+
    const outstanding=data.queue as Action[];
 
    const completed=history.filter(
@@ -95,6 +123,36 @@ export default function CorrectiveActionsPage(){
  useEffect(()=>{void load();},[load]);
 
  async function advance(row:Action){
+
+  if(busy)return;
+
+  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  if(
+   !uuid.test(row.id||'')||
+   !Number.isFinite(Date.parse(row.updatedAt))
+  ){
+   setError(
+    'Invalid action record. Reload the workspace before continuing.'
+   );
+   return;
+  }
+
+  if(!['OPEN','IN_PROGRESS'].includes(row.status)){
+   setError('This action cannot be advanced.');
+   return;
+  }
+
+  if(
+   row.status==='IN_PROGRESS'&&
+   (evidence[row.id]||'').trim().length<30
+  ){
+   setError(
+    'Enter at least 30 characters of completion evidence.'
+   );
+   return;
+  }
+
   setBusy(true);
   setError('');
   setMessage('');
@@ -103,7 +161,7 @@ export default function CorrectiveActionsPage(){
    const status=row.status==='OPEN'
     ?'IN_PROGRESS':'COMPLETED';
 
-   await request(`/${row.id}/status`,{
+   await request(`/${encodeURIComponent(row.id)}/status`,{
     status,
     expectedUpdatedAt:row.updatedAt,
     evidence:evidence[row.id]||''

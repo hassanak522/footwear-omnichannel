@@ -329,7 +329,7 @@ export default function ExecutiveFinanceConsolidated(){
      letterSpacing:1,
      marginBottom:7
     }}>
-     ROYAL STEP · HQ FINANCE
+     WALKIFY · HQ FINANCE
     </div>
 
     <h2 style={{

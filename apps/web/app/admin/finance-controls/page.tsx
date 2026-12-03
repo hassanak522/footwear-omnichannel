@@ -31,7 +31,7 @@ export default function FinanceControls(){
  async function reviewMovement(id:string,status:'APPROVED'|'REJECTED'){const note=window.prompt('Manager review note');if(!note)return;await run(async()=>{await req('/drawer-movements/'+id+'/review','PATCH',{status,note});setMessage('Decision recorded; refresh.');});}
  async function createJournal(){await run(async()=>{await req('/finance-management/journals','POST',{locationId:location,externalKey,description,sourceType,lines:JSON.parse(lines)});setMessage('Balanced manual journal posted. Refresh to view.');});}
  async function reverseJournal(id:string){const reason=window.prompt('Reason for reversal (journal is excluded from posted balances)');if(!reason)return;await run(async()=>{await req('/finance-management/journals/'+id+'/reverse','POST',{reason});setMessage('Journal reversed; refresh.');});}
- function exportCsv(){if(!dashboard)return;const keys=['accountCode','debit','credit','netDebit'];const data=[keys.map(cell).join(','),...(dashboard.accountBalances||[]).map((r:Row)=>keys.map(k=>cell(r[k])).join(','))].join('\r\n');const blob=new Blob(['\ufeff'+data],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`royal-step-manual-ledger-${from}-${to}.csv`;a.click();URL.revokeObjectURL(url);}
+ function exportCsv(){if(!dashboard)return;const keys=['accountCode','debit','credit','netDebit'];const data=[keys.map(cell).join(','),...(dashboard.accountBalances||[]).map((r:Row)=>keys.map(k=>cell(r[k])).join(','))].join('\r\n');const blob=new Blob(['\ufeff'+data],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`walkify-manual-ledger-${from}-${to}.csv`;a.click();URL.revokeObjectURL(url);}
  const panel:React.CSSProperties={border:'1px solid #dbe3ed',padding:20,borderRadius:12,margin:'18px 0',background:'#fff'};
  const input:React.CSSProperties={padding:8,margin:4,maxWidth:'100%'};
  return <main style={{maxWidth:1180,margin:'0 auto',padding:'28px 20px 48px',fontFamily:'system-ui'}}>
@@ -43,7 +43,7 @@ export default function FinanceControls(){
     fontWeight:700,
     letterSpacing:1
   }}>
-    ROYAL STEP / FINANCE
+    WALKIFY / FINANCE
   </div>
   <h1 style={{
     color:"#104c72",

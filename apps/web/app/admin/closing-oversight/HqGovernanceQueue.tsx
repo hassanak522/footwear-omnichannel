@@ -80,7 +80,7 @@ function exportQueue(rows:QueueRow[]){
  const link=document.createElement('a');
 
  link.href=url;
- link.download='royal-step-governance-queue.csv';
+ link.download='walkify-governance-queue.csv';
 
  document.body.appendChild(link);
  link.click();

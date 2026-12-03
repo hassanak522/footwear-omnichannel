@@ -1,3 +1,18 @@
+import {
+ validateManualDiscountFinancials
+} from './pos-discount-financial';
+
+import {
+ calculateManualDiscount,
+ requireManualDiscountAuthority,
+ assertManualDiscountCheckoutReady
+} from './pos-discount-policy';
+
+import {
+ verifyManualDiscountApproval,
+ consumeManualDiscountApproval
+} from './pos-discount-authorization';
+
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { BadRequestException, Body, ConflictException, Controller, Query, ForbiddenException, NotFoundException, Get, Injectable, Param, Post, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
@@ -324,7 +339,30 @@ class RegisterClearanceAttemptDto {
  @IsUUID() shiftId!:string;
  @IsUUID() locationId!:string;
 }
+class ManualCheckoutDiscountDto {
+ @IsIn(['PERCENT','FIXED'])
+ kind!:'PERCENT'|'FIXED';
+
+ @IsNumber({maxDecimalPlaces:2})
+ @Min(0.01)
+ value!:number;
+
+ @IsString()
+ @MinLength(3)
+ @MaxLength(500)
+ reason!:string;
+}
+
 class ClearanceSaleDto {
+ @IsOptional()
+ @ValidateNested()
+ @Type(()=>ManualCheckoutDiscountDto)
+ manualDiscount?:ManualCheckoutDiscountDto;
+
+ @IsOptional()
+ @IsUUID()
+ manualDiscountApprovalId?:string;
+
  @IsUUID() locationId!:string;
  @IsUUID() deviceId!:string;
  @IsUUID() shiftId!:string;
@@ -2123,7 +2161,59 @@ async closeShift(id:string,dto:CloseShiftDto,u:Principal){
    allocationsBySale.set(allocation.saleId,group);
   }
 
+  const manualShiftAllocations=
+   await tx.posManualDiscountAllocation.findMany({
+    where:{
+     saleId:{in:sales.map(s=>s.id)}
+    },
+    select:{saleId:true}
+   });
+
+  const manualSaleIds=new Set(
+   manualShiftAllocations.map(a=>a.saleId)
+  );
+
   for(const sale of sales){
+
+   // R11_D2B_SHIFT_DISCOUNT_RECONCILIATION
+
+   if(manualSaleIds.has(sale.id)){
+
+    if(sale.status!=='ACCEPTED'){
+     throw new ConflictException(
+      'Unresolved manual discount sale blocks shift closing'
+     );
+    }
+
+    const manualLines=await tx.posSaleLine.findMany({
+     where:{saleId:sale.id}
+    });
+
+    const financials=
+     await validateManualDiscountFinancials(
+      tx,
+      sale,
+      manualLines
+     );
+
+    const tenderCents=sale.tenders.reduce(
+     (sum,t)=>sum+t.amount.mul(100).toNumber(),
+     0
+    );
+
+    if(
+     !financials||
+     !Number.isSafeInteger(tenderCents)||
+     tenderCents!==financials.netCents
+    ){
+     throw new ConflictException(
+      'Manual discount or tender mismatch blocks shift closing'
+     );
+    }
+
+    continue;
+   }
+
    const allocations=allocationsBySale.get(sale.id)||[];
 
    if(!allocations.length)continue;
@@ -2817,6 +2907,21 @@ const closedAt=new Date();
    promotion:{eligible:true,reason:'Preview eligible; not authorized for settlement',code:promo.code,title:promo.title}};
  }
  async clearanceSale(dto:ClearanceSaleDto,u:Principal){
+
+  // R11_D2B_COMBINED_CHECKOUT
+
+  // Explicit void-returning guard preserves runtime
+  // protection without TypeScript never narrowing.
+
+  if(dto.manualDiscount){
+   assertManualDiscountCheckoutReady();
+  }
+
+  if(dto.manualDiscountApprovalId&&!dto.manualDiscount){
+   throw new BadRequestException(
+    'Manual discount approval requires a discount request'
+   );
+  }
   for(const tender of dto.tenders){
    this.assertPhysicalTender(tender.type);
   }
@@ -2858,7 +2963,16 @@ const closedAt=new Date();
    customerId:dto.customerId??null,
    lines:[...dto.lines].sort((a,b)=>
     a.variantId.localeCompare(b.variantId)),
-   tenders:dto.tenders
+   tenders:dto.tenders,
+   ...(dto.manualDiscount?{
+    manualDiscount:{
+     kind:dto.manualDiscount.kind,
+     value:dto.manualDiscount.value,
+     reason:dto.manualDiscount.reason.trim()
+    },
+    manualDiscountApprovalId:
+     dto.manualDiscountApprovalId??null
+   }:{})
   });
 
   const toCents=(v:Prisma.Decimal)=>
@@ -2946,6 +3060,11 @@ const closedAt=new Date();
       where:{saleId:previous.id}
      });
 
+     const manualAllocations=
+      await tx.posManualDiscountAllocation.findMany({
+       where:{saleId:previous.id}
+      });
+
      if(
       previous.status==='ACCEPTED'&&
       registered.status!=='ACCEPTED'
@@ -2961,9 +3080,14 @@ const closedAt=new Date();
       status:previous.status,
       duplicate:true,
       total:previous.total.toString(),
-      discount:fmt(allocations.reduce(
-       (sum,a)=>sum+toCents(a.discountAmount),0
-      ))
+      discount:fmt(
+       allocations.reduce(
+        (sum,a)=>sum+toCents(a.discountAmount),0
+       )+
+       manualAllocations.reduce(
+        (sum,a)=>sum+toCents(a.manualDiscountAmount),0
+       )
+      )
      };
     }
 
@@ -3126,13 +3250,64 @@ const closedAt=new Date();
      });
     }
 
-    const subtotal=calculated.reduce(
-     (sum,l)=>sum+l.grossCents,0
+    // R11_D2B_AUTHORITATIVE_DISCOUNT_CALCULATION
+
+    const discountCalculation=calculateManualDiscount(
+     calculated.map(line=>({
+      variantId:line.variantId,
+      quantity:line.quantity,
+      grossCents:line.grossCents,
+      clearanceCents:line.discountCents
+     })),
+     dto.manualDiscount
     );
-    const discount=calculated.reduce(
-     (sum,l)=>sum+l.discountCents,0
-    );
-    const due=subtotal-discount;
+
+    const subtotal=discountCalculation.grossCents;
+
+    const clearanceDiscount=
+     discountCalculation.clearanceCents;
+
+    const manualDiscount=
+     discountCalculation.manualCents;
+
+    const discount=
+     discountCalculation.totalDiscountCents;
+
+    const due=
+     discountCalculation.netCents;
+
+    if(dto.manualDiscount&&due<=0){
+     throw new BadRequestException(
+      'Manual discount must leave a positive payable amount'
+     );
+    }
+
+    let verifiedApprovalId:string|null=null;
+
+    if(dto.manualDiscount){
+
+     verifiedApprovalId=
+      await verifyManualDiscountApproval(
+       tx,
+       {
+        locationId:dto.locationId,
+        deviceId:dto.deviceId,
+        shiftId:dto.shiftId,
+        localSaleId:dto.localSaleId,
+        cashierId:shift.cashierId,
+        customerId:dto.customerId
+       },
+       dto.manualDiscount,
+       discountCalculation,
+       dto.manualDiscountApprovalId,
+       u
+      );
+
+     requireManualDiscountAuthority(
+      discountCalculation,
+      verifiedApprovalId!==null
+     );
+    }
 
     if(!Number.isSafeInteger(subtotal)||
        !Number.isSafeInteger(discount)||
@@ -3141,7 +3316,7 @@ const closedAt=new Date();
 
     if(discount<=0)
      throw new ConflictException(
-      'No active clearance discount applies'
+      'No applicable checkout discount'
      );
 
     const tenderTotal=dto.tenders.reduce(
@@ -3191,6 +3366,109 @@ const closedAt=new Date();
      },
      include:{lines:true}
     });
+
+    // R11_D2B_MANUAL_ALLOCATION_PERSISTENCE
+
+    if(dto.manualDiscount){
+
+     const saleLines=
+      await tx.posSaleLine.findMany({
+       where:{saleId:sale.id}
+      });
+
+     if(
+      saleLines.length!==
+      discountCalculation.lines.length
+     ){
+      throw new ConflictException(
+       'Manual discount sale line allocation mismatch'
+      );
+     }
+
+     for(const line of discountCalculation.lines){
+
+      const saleLine=saleLines.find(
+       entry=>entry.variantId===line.variantId
+      );
+
+      if(
+       !saleLine||
+       saleLine.quantity!==line.quantity
+      ){
+       throw new ConflictException(
+        'Manual discount line identity mismatch'
+       );
+      }
+
+      await tx.posManualDiscountAllocation.create({
+       data:{
+        saleId:sale.id,
+        saleLineId:saleLine.id,
+        variantId:line.variantId,
+        locationId:dto.locationId,
+        cashierId:shift.cashierId,
+        approvalId:verifiedApprovalId,
+        quantity:line.quantity,
+        discountKind:dto.manualDiscount.kind,
+
+        discountValue:new Prisma.Decimal(
+         dto.manualDiscount.value
+        ),
+
+        grossAmount:new Prisma.Decimal(
+         line.grossCents
+        ).div(100),
+
+        clearanceAmount:new Prisma.Decimal(
+         line.clearanceCents
+        ).div(100),
+
+        manualDiscountAmount:new Prisma.Decimal(
+         line.manualCents
+        ).div(100),
+
+        netAmount:new Prisma.Decimal(
+         line.netCents
+        ).div(100),
+
+        reason:dto.manualDiscount.reason.trim()
+       }
+      });
+     }
+
+     // Approval consumption is part of the existing
+     // serializable sale transaction.
+
+     if(verifiedApprovalId){
+
+      await consumeManualDiscountApproval(
+       tx,
+       verifiedApprovalId,
+       sale.id
+      );
+     }
+
+     // Persist a separate manual discount audit event.
+
+     await tx.auditLog.create({
+      data:{
+       actorId:u.id,
+       action:'POS_MANUAL_DISCOUNT_ACCEPTED',
+       entityType:'PosSale',
+       entityId:sale.id,
+       after:{
+        approvalId:verifiedApprovalId,
+        gross:fmt(subtotal),
+        clearanceDiscount:fmt(clearanceDiscount),
+        manualDiscount:fmt(manualDiscount),
+        totalDiscount:fmt(discount),
+        net:fmt(due),
+        reason:dto.manualDiscount.reason.trim()
+       }
+      }
+     });
+    }
+
 
     for(const l of calculated){
      if(l.campaignId){
@@ -4064,7 +4342,25 @@ async returnSale(dto:ReturnDto,u:Principal){
 
    const lineNet=new Map<string,number>();
 
-   if(clearance.length>0){
+   // R11_D2B_NET_REFUND_ENTITLEMENT
+   // Use immutable accepted financial allocations.
+   // Never recalculate using current campaign prices.
+
+   const manualFinancials=
+    await validateManualDiscountFinancials(
+     tx,
+     sale,
+     sale.lines
+    );
+
+   if(manualFinancials){
+
+    for(const [variantId,net] of manualFinancials.nets){
+     lineNet.set(variantId,net);
+    }
+
+   }
+   else if(clearance.length>0){
     const allocations=new Map(
      clearance.map(a=>[a.saleLineId,a])
     );
@@ -4164,7 +4460,9 @@ async returnSale(dto:ReturnDto,u:Principal){
     // Cumulative rounding prevents over-refunds and ensures that
     // multiple partial returns equal the exact original net line value.
     const cumulative=(qty:number)=>
-     Math.floor(net*qty/sold.quantity);
+     Number(
+      BigInt(net)*BigInt(qty)/BigInt(sold.quantity)
+     );
 
     const refundCents=
      cumulative(previouslyReturned+line.quantity)-
@@ -4378,12 +4676,28 @@ await tx.auditLog.create({data:{actorId:u.id,action:'POS_RETURN_APPROVED',entity
    allocations.map(a=>[a.saleLineId,a])
   );
 
+  // R11_D2B_AUTHORITATIVE_DISCOUNT_RECOVERY
+
+  const manualFinancials=
+   await validateManualDiscountFinancials(
+    this.db,
+    sale,
+    sale.lines
+   );
+
   const lines=sale.lines.map(line=>{
    const allocation=allocationMap.get(line.id);
    const gross=cents(line.unitPrice)*line.quantity;
-   const discount=allocation
+
+   const clearanceDiscount=allocation
     ?cents(allocation.discountAmount)
     :0;
+
+   const manualDiscount=
+    manualFinancials?.details.get(line.id)?.manualCents??0;
+
+   const discount=clearanceDiscount+manualDiscount;
+
    const net=gross-discount;
 
    return {
@@ -4392,6 +4706,8 @@ await tx.auditLog.create({data:{actorId:u.id,action:'POS_RETURN_APPROVED',entity
     quantity:line.quantity,
     catalogUnitPrice:line.unitPrice.toString(),
     gross:fmt(gross),
+    clearanceDiscount:fmt(clearanceDiscount),
+    manualDiscount:fmt(manualDiscount),
     discount:fmt(discount),
     net:fmt(net),
     clearanceCampaign:allocation?{
@@ -4407,10 +4723,15 @@ await tx.auditLog.create({data:{actorId:u.id,action:'POS_RETURN_APPROVED',entity
    0
   );
 
-  const discount=allocations.reduce(
+  const clearanceDiscount=allocations.reduce(
    (sum,a)=>sum+cents(a.discountAmount),
    0
   );
+
+  const manualDiscount=
+   manualFinancials?.manualCents??0;
+
+  const discount=clearanceDiscount+manualDiscount;
 
   const net=lines.reduce(
    (sum,line)=>sum+Math.round(Number(line.net)*100),
@@ -4424,7 +4745,7 @@ await tx.auditLog.create({data:{actorId:u.id,action:'POS_RETURN_APPROVED',entity
    0
   );
 
-  const hasClearance=allocations.length>0;
+  const hasClearance=allocations.length>0||manualFinancials!==null;
 
   const allocationValid=
    hasClearance&&
@@ -4470,6 +4791,8 @@ await tx.auditLog.create({data:{actorId:u.id,action:'POS_RETURN_APPROVED',entity
    currency:'PKR',
    receipt:{
     subtotal:fmt(subtotal),
+    clearanceDiscount:fmt(clearanceDiscount),
+    manualDiscount:fmt(manualDiscount),
     discount:fmt(discount),
     total:sale.total.toString(),
     lines,
@@ -9142,6 +9465,18 @@ const original=await tx.posSale.findUnique({
      0
     );
 
+    // R11_D3_EXCHANGE_NET_INTEGRITY
+
+    if(
+     !Number.isSafeInteger(returnValue)||
+     returnValue<0||
+     returnValue>999999999999
+    ){
+     throw new ConflictException(
+      'Invalid original net exchange entitlement'
+     );
+    }
+
     if(!quoteOnly&&returnValue!==expectedReturn){
      throw new ConflictException(
       'Original return value changed. Refresh exchange.'
@@ -9235,6 +9570,18 @@ const original=await tx.posSale.findUnique({
     const residualRefund=Math.max(
      0,returnValue-replacementValue
     );
+
+    if(
+     credit+residualRefund!==returnValue||
+     credit+additionalPayment!==replacementValue||
+     additionalPayment<0||
+     residualRefund<0||
+     (additionalPayment>0&&residualRefund>0)
+    ){
+     throw new ConflictException(
+      'Exchange financial allocation requires reconciliation'
+     );
+    }
 
     // R10_3D23B_EXCHANGE_QUOTE
     if(quoteOnly){
@@ -10166,18 +10513,166 @@ async saleReturnHistory(saleId:string,u:Principal){
    throw new ConflictException('Accepted sale required');
   }
 
+  // R11_D3_RETURN_NET_HISTORY
+
+  const manualFinancials=
+   await validateManualDiscountFinancials(
+    this.db,
+    sale,
+    sale.lines
+   );
+
+  const clearance=
+   await this.db.posClearanceAllocation.findMany({
+    where:{saleId:sale.id}
+   });
+
+  const redemption=
+   await this.db.promotionRedemption.findFirst({
+    where:{saleId:sale.id}
+   });
+
+  const originalCents=(value:Prisma.Decimal)=>
+   value.mul(100).toDecimalPlaces(
+    0,Prisma.Decimal.ROUND_HALF_UP
+   ).toNumber();
+
+  const originalMoney=(value:number)=>
+   (value/100).toFixed(2);
+
+  const originalNets=new Map<string,number>();
+
+  if(
+   redemption&&
+   (clearance.length>0||manualFinancials)
+  ){
+   throw new ConflictException(
+    'Mixed historical discount allocations require reconciliation'
+   );
+  }
+
+  if(manualFinancials){
+
+   for(const [variantId,net] of manualFinancials.nets){
+    originalNets.set(variantId,net);
+   }
+
+  }else if(clearance.length){
+
+   const allocations=new Map(
+    clearance.map(a=>[a.saleLineId,a])
+   );
+
+   if(
+    allocations.size!==clearance.length||
+    clearance.some(a=>
+     !sale.lines.some(line=>line.id===a.saleLineId)
+    )
+   ){
+    throw new ConflictException(
+     'Original clearance allocation identity mismatch'
+    );
+   }
+
+   for(const line of sale.lines){
+
+    const gross=
+     originalCents(line.unitPrice)*line.quantity;
+
+    const allocation=allocations.get(line.id);
+
+    if(!allocation){
+     originalNets.set(line.variantId,gross);
+     continue;
+    }
+
+    const net=originalCents(allocation.netAmount);
+    const discount=originalCents(allocation.discountAmount);
+
+    if(
+     allocation.variantId!==line.variantId||
+     allocation.quantity!==line.quantity||
+     originalCents(allocation.grossAmount)!==gross||
+     net<0||
+     discount<0||
+     gross!==net+discount
+    ){
+     throw new ConflictException(
+      'Original clearance allocation requires reconciliation'
+     );
+    }
+
+    originalNets.set(line.variantId,net);
+   }
+
+  }else{
+
+   const promotionDiscount=redemption
+    ?originalCents(redemption.discountAmount)
+    :0;
+
+   for(const [variantId,net] of discountedLineNets(
+    sale.lines,
+    promotionDiscount
+   )){
+    originalNets.set(variantId,net);
+   }
+  }
+
+  const originalNetTotal=[...originalNets.values()]
+   .reduce((sum,value)=>sum+value,0);
+
+  if(
+   !Number.isSafeInteger(originalNetTotal)||
+   originalNetTotal!==originalCents(sale.total)
+  ){
+   throw new ConflictException(
+    'Original purchase value requires financial reconciliation'
+   );
+  }
+
   const lines=sale.lines.map(line=>{
    const returned=sale.returns
     .flatMap(ret=>ret.lines)
     .filter(item=>item.variantId===line.variantId)
     .reduce((sum,item)=>sum+item.quantity,0);
 
+   const originalNet=originalNets.get(line.variantId);
+
+   if(
+    originalNet===undefined||
+    !Number.isSafeInteger(originalNet)||
+    originalNet<0||
+    line.quantity<=0||
+    returned<0||
+    returned>line.quantity
+   ){
+    throw new ConflictException(
+     'Original return quantity or valuation requires review'
+    );
+   }
+
+   const gross=
+    originalCents(line.unitPrice)*line.quantity;
+
+   const returnedValue=Number(
+    BigInt(originalNet)*BigInt(returned)/
+    BigInt(line.quantity)
+   );
+
    return {
     variantId:line.variantId,
     soldQuantity:line.quantity,
     returnedQuantity:returned,
-    remainingQuantity:Math.max(0,line.quantity-returned),
-    unitPrice:line.unitPrice.toString()
+    remainingQuantity:line.quantity-returned,
+    unitPrice:line.unitPrice.toString(),
+    originalGrossAmount:originalMoney(gross),
+    originalDiscountAmount:originalMoney(gross-originalNet),
+    originalNetAmount:originalMoney(originalNet),
+    returnedMerchandiseValue:originalMoney(returnedValue),
+    remainingMerchandiseValue:originalMoney(
+     originalNet-returnedValue
+    )
    };
   });
 

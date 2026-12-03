@@ -220,7 +220,7 @@ export default function FulfillmentAnalytics() {
     const link = document.createElement('a');
 
     link.href = url;
-    link.download = 'royal-step-fulfillment-analytics.csv';
+    link.download = 'walkify-fulfillment-analytics.csv';
     document.body.appendChild(link);
     link.click();
     link.remove();

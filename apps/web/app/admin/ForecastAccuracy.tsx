@@ -166,7 +166,7 @@ export default function ForecastAccuracy() {
   const link=document.createElement('a');
 
   link.href=url;
-  link.download='royal-step-forecast-accuracy.csv';
+  link.download='walkify-forecast-accuracy.csv';
   document.body.appendChild(link);
   link.click();
   link.remove();

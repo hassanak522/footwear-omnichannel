@@ -138,7 +138,7 @@ export default function ExecutiveFinanceWorkspace(){
      letterSpacing:".08em",
      opacity:.85
     }}>
-     Royal Step Omnichannel
+     Walkify Omnichannel
     </div>
 
     <h2 style={{

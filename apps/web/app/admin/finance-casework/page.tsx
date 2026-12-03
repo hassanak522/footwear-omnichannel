@@ -171,7 +171,7 @@ export default function FinanceCaseworkPage(){
     fontWeight:700,
     letterSpacing:1
   }}>
-    ROYAL STEP / FINANCE
+    WALKIFY / FINANCE
   </div>
   <h1 style={{
     color:"#104c72",
@@ -303,7 +303,7 @@ export default function FinanceCaseworkPage(){
       </table>
       {truncated.invoices&&<p role="alert">Invoice register truncated. Export disabled.</p>}
       <button disabled={!invoices.length||truncated.invoices} onClick={()=>exportCsv(
-        "royal-step-invoice-register.csv",
+        "walkify-invoice-register.csv",
         ["Invoice ID","Invoice number","Invoice date","Invoice amount","Staff reviewed evidence","Remaining"],
         invoices.map(i=>[i.invoiceId,i.invoiceNumber,i.invoiceDate,i.invoiceAmount,
           i.staffVerifiedEvidence,i.remainingAgainstEvidence])

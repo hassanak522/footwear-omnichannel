@@ -220,7 +220,7 @@ export default function ExecutiveReporting() {
       : 'All locations';
 
     const csv: unknown[][] = [
-      ['ROYAL STEP - EXECUTIVE MANAGEMENT REPORT'],
+      ['WALKIFY - EXECUTIVE MANAGEMENT REPORT'],
       ['From (UTC)', applied.from],
       ['To (UTC, inclusive date)', applied.to],
       ['Location', selectedName],
@@ -391,7 +391,7 @@ export default function ExecutiveReporting() {
     );
 
     downloadCSV(
-      'royal-step-executive-' +
+      'walkify-executive-' +
       applied.from + '-to-' + applied.to + '.csv',
       csv
     );

@@ -13,6 +13,26 @@ if (app.isPackaged) {
 
 // Prevent concurrent instances from opening the same
 // local transaction database.
+// WALKIFY_LEGACY_STORAGE_COMPATIBILITY
+// Preserve the operational POS database and configuration
+// independently of the installer display name.
+if (process.platform === 'win32' &&
+    process.env.POS_QA_MODE !== '1') {
+
+  const walkifyStoragePath = require('node:path').join(
+    app.getPath('appData'),
+    '@footwear',
+    'pos-desktop'
+  );
+
+  require('node:fs').mkdirSync(
+    walkifyStoragePath,
+    { recursive: true }
+  );
+
+  app.setPath('userData', walkifyStoragePath);
+}
+
 const productionInstanceLock =
   app.requestSingleInstanceLock();
 
@@ -922,7 +942,7 @@ ipcMain.handle('receipt:print',async(_,id)=>{
  ).length===1;
 
 if(sale.status!=='ACCEPTED'&&!provisional)
- throw Error('Receipt unavailable until central sale acceptance');const payload=JSON.parse(sale.payload);const win=new BrowserWindow({show:false,webPreferences:{sandbox:true,nodeIntegration:false}});const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const catalog=new Map(rows('SELECT * FROM catalog').map(x=>[x.id,x]));const total=payload.tenders.reduce((n,t)=>n+Math.round(t.amount*100),0)/100;const html=`<!doctype html><html><head><meta charset="utf-8"><style>body{font:13px monospace;width:76mm;margin:5mm}table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px dashed #bbb}h2{text-align:center}</style></head><body><h2>ROYAL STEP</h2>${provisional?`<h3>PROVISIONAL OFFLINE RECEIPT</h3><p>Central synchronization pending.</p>`:""}<p>Receipt: ${esc(id)}<br>Sale: ${esc(payload.soldAt)}<br>Status: ${esc(sale.status)}${payload.customerId?`<br>Customer ID: ${esc(payload.customerId.slice(0,8))}`:""}</p><table>${payload.lines.map(l=>{const v=catalog.get(l.variantId)||{};return `<tr><td>${esc(v.title||l.variantId)}<br>${esc(v.sku||'')} / ${esc(v.size||'')}</td><td>${esc(l.quantity)} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â ${esc(l.unitPrice)}</td></tr>`}).join('')}</table><h3>Total: Rs ${esc(total.toFixed(2))}</h3><p>${payload.tenders.map(t=>esc(t.type)+': Rs '+esc(t.amount)).join('<br>')}</p><p>Thank you for shopping at Royal Step.</p><hr><p style="text-align:center;font-size:10px">Software by 7Solutions<br>03313621464</p></body></html>`;await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));return new Promise(resolve=>win.webContents.print({silent:false,printBackground:false},(success,reason)=>{win.close();resolve({success,reason});}));});/* R8_01G_4B5B_CLEARANCE_LEDGER */
+ throw Error('Receipt unavailable until central sale acceptance');const payload=JSON.parse(sale.payload);const win=new BrowserWindow({show:false,webPreferences:{sandbox:true,nodeIntegration:false}});const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const catalog=new Map(rows('SELECT * FROM catalog').map(x=>[x.id,x]));const total=payload.tenders.reduce((n,t)=>n+Math.round(t.amount*100),0)/100;const html=`<!doctype html><html><head><meta charset="utf-8"><style>body{font:13px monospace;width:76mm;margin:5mm}table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px dashed #bbb}h2{text-align:center}</style></head><body><h2>WALKIFY</h2>${provisional?`<h3>PROVISIONAL OFFLINE RECEIPT</h3><p>Central synchronization pending.</p>`:""}<p>Receipt: ${esc(id)}<br>Sale: ${esc(payload.soldAt)}<br>Status: ${esc(sale.status)}${payload.customerId?`<br>Customer ID: ${esc(payload.customerId.slice(0,8))}`:""}</p><table>${payload.lines.map(l=>{const v=catalog.get(l.variantId)||{};return `<tr><td>${esc(v.title||l.variantId)}<br>${esc(v.sku||'')} / ${esc(v.size||'')}</td><td>${esc(l.quantity)} × ${esc(l.unitPrice)}</td></tr>`}).join('')}</table><h3>Total: Rs ${esc(total.toFixed(2))}</h3><p>${payload.tenders.map(t=>esc(t.type)+': Rs '+esc(t.amount)).join('<br>')}</p><p>Thank you for shopping at Walkify.</p><hr><p style="text-align:center;font-size:10px">Software by 7Solutions<br>03313621464</p></body></html>`;await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));return new Promise(resolve=>win.webContents.print({silent:false,printBackground:false},(success,reason)=>{win.close();resolve({success,reason});}));});/* R8_01G_4B5B_CLEARANCE_LEDGER */
 
 ipcMain.handle('clearance:prepare',(_,payload)=>{
  if(
@@ -938,15 +958,54 @@ ipcMain.handle('clearance:prepare',(_,payload)=>{
   throw Error('Invalid clearance checkout payload');
  }
 
+ // R11_D2B_DURABLE_PAYMENT_ID
+
+ assertPersistenceHealthy();
+
  if(
-  payload.localSaleId||
   payload.promotionCode||
   payload.clearanceCampaignId
  ){
-  throw Error('Clearance attempt must receive a new local sale ID');
+  throw Error('Unsupported discount checkout payload');
  }
 
- const id=crypto.randomUUID();
+ const unresolved=rows(
+  "SELECT id FROM clearance_attempts "+
+  "WHERE status IN ('PREPARED','UNKNOWN') LIMIT 1"
+ );
+
+ if(unresolved.length){
+  throw Error(
+   'Reconcile the existing discount transaction first'
+  );
+ }
+
+ const uuid=
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+ if(payload.localSaleId&&(
+  !payload.manualDiscount||
+  !uuid.test(payload.localSaleId)
+ )){
+  throw Error('Invalid preassigned discount transaction ID');
+ }
+
+ if(payload.manualDiscountApprovalId&&(
+  !payload.manualDiscount||
+  !uuid.test(payload.manualDiscountApprovalId)
+ )){
+  throw Error('Invalid discount approval identity');
+ }
+
+ if(
+  'managerPassword' in payload||
+  'managerEmail' in payload||
+  'credentials' in payload
+ ){
+  throw Error('Manager credentials must never be persisted');
+ }
+
+ const id=payload.localSaleId||crypto.randomUUID();
 
  const saved={
   ...payload,
@@ -1628,7 +1687,7 @@ ipcMain.handle('exchange:receipt',async(_,id)=>{
  </head>
  <body>
 
- <h2>ROYAL STEP</h2>
+ <h2>WALKIFY</h2>
  <h3>MERCHANDISE EXCHANGE</h3>
 
  <p class="small">
@@ -1665,7 +1724,7 @@ ipcMain.handle('exchange:receipt',async(_,id)=>{
  <hr>
 
  <p class="center">
- Thank you for shopping at Royal Step.
+ Thank you for shopping at Walkify.
  </p>
 
  </body>
@@ -1906,8 +1965,8 @@ ipcMain.handle('clearance:receipt',async(_,id)=>{
  </style>
  </head>
  <body>
- <h2>ROYAL STEP</h2>
- <p>CLEARANCE SALE RECEIPT</p>
+ <h2>WALKIFY</h2>
+ <p>DISCOUNTED SALE RECEIPT</p>
  <p>Transaction: ${esc(attempt.id)}</p>
  <p>Central sale: ${esc(result.id)}</p>
  <p>Recorded: ${esc(result.soldAt)}</p>
@@ -1922,11 +1981,17 @@ ipcMain.handle('clearance:receipt',async(_,id)=>{
  <tbody>${lineRows}</tbody>
  </table>
  <p>Subtotal: Rs ${esc(receipt.subtotal)}</p>
- <p>Clearance discount: Rs ${esc(receipt.discount)}</p>
+ <p>Clearance discount: Rs ${esc(
+  receipt.clearanceDiscount??receipt.discount
+ )}</p>
+ <p>Manual discount: Rs ${esc(
+  receipt.manualDiscount??'0.00'
+ )}</p>
+ <p>Total discount: Rs ${esc(receipt.discount)}</p>
  <p class="total">TOTAL: Rs ${esc(receipt.total)}</p>
  <hr>
  ${tenders}
- <p>Thank you for shopping at Royal Step.</p>
+ <p>Thank you for shopping at Walkify.</p>
  </body>
  </html>`;
 
@@ -1962,7 +2027,7 @@ ipcMain.handle('discounted:receipt',async(_,id)=>{
  const catalog=new Map(rows('SELECT * FROM catalog').map(x=>[x.id,x]));
  const subtotal=p.lines.reduce((n,l)=>n+Math.round(l.unitPrice*100)*l.quantity,0)/100;
  const win=new BrowserWindow({show:false,webPreferences:{sandbox:true,nodeIntegration:false}});
- const html=`<!doctype html><html><head><meta charset="utf-8"><style>body{font:13px monospace;width:76mm;margin:5mm}table{width:100%}td{padding:4px 0;border-bottom:1px dashed #bbb}h2{text-align:center}</style></head><body><h2>ROYAL STEP</h2><p>Receipt: ${esc(id)}<br>Central sale: ${esc(r.id)}<br>Accepted: ${esc(a.created_at)}<br>Status: ACCEPTED</p><table>${p.lines.map(l=>{const v=catalog.get(l.variantId)||{};return `<tr><td>${esc(v.title||l.variantId)}<br>${esc(v.sku||'')}</td><td>${esc(l.quantity)} ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â ${esc(l.unitPrice)}</td></tr>`}).join('')}</table><p>Subtotal: Rs ${esc(subtotal.toFixed(2))}<br>Promotion: ${esc(p.promotionCode)}<br>Discount: Rs ${esc(r.discount)}<br><strong>PAID TOTAL: Rs ${esc(r.total)}</strong></p><p>${p.tenders.map(t=>esc(t.type)+': Rs '+esc(t.amount)).join('<br>')}</p><p>Thank you for shopping at Royal Step.</p><hr><p style="text-align:center;font-size:10px">Software by 7Solutions<br>03313621464</p></body></html>`;
+ const html=`<!doctype html><html><head><meta charset="utf-8"><style>body{font:13px monospace;width:76mm;margin:5mm}table{width:100%}td{padding:4px 0;border-bottom:1px dashed #bbb}h2{text-align:center}</style></head><body><h2>WALKIFY</h2><p>Receipt: ${esc(id)}<br>Central sale: ${esc(r.id)}<br>Accepted: ${esc(a.created_at)}<br>Status: ACCEPTED</p><table>${p.lines.map(l=>{const v=catalog.get(l.variantId)||{};return `<tr><td>${esc(v.title||l.variantId)}<br>${esc(v.sku||'')}</td><td>${esc(l.quantity)} × ${esc(l.unitPrice)}</td></tr>`}).join('')}</table><p>Subtotal: Rs ${esc(subtotal.toFixed(2))}<br>Promotion: ${esc(p.promotionCode)}<br>Discount: Rs ${esc(r.discount)}<br><strong>PAID TOTAL: Rs ${esc(r.total)}</strong></p><p>${p.tenders.map(t=>esc(t.type)+': Rs '+esc(t.amount)).join('<br>')}</p><p>Thank you for shopping at Walkify.</p><hr><p style="text-align:center;font-size:10px">Software by 7Solutions<br>03313621464</p></body></html>`;
  await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
  return new Promise(resolve=>win.webContents.print({silent:false,printBackground:false},(success,reason)=>{win.close();resolve({success,reason})}));
 });

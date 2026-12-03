@@ -355,7 +355,7 @@ function downloadReceipt(attempt:Attempt){
   const r=JSON.parse(attempt.server_response);
 
   const text=[
-   'ROYAL STEP',
+   'WALKIFY',
    'MERCHANDISE EXCHANGE RECEIPT',
    '',
    'Exchange: '+r.id,
@@ -377,7 +377,7 @@ function downloadReceipt(attempt:Attempt){
    'Status: ACCEPTED',
    'Residual refund information is as of last reconciliation.',
    'This receipt does not authorize an additional refund.',
-   'Thank you for shopping at Royal Step.'
+   'Thank you for shopping at Walkify.'
   ].join('\n');
 
   const url=URL.createObjectURL(
@@ -386,7 +386,7 @@ function downloadReceipt(attempt:Attempt){
 
   const link=document.createElement('a');
   link.href=url;
-  link.download='Royal-Step-Exchange-'+attempt.id+'.txt';
+  link.download='Walkify-Exchange-'+attempt.id+'.txt';
   link.click();
 
   setTimeout(()=>URL.revokeObjectURL(url),1000);

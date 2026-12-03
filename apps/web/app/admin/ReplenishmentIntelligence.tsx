@@ -325,7 +325,7 @@ export default function ReplenishmentIntelligence() {
 
     link.href = url;
     link.download =
-      'royal-step-replenishment-' +
+      'walkify-replenishment-' +
       new Date().toISOString().slice(0, 10) +
       '.csv';
 

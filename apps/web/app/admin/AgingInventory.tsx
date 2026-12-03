@@ -164,7 +164,7 @@ export default function AgingInventory() {
     const link = document.createElement('a');
 
     link.href = url;
-    link.download = 'royal-step-aging-inventory.csv';
+    link.download = 'walkify-aging-inventory.csv';
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -186,7 +186,7 @@ export default function AgingInventory() {
 
       <p style={{ color: '#64748b' }}>
         Identify older inventory and clearance candidates
-        across Royal Step branches and warehouse.
+        across Walkify branches and warehouse.
       </p>
 
       <div style={{

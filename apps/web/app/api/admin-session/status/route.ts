@@ -40,7 +40,23 @@ export async function GET(request: NextRequest) {
         headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: controller.signal, redirect: 'manual'
       });
     } finally { clearTimeout(timeout); }
-    if (upstream.ok) return NextResponse.json({ sessionPresent: true }, { headers });
+    if (upstream.ok) {
+      const identity = await upstream.json();
+
+      if (!Array.isArray(identity.roles) ||
+          !Array.isArray(identity.locations)) {
+        return NextResponse.json(
+          { message: 'Invalid session identity' },
+          { status: 503, headers }
+        );
+      }
+
+      return NextResponse.json({
+        sessionPresent: true,
+        roles: identity.roles,
+        locations: identity.locations
+      }, { headers });
+    }
     if (upstream.status === 401 || upstream.status === 403) {
       const response = NextResponse.json({ sessionPresent: false }, { headers });
       response.cookies.set('rs_admin_session', '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/', maxAge: 0 });

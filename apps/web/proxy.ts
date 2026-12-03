@@ -20,6 +20,8 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    '/admin/business-intelligence',
+    '/admin/finance-workspace',
     '/admin/finance-reconciliation/:path*',
     '/admin/finance-operations/:path*',
     '/admin/finance-casework/:path*',

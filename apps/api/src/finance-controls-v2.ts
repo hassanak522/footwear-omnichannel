@@ -101,14 +101,22 @@ export class FinanceControlsV2Controller {
     throw new GoneException('Use /api/v1/finance-guardrails/controlled-payment-request');
   }
 
+  // R11_E4D_PAYMENT_CHECKER
+
   @Post('payment-requests/:id/decision')
+  @Roles('SUPER_ADMIN','FINANCE_MANAGER')
   async decide(
     @Param('id') id:string,
     @Body() body:{decision:string;note:string},
     @CurrentUser() user:Principal
   ) {
-    if(!['APPROVED','REJECTED'].includes(body.decision)||
-       !body.note?.trim())
+    if(
+       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)||
+       !['APPROVED','REJECTED'].includes(body.decision)||
+       typeof body.note!=='string'||
+       body.note.trim().length<5||
+       body.note.trim().length>500
+    )
       throw new BadRequestException(
         'APPROVED or REJECTED and a reason required'
       );
@@ -130,7 +138,9 @@ export class FinanceControlsV2Controller {
           'Payment request not found'
         );
 
-      assertLocation(user,req.warehouseId);
+      if(!user.roles.includes('FINANCE_MANAGER')){
+        assertLocation(user,req.warehouseId);
+      }
 
       if(req.requestedById===user.id)
         throw new BadRequestException(
@@ -142,6 +152,47 @@ export class FinanceControlsV2Controller {
           'Payment request already decided'
         );
 
+      if(body.decision==='APPROVED'){
+
+        await tx.$queryRaw`
+          SELECT id FROM "SupplierInvoice"
+          WHERE id=${req.invoiceId}::uuid
+          FOR UPDATE
+        `;
+
+        const invoice=await tx.supplierInvoice.findUnique({
+          where:{id:req.invoiceId}
+        });
+
+        if(
+          !invoice||
+          invoice.status!=='REVIEWED'||
+          invoice.warehouseId!==req.warehouseId||
+          req.amount.lte(0)
+        ){
+          throw new ConflictException(
+            'Payment request invoice is no longer eligible'
+          );
+        }
+
+        const committed=await tx.supplierPaymentRequest.aggregate({
+          where:{
+            invoiceId:invoice.id,
+            status:{in:['PENDING','APPROVED']}
+          },
+          _sum:{amount:true}
+        });
+
+        if(
+          (committed._sum.amount??new Prisma.Decimal(0))
+            .gt(invoice.totalAmount)
+        ){
+          throw new ConflictException(
+            'Invoice payment commitments exceed invoice value'
+          );
+        }
+      }
+
       const updated=await tx.supplierPaymentRequest.updateMany({
         where:{
           id,
@@ -149,7 +200,6 @@ export class FinanceControlsV2Controller {
         },
         data:{
           status:body.decision,
-          note:body.note.trim(),
           reviewedById:user.id,
           reviewedAt:new Date()
         }
@@ -159,6 +209,29 @@ export class FinanceControlsV2Controller {
         throw new ConflictException(
           'Payment request already decided'
         );
+
+      await tx.auditLog.create({
+        data:{
+          actorId:user.id,
+          action:'SUPPLIER_PAYMENT_REQUEST_'+body.decision,
+          entityType:'SupplierPaymentRequest',
+          entityId:id,
+          before:{
+            status:req.status,
+            originalNote:req.note,
+            requestedById:req.requestedById
+          },
+          after:{
+            status:body.decision,
+            decisionReason:body.note.trim(),
+            reviewedById:user.id,
+            invoiceId:req.invoiceId,
+            warehouseId:req.warehouseId,
+            amount:req.amount.toFixed(2),
+            paymentExecuted:false
+          }
+        }
+      });
 
       return tx.supplierPaymentRequest.findUniqueOrThrow({
         where:{id}

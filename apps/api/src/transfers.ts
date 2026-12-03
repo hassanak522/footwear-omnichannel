@@ -212,7 +212,24 @@ export class TransfersService {
   await tx.auditLog.create({data:{actorId:u.id,action,entityType:'StockTransfer',entityId:id,before:before as Prisma.InputJsonValue,after:after as Prisma.InputJsonValue}});
  }
  async create(dto:CreateTransferDto,u:Principal){
-  this.requireRole(u,'BRANCH_MANAGER','WAREHOUSE_MANAGER');this.access(u,dto.sourceId); // Destination is an approved location, not necessarily assigned to the requester.
+  this.requireRole(u,'BRANCH_MANAGER','WAREHOUSE_MANAGER');
+
+  const isHQ=u.roles.includes('SUPER_ADMIN');
+
+  const ownsSource=u.locations.includes(dto.sourceId);
+
+  const ownsDestination=u.locations.includes(dto.destinationId);
+
+  const incomingBranchRequest=
+    !ownsSource &&
+    ownsDestination &&
+    u.roles.includes('BRANCH_MANAGER');
+
+  if(!isHQ && !ownsSource && !incomingBranchRequest){
+    throw new ForbiddenException(
+      'Transfer must involve an authorized source or assigned destination branch'
+    );
+  }
   if(dto.sourceId===dto.destinationId)throw new BadRequestException('Source and destination must differ');
   if(new Set(dto.items.map(i=>i.variantId)).size!==dto.items.length)throw new BadRequestException('Duplicate variants');
   return this.retrySerializable(()=>this.db.$transaction(async tx=>{
@@ -220,6 +237,13 @@ export class TransfersService {
    if(prior){if(prior.source!=='TRANSFER_CREATE'||canonicalJson(prior.payload)!==canonicalJson(dto))throw new ConflictException('Idempotency key reused');return tx.stockTransfer.findUniqueOrThrow({where:{id:(prior.eventType)},include:{items:true}});}
    const locations=await tx.location.findMany({where:{id:{in:[dto.sourceId,dto.destinationId]},active:true}});
    if(locations.length!==2 || !locations.some(l=>l.id===dto.sourceId&&['WAREHOUSE','BRANCH'].includes(l.type)) || !locations.some(l=>l.id===dto.destinationId&&['BRANCH','ONLINE'].includes(l.type)))throw new BadRequestException('Only active warehouse/branch to branch/online transfers are supported');
+   if(!isHQ && incomingBranchRequest &&
+      !locations.some(l=>l.id===dto.destinationId && l.type==='BRANCH')){
+     throw new ForbiddenException(
+       'Incoming stock requests require an assigned branch destination'
+     );
+   }
+
    const variants=await tx.productVariant.count({where:{id:{in:dto.items.map(i=>i.variantId)},active:true}});
    if(variants!==dto.items.length)throw new BadRequestException('Unknown or inactive variant');
    const transfer=await tx.stockTransfer.create({data:{transferNumber:`TR-${randomUUID()}`,sourceId:dto.sourceId,destinationId:dto.destinationId,items:{create:dto.items.map(i=>({variantId:i.variantId,requestedQty:i.quantity}))}},include:{items:true}});
@@ -448,8 +472,8 @@ export class TransfersController {
  @Post() @Roles('SUPER_ADMIN','BRANCH_MANAGER','WAREHOUSE_MANAGER') create(@Body() dto:CreateTransferDto,@CurrentUser() u:Principal){return this.svc.create(dto,u);}
  @Get() @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') list(@CurrentUser() u:Principal){return this.svc.list(u);}
  @Get(':id') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') get(@Param('id') id:string,@CurrentUser() u:Principal){return this.svc.get(id,u);}
- @Post(':id/approve') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER') approve(@Param('id') id:string,@Body() dto:ActionDto,@CurrentUser() u:Principal){return this.svc.approve(id,dto,u);}
- @Post(':id/dispatch') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER') dispatch(@Param('id') id:string,@Body() dto:ActionDto,@CurrentUser() u:Principal){return this.svc.dispatch(id,dto,u);}
+ @Post(':id/approve') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') approve(@Param('id') id:string,@Body() dto:ActionDto,@CurrentUser() u:Principal){return this.svc.approve(id,dto,u);}
+ @Post(':id/dispatch') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') dispatch(@Param('id') id:string,@Body() dto:ActionDto,@CurrentUser() u:Principal){return this.svc.dispatch(id,dto,u);}
  @Post(':id/receive') @Roles('SUPER_ADMIN','BRANCH_MANAGER','WAREHOUSE_MANAGER') receive(@Param('id') id:string,@Body() dto:ReceiveDto,@CurrentUser() u:Principal){return this.svc.receive(id,dto,u);}
  @Post(':id/cancel') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER')
  cancel(@Param('id') id:string,@Body() dto:CancelTransferDto,@CurrentUser() u:Principal){

@@ -64,7 +64,7 @@ function exportCsv(report:Report){
  const url=URL.createObjectURL(blob);
  const link=document.createElement('a');
  link.href=url;
- link.download='royal-step-notification-trends-90-days.csv';
+ link.download='walkify-notification-trends-90-days.csv';
  document.body.appendChild(link);
  link.click();
  link.remove();

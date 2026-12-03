@@ -1,34 +1,35 @@
 {
-  "appId": "pk.royalstep.pos",
-  "productName": "Royal Step POS",
-  "directories": {
-    "output": "release"
-  },
-  "files": [
-    "dist/**/*",
-    "package.json",
-    "electron/**/*.cjs"
-  ],
-  "asar": true,
-  "win": {
-    "target": [
-      {
-        "target": "nsis",
-        "arch": [
-          "x64"
-        ]
-      }
-    ]
-  },
-  "nsis": {
-    "oneClick": false,
-    "perMachine": false,
-    "allowElevation": true,
-    "allowToChangeInstallationDirectory": true,
-    "createDesktopShortcut": true,
-    "createStartMenuShortcut": true,
-    "shortcutName": "Royal Step POS",
-    "deleteAppDataOnUninstall": false,
-    "artifactName": "RoyalStep-POS-Setup-${version}.${ext}"
-  }
+    "appId":  "pk.royalstep.pos",
+    "productName":  "Walkify POS",
+    "directories":  {
+                        "output":  "release"
+                    },
+    "files":  [
+                  "dist/**/*",
+                  "package.json",
+                  "electron/**/*.cjs"
+              ],
+    "asar":  true,
+    "win":  {
+                "target":  [
+                               {
+                                   "target":  "nsis",
+                                   "arch":  [
+                                                "x64"
+                                            ]
+                               }
+                           ]
+            },
+    "nsis":  {
+                 "oneClick":  false,
+                 "perMachine":  false,
+                 "allowElevation":  true,
+                 "allowToChangeInstallationDirectory":  true,
+                 "createDesktopShortcut":  true,
+                 "createStartMenuShortcut":  true,
+                 "shortcutName":  "Walkify POS",
+                 "deleteAppDataOnUninstall":  false,
+                 "artifactName":  "Walkify-POS-Setup-${version}.${ext}"
+             },
+    "executableName":  "Royal Step POS"
 }

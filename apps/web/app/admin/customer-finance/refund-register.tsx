@@ -162,7 +162,7 @@ export default function RefundRegister({request}:Props){
   const link=document.createElement("a");
 
   link.href=url;
-  link.download="royal-step-loaded-refund-register.csv";
+  link.download="walkify-loaded-refund-register.csv";
 
   link.click();
 

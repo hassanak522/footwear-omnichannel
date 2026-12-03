@@ -486,7 +486,7 @@ export default function ExecutiveFinanceKpis(){
      margin:0
     }}>
      Read-only financial reporting from existing
-     Royal Step APIs. Each report retains its own
+     Walkify APIs. Each report retains its own
      accounting definition. Values from different
      reports are not added together.
     </p>

@@ -1,7 +1,9 @@
+import { assertFinanceReadLocation } from './finance-read-access';
+// R11_E4B_FINANCE_READ_ACCESS
 import { BadRequestException, Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { Db } from './db';
 import { Prisma } from '@prisma/client';
-import { assertLocation, CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard } from './auth';
+import { CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard } from './auth';
 
 @Controller('payment-reports')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -10,16 +12,17 @@ export class PaymentReportsController {
  constructor(private readonly db:Db){}
  private range(u:Principal,locationId:string,from:string,to:string){
   if(!locationId)throw new BadRequestException('locationId required');
-  assertLocation(u,locationId);
+  assertFinanceReadLocation(u,locationId);
   const valid=(d:string)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&!Number.isNaN(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
   if(!valid(from)||!valid(to))throw new BadRequestException('from and to must be valid YYYY-MM-DD');
   const start=new Date(from+'T00:00:00.000Z');
   const end=new Date(new Date(to+'T00:00:00.000Z').getTime()+86400000);
-  if(end<=start||end.getTime()-start.getTime()>31*86400000)throw new BadRequestException('Date range must be 1â€“31 days');
+  if(end<=start||end.getTime()-start.getTime()>31*86400000)throw new BadRequestException('Date range must be 1–31 days');
   return {start,end};
  }
   // R10_3D31_D34_AUTHORITATIVE_PAYMENT_SUMMARY
  @Get('summary')
+ @Roles('SUPER_ADMIN','BRANCH_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER')
  async summary(
   @CurrentUser() u:Principal,
   @Query('locationId') locationId:string,
@@ -273,6 +276,7 @@ export class PaymentReportsController {
 
  // R8_01G_4B12_CLEARANCE_FINANCE
  @Get('clearance')
+ @Roles('SUPER_ADMIN','BRANCH_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER')
  async clearance(
   @CurrentUser() u:Principal,
   @Query('locationId') locationId:string,
@@ -287,7 +291,10 @@ export class PaymentReportsController {
      locationId,
      status:'ACCEPTED',
      soldAt:{gte:start,lt:end},
-     clearanceAllocations:{some:{}}
+     OR:[
+      {clearanceAllocations:{some:{}}},
+      {manualDiscountAllocations:{some:{}}}
+     ]
     },
     select:{
      id:true,
@@ -299,11 +306,31 @@ export class PaymentReportsController {
      tenders:{
       select:{type:true,amount:true}
      },
+     cashierId:true,
+     lines:{
+      select:{
+       id:true,
+       variantId:true,
+       quantity:true,
+       unitPrice:true
+      }
+     },
      clearanceAllocations:{
       select:{
+       saleLineId:true,
        grossAmount:true,
        discountAmount:true,
        netAmount:true
+      }
+     },
+     manualDiscountAllocations:{
+      select:{
+       saleLineId:true,
+       grossAmount:true,
+       clearanceAmount:true,
+       manualDiscountAmount:true,
+       netAmount:true,
+       approvalId:true
       }
      }
     },
@@ -337,6 +364,7 @@ export class PaymentReportsController {
 
   let gross=0;
   let discount=0;
+  let manualDiscountTotal=0;
   let allocationNet=0;
   let saleTotal=0;
   let cash=0;
@@ -344,17 +372,84 @@ export class PaymentReportsController {
   let otherTender=0;
 
   const rows=sales.map(sale=>{
-   const allocatedGross=sale.clearanceAllocations.reduce(
-    (sum,a)=>sum+cents(a.grossAmount),0
+   // R11_D2B_COMBINED_FINANCIAL_REPORT
+
+   const allocatedGross=sale.lines.reduce(
+    (sum,line)=>
+     sum+cents(line.unitPrice)*line.quantity,
+    0
    );
 
    const allocatedDiscount=sale.clearanceAllocations.reduce(
     (sum,a)=>sum+cents(a.discountAmount),0
    );
 
-   const allocatedNet=sale.clearanceAllocations.reduce(
-    (sum,a)=>sum+cents(a.netAmount),0
+   const manualDiscount=sale.manualDiscountAllocations.reduce(
+    (sum,a)=>sum+cents(a.manualDiscountAmount),0
    );
+
+   const clearanceMap=new Map(
+    sale.clearanceAllocations.map(a=>[a.saleLineId,a])
+   );
+
+   const manualMap=new Map(
+    sale.manualDiscountAllocations.map(a=>[a.saleLineId,a])
+   );
+
+   const lineIds=new Set(sale.lines.map(l=>l.id));
+
+   let allocationIntegrity=
+    clearanceMap.size===sale.clearanceAllocations.length&&
+    manualMap.size===sale.manualDiscountAllocations.length&&
+    sale.clearanceAllocations.every(a=>lineIds.has(a.saleLineId))&&
+    sale.manualDiscountAllocations.every(a=>lineIds.has(a.saleLineId))&&
+    (
+     manualMap.size===0||
+     manualMap.size===sale.lines.length
+    );
+
+   let allocatedNet=0;
+
+   for(const line of sale.lines){
+
+    const lineGross=cents(line.unitPrice)*line.quantity;
+    const clearance=clearanceMap.get(line.id);
+    const manual=manualMap.get(line.id);
+
+    const clearanceAmount=clearance
+     ?cents(clearance.discountAmount):0;
+
+    const manualAmount=manual
+     ?cents(manual.manualDiscountAmount):0;
+
+    const lineNet=lineGross-clearanceAmount-manualAmount;
+
+    if(
+     !Number.isSafeInteger(lineGross)||
+     lineNet<0||
+     clearanceAmount<0||
+     manualAmount<0
+    ){
+     allocationIntegrity=false;
+    }
+
+    if(clearance&&(
+     cents(clearance.grossAmount)!==lineGross||
+     cents(clearance.netAmount)!==lineGross-clearanceAmount
+    )){
+     allocationIntegrity=false;
+    }
+
+    if(manual&&(
+     cents(manual.grossAmount)!==lineGross||
+     cents(manual.clearanceAmount)!==clearanceAmount||
+     cents(manual.netAmount)!==lineNet
+    )){
+     allocationIntegrity=false;
+    }
+
+    allocatedNet+=lineNet;
+   }
 
    const recordedCash=sale.tenders
     .filter(t=>t.type==='CASH')
@@ -372,6 +467,7 @@ export class PaymentReportsController {
 
    gross+=allocatedGross;
    discount+=allocatedDiscount;
+   manualDiscountTotal+=manualDiscount;
    allocationNet+=allocatedNet;
    saleTotal+=total;
    cash+=recordedCash;
@@ -386,16 +482,70 @@ export class PaymentReportsController {
     soldAt:sale.soldAt,
     saleTotal:money(total),
     allocatedGross:money(allocatedGross),
-    allocatedDiscount:money(allocatedDiscount),
+    cashierId:sale.cashierId,
+    clearanceDiscount:money(allocatedDiscount),
+    manualDiscount:money(manualDiscount),
+    allocatedDiscount:money(allocatedDiscount+manualDiscount),
     allocatedNet:money(allocatedNet),
+    managerApproved:sale.manualDiscountAllocations.some(
+     a=>a.approvalId!==null
+    ),
+    allocationIntegrity,
     cashTender:money(recordedCash),
     cardTender:money(recordedCard),
     otherTender:money(recordedOther),
-    allocationMatchesSale:allocatedNet===total,
+    allocationMatchesSale:allocationIntegrity&&allocatedNet===total,
     tenderMatchesSale:
      recordedCash+recordedCard+recordedOther===total
    };
   });
+
+  const cashierTotals=new Map<string,{
+   sales:number;
+   gross:number;
+   clearance:number;
+   manual:number;
+   net:number;
+   approvedSales:number;
+   mismatches:number;
+  }>();
+
+  for(const row of rows){
+
+   const current=cashierTotals.get(row.cashierId)??{
+    sales:0,
+    gross:0,
+    clearance:0,
+    manual:0,
+    net:0,
+    approvedSales:0,
+    mismatches:0
+   };
+
+   current.sales++;
+   current.gross+=Math.round(Number(row.allocatedGross)*100);
+   current.clearance+=Math.round(Number(row.clearanceDiscount)*100);
+   current.manual+=Math.round(Number(row.manualDiscount)*100);
+   current.net+=Math.round(Number(row.saleTotal)*100);
+
+   if(row.managerApproved)current.approvedSales++;
+   if(!row.allocationMatchesSale)current.mismatches++;
+
+   cashierTotals.set(row.cashierId,current);
+  }
+
+  const cashierBreakdown=[...cashierTotals.entries()]
+   .map(([cashierId,value])=>({
+    cashierId,
+    discountedSales:value.sales,
+    gross:money(value.gross),
+    clearanceDiscount:money(value.clearance),
+    manualDiscount:money(value.manual),
+    totalDiscount:money(value.clearance+value.manual),
+    acceptedSaleTotal:money(value.net),
+    managerApprovedSales:value.approvedSales,
+    allocationMismatchCount:value.mismatches
+   }));
 
   const statusCounts={
    REGISTERED:0,
@@ -428,9 +578,21 @@ export class PaymentReportsController {
    readOnly:true,
    truncated:sales.length===1000||attempts.length===1000,
    summary:{
-    acceptedClearanceSales:sales.length,
+    acceptedClearanceSales:sales.filter(
+     s=>s.clearanceAllocations.length>0
+    ).length,
+    acceptedDiscountedSales:sales.length,
+    acceptedManualDiscountSales:sales.filter(
+     s=>s.manualDiscountAllocations.length>0
+    ).length,
+    acceptedStackedDiscountSales:sales.filter(
+     s=>s.clearanceAllocations.length>0&&
+        s.manualDiscountAllocations.length>0
+    ).length,
     grossAllocationValue:money(gross),
     clearanceDiscount:money(discount),
+    manualDiscount:money(manualDiscountTotal),
+    totalDiscount:money(discount+manualDiscountTotal),
     allocationNet:money(allocationNet),
     acceptedSaleTotal:money(saleTotal),
     recordedCashTender:money(cash),
@@ -448,6 +610,7 @@ export class PaymentReportsController {
     attemptStatusCounts:statusCounts
    },
    sales:rows,
+   cashierBreakdown,
    unresolvedAttempts:unresolved,
    resolvedNoSaleAttempts:noSale,
    note:
@@ -459,6 +622,7 @@ export class PaymentReportsController {
   };
  }
  @Get('audit')
+ @Roles('SUPER_ADMIN','BRANCH_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER')
  async audit(@CurrentUser() u:Principal,@Query('locationId') locationId:string,@Query('from') from:string,@Query('to') to:string){
   const {start,end}=this.range(u,locationId,from,to);
   const cases=await this.db.paymentException.findMany({where:{locationId,createdAt:{gte:start,lt:end}},

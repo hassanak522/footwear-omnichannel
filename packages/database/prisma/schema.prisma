@@ -56,6 +56,9 @@ enum TransferStatus {
 }
 
 model Location {
+  manualDiscountApprovals PosManualDiscountApproval[] @relation("ManualApprovalLocation")
+  manualDiscountAllocations PosManualDiscountAllocation[] @relation("ManualAllocationLocation")
+
   id            String             @id @default(uuid()) @db.Uuid
   code          String             @unique
   name          String
@@ -78,6 +81,10 @@ model Location {
 }
 
 model User {
+  requestedManualDiscountApprovals PosManualDiscountApproval[] @relation("ManualApprovalCashier")
+  authorizedManualDiscountApprovals PosManualDiscountApproval[] @relation("ManualApprovalManager")
+  manualDiscountAllocations PosManualDiscountAllocation[] @relation("ManualAllocationCashier")
+
   id           String          @id @default(uuid()) @db.Uuid
   email        String          @unique
   name         String
@@ -149,6 +156,8 @@ model Product {
 }
 
 model ProductVariant {
+  manualDiscountAllocations PosManualDiscountAllocation[] @relation("ManualAllocationVariant")
+
   id               String              @id @default(uuid()) @db.Uuid
   productId        String              @db.Uuid
   sku              String              @unique
@@ -317,6 +326,8 @@ enum PosTenderType {
 }
 
 model PosDevice {
+  manualDiscountApprovals PosManualDiscountApproval[] @relation("ManualApprovalDevice")
+
   id         String     @id @default(uuid()) @db.Uuid
   code       String     @unique
   locationId String     @db.Uuid
@@ -328,6 +339,8 @@ model PosDevice {
 }
 
 model PosShift {
+  manualDiscountApprovals PosManualDiscountApproval[] @relation("ManualApprovalShift")
+
   id          String         @id @default(uuid()) @db.Uuid
   deviceId    String         @db.Uuid
   locationId  String         @db.Uuid
@@ -348,6 +361,9 @@ model PosShift {
 }
 
 model PosSale {
+  manualDiscountApproval PosManualDiscountApproval? @relation("ManualApprovalSale")
+  manualDiscountAllocations PosManualDiscountAllocation[] @relation("ManualAllocationSale")
+
   id                   String                   @id @default(uuid()) @db.Uuid
   deviceId             String                   @db.Uuid
   localSaleId          String
@@ -376,6 +392,8 @@ model PosSale {
 }
 
 model PosSaleLine {
+  manualDiscountAllocation PosManualDiscountAllocation? @relation("ManualAllocationLine")
+
   id                  String                  @id @default(uuid()) @db.Uuid
   saleId              String                  @db.Uuid
   variantId           String                  @db.Uuid
@@ -754,7 +772,7 @@ model PaymentExceptionEvidence {
   @@index([exceptionId, createdAt])
 }
 
-// Milestone 36 ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â physical cash count vs recorded POS cash; no bank settlement claim.
+// Milestone 36 — physical cash count vs recorded POS cash; no bank settlement claim.
 enum CashReconciliationStatus {
   SUBMITTED
   APPROVED
@@ -1836,4 +1854,86 @@ model PosOfflineException {
   @@index([authorizationId, status])
   @@index([locationId, status, lastReceivedAt])
   @@index([deviceId, localSaleId])
+}
+
+
+// R11_D2B_MANUAL_DISCOUNT_AUTHORIZATION
+
+model PosManualDiscountApproval {
+  // R11_D2B_RELATION_ALIGNMENT
+
+  location Location @relation("ManualApprovalLocation", fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "r11_approval_location_fk")
+
+  device PosDevice @relation("ManualApprovalDevice", fields: [deviceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "r11_approval_device_fk")
+
+  shift PosShift @relation("ManualApprovalShift", fields: [shiftId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "r11_approval_shift_fk")
+
+  cashier User @relation("ManualApprovalCashier", fields: [cashierId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "r11_approval_cashier_fk")
+
+  approvedBy User @relation("ManualApprovalManager", fields: [approvedById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "r11_approval_manager_fk")
+
+  consumedSale PosSale? @relation("ManualApprovalSale", fields: [consumedSaleId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "r11_approval_sale_fk")
+
+  allocations PosManualDiscountAllocation[] @relation("ManualAllocationApproval")
+
+  id               String   @id @default(uuid()) @db.Uuid
+  locationId       String @db.Uuid
+  deviceId         String @db.Uuid
+  shiftId          String @db.Uuid
+  localSaleId      String @db.Uuid
+  cashierId        String @db.Uuid
+  approvedById     String @db.Uuid
+  cartHash         String
+  discountKind     String
+  discountValue    Decimal  @db.Decimal(12, 2)
+  baseAmount       Decimal  @db.Decimal(12, 2)
+  approvedAmount   Decimal  @db.Decimal(12, 2)
+  reason           String
+  createdAt        DateTime @default(now())
+  expiresAt        DateTime
+  consumedAt       DateTime?
+  consumedSaleId   String?  @unique @db.Uuid
+
+  @@index([deviceId, localSaleId])
+  @@index([locationId, createdAt])
+  @@index([approvedById, createdAt])
+  @@index([expiresAt, consumedAt])
+}
+
+// R11_D2B_MANUAL_DISCOUNT_ALLOCATION
+
+model PosManualDiscountAllocation {
+  sale PosSale @relation("ManualAllocationSale", fields: [saleId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "r11_allocation_sale_fk")
+
+  saleLine PosSaleLine @relation("ManualAllocationLine", fields: [saleLineId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "r11_allocation_line_fk")
+
+  variant ProductVariant @relation("ManualAllocationVariant", fields: [variantId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "r11_allocation_variant_fk")
+
+  location Location @relation("ManualAllocationLocation", fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "r11_allocation_location_fk")
+
+  cashier User @relation("ManualAllocationCashier", fields: [cashierId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "r11_allocation_cashier_fk")
+
+  approval PosManualDiscountApproval? @relation("ManualAllocationApproval", fields: [approvalId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "r11_allocation_approval_fk")
+
+  id                   String   @id @default(uuid()) @db.Uuid
+  saleId               String @db.Uuid
+  saleLineId           String   @unique @db.Uuid
+  variantId            String @db.Uuid
+  locationId           String @db.Uuid
+  cashierId            String @db.Uuid
+  approvalId           String? @db.Uuid
+  quantity             Int
+  discountKind         String
+  discountValue        Decimal  @db.Decimal(12, 2)
+  grossAmount          Decimal  @db.Decimal(12, 2)
+  clearanceAmount      Decimal  @db.Decimal(12, 2)
+  manualDiscountAmount Decimal  @db.Decimal(12, 2)
+  netAmount            Decimal  @db.Decimal(12, 2)
+  reason               String
+  createdAt            DateTime @default(now())
+
+  @@index([saleId])
+  @@index([approvalId])
+  @@index([locationId, createdAt])
+  @@index([cashierId, createdAt])
 }

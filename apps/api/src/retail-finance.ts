@@ -54,12 +54,43 @@ export class RetailFinanceController {
   });
   return {locationId,currency:'PKR',valuationMethod:'MANUAL_COST_BASIS_ESTIMATE',knownValue:(knownCents/100).toFixed(2),missingCostVariants:unknownCount,truncated:balances.length===5000,rows};
  }
+ // R11_F2E_INVOICE_AUTHORITY
  @Post('supplier-invoices')
+ @Roles('SUPER_ADMIN','FINANCE_OFFICER','FINANCE_MANAGER')
  async invoice(@Body() d:InvoiceDto,@CurrentUser() u:Principal){
   const po=await this.db.purchaseOrder.findUnique({where:{id:d.purchaseOrderId}});
   if(!po)throw new BadRequestException('Purchase order not found');
-  assertLocation(u,po.warehouseId);
-  if(!d.invoiceNumber.trim())throw new BadRequestException('Invoice number required');
+  if(!u.roles.some(role=>[
+   'SUPER_ADMIN','FINANCE_OFFICER','FINANCE_MANAGER'
+  ].includes(role))){
+   assertLocation(u,po.warehouseId);
+  }
+
+  if(
+   !d.invoiceNumber?.trim()||
+   d.invoiceNumber.trim().length>160||
+   !d.note?.trim()||
+   d.note.trim().length<5||
+   d.note.trim().length>500||
+   !Number.isFinite(d.totalAmount)||
+   d.totalAmount<=0||
+   d.totalAmount>9999999999.99||
+   Math.abs(
+    d.totalAmount*100-Math.round(d.totalAmount*100)
+   )>0.0001||
+   !Number.isFinite(Date.parse(d.invoiceDate))||
+   new Date(d.invoiceDate)>new Date()
+  ){
+   throw new BadRequestException(
+    'Valid invoice number, date, amount and supporting note required'
+   );
+  }
+
+  if(['DRAFT','CANCELLED'].includes(po.status)){
+   throw new ConflictException(
+    'Invoice cannot be recorded against a draft or cancelled purchase order'
+   );
+  }
   try{return await this.db.supplierInvoice.create({data:{
    purchaseOrderId:po.id,supplierId:po.supplierId,warehouseId:po.warehouseId,
    invoiceNumber:d.invoiceNumber.trim(),invoiceDate:new Date(d.invoiceDate),
@@ -67,20 +98,122 @@ export class RetailFinanceController {
   }});}catch(e){if(e instanceof Prisma.PrismaClientKnownRequestError&&e.code==='P2002')throw new ConflictException('Supplier invoice already recorded');throw e;}
  }
  @Get('supplier-invoices')
- async invoices(@Query('warehouseId') warehouseId:string,@CurrentUser() u:Principal){
-  if(!warehouseId)throw new BadRequestException('warehouseId required');
-  assertLocation(u,warehouseId);
-  return this.db.supplierInvoice.findMany({where:{warehouseId},orderBy:{createdAt:'desc'},take:200});
+ @Roles('SUPER_ADMIN','BRANCH_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER')
+ async invoices(
+  @Query('warehouseId') warehouseId:string,
+  @CurrentUser() u:Principal
+ ){
+
+  const central=u.roles.some(role=>[
+   'SUPER_ADMIN','FINANCE_OFFICER','FINANCE_MANAGER'
+  ].includes(role));
+
+  if(!central){
+   if(!warehouseId){
+    throw new BadRequestException('warehouseId required');
+   }
+
+   assertLocation(u,warehouseId);
+  }
+
+  const rows=await this.db.supplierInvoice.findMany({
+   where:warehouseId?{warehouseId}:{},
+   orderBy:{createdAt:'desc'},
+   take:501
+  });
+
+  if(rows.length>500){
+   throw new BadRequestException(
+    'Invoice register exceeds 500 records; select a warehouse'
+   );
+  }
+
+  return rows.map(row=>({
+   ...row,
+   canReview:
+    row.status==='DRAFT'&&
+    row.createdById!==u.id&&
+    u.roles.some(role=>[
+     'SUPER_ADMIN','FINANCE_MANAGER'
+    ].includes(role))
+  }));
  }
  @Patch('supplier-invoices/:id/review')
- async review(@Param('id') id:string,@Body() d:ReviewDto,@CurrentUser() u:Principal){
-  if(d.status!=='REVIEWED'&&d.status!=='DISPUTED')throw new BadRequestException('Status must be REVIEWED or DISPUTED');
-  if(!d.note.trim())throw new BadRequestException('Review note required');
-  const item=await this.db.supplierInvoice.findUniqueOrThrow({where:{id}});
-  assertLocation(u,item.warehouseId);
-  const result=await this.db.supplierInvoice.updateMany({where:{id,status:'DRAFT'},data:{status:d.status as SupplierInvoiceStatus,note:d.note.trim(),reviewedById:u.id,reviewedAt:new Date()}});
-  if(result.count!==1)throw new ConflictException('Invoice already reviewed');
-  return this.db.supplierInvoice.findUniqueOrThrow({where:{id}});
+ @Roles('SUPER_ADMIN','FINANCE_MANAGER')
+ async review(
+  @Param('id') id:string,
+  @Body() d:ReviewDto,
+  @CurrentUser() u:Principal
+ ){
+
+  if(
+   !['REVIEWED','DISPUTED'].includes(d.status)||
+   !d.note?.trim()||
+   d.note.trim().length<5||
+   d.note.trim().length>500
+  ){
+   throw new BadRequestException(
+    'Valid review decision and supporting note required'
+   );
+  }
+
+  return this.db.$transaction(async tx=>{
+
+   const item=await tx.supplierInvoice.findUniqueOrThrow({
+    where:{id}
+   });
+
+   if(item.createdById===u.id){
+    throw new ConflictException(
+     'Invoice creator cannot review their own invoice'
+    );
+   }
+
+   if(item.status!=='DRAFT'){
+    throw new ConflictException(
+     'Only draft invoices can be reviewed'
+    );
+   }
+
+   const result=await tx.supplierInvoice.updateMany({
+    where:{id,status:'DRAFT'},
+    data:{
+     status:d.status as SupplierInvoiceStatus,
+     reviewedById:u.id,
+     reviewedAt:new Date()
+    }
+   });
+
+   if(result.count!==1){
+    throw new ConflictException(
+     'Invoice already reviewed'
+    );
+   }
+
+   await tx.auditLog.create({
+    data:{
+     actorId:u.id,
+     action:'SUPPLIER_INVOICE_REVIEW_DECISION',
+     entityType:'SupplierInvoice',
+     entityId:id,
+     before:{
+      status:item.status,
+      preparationNote:item.note,
+      createdById:item.createdById
+     },
+     after:{
+      status:d.status,
+      reviewNote:d.note.trim(),
+      invoiceAmount:item.totalAmount.toFixed(2)
+     }
+    }
+   });
+
+   return tx.supplierInvoice.findUniqueOrThrow({
+    where:{id}
+   });
+
+  });
  }
  @Get('profitability-preview')
  async profitability(@Query('locationId') locationId:string,@CurrentUser() u:Principal){

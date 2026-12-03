@@ -10,13 +10,30 @@ export class FinanceGuardrailsController {
   constructor(private readonly db:Db) {}
 
   // M54: controlled payment request endpoint. Legacy payment-request routes remain unaffected.
+  // R11_E4D_PAYMENT_MAKER
+
   @Post('controlled-payment-request')
+  @Roles('SUPER_ADMIN','FINANCE_OFFICER','FINANCE_MANAGER')
   async controlledPayment(@Body() body:{
     invoiceId:string; amount:number; reference:string; idempotencyKey:string; note:string
   },@CurrentUser() user:Principal) {
     if(!body.invoiceId||!Number.isFinite(body.amount)||body.amount<=0||
       !body.reference?.trim()||!body.idempotencyKey?.trim()||!body.note?.trim())
       throw new BadRequestException('Invoice, positive amount, reference, idempotency key and note required');
+    if(
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.invoiceId)||
+      body.amount>999999999999.99||
+      Math.abs(body.amount*100-Math.round(body.amount*100))>0.0001||
+      body.reference.trim().length>160||
+      body.idempotencyKey.trim().length>160||
+      body.note.trim().length<5||
+      body.note.trim().length>500
+    ){
+      throw new BadRequestException(
+        'Invalid invoice, payment amount, reference or supporting note'
+      );
+    }
+
     const amount=new Prisma.Decimal(body.amount.toFixed(2));
     if(amount.lte(0))throw new BadRequestException('Amount must be at least 0.01');
     try {
@@ -25,19 +42,60 @@ export class FinanceGuardrailsController {
         await tx.$queryRaw`SELECT id FROM "SupplierInvoice" WHERE id = ${body.invoiceId}::uuid FOR UPDATE`;
         const invoice=await tx.supplierInvoice.findUnique({where:{id:body.invoiceId}});
         if(!invoice)throw new BadRequestException('Invoice not found');
-        assertLocation(user,invoice.warehouseId);
-        if(invoice.status!=='REVIEWED')throw new BadRequestException('Invoice must be reviewed');
+        // Central financial preparation authority is
+        // granted only to this controlled endpoint.
+
+        if(!user.roles.some(role=>[
+          'SUPER_ADMIN',
+          'FINANCE_OFFICER',
+          'FINANCE_MANAGER'
+        ].includes(role))){
+          assertLocation(user,invoice.warehouseId);
+        }
+
+        if(invoice.status!=='REVIEWED'){
+          throw new BadRequestException(
+            'Invoice must be reviewed'
+          );
+        }
         const existing=await tx.supplierPaymentRequest.aggregate({
           where:{invoiceId:invoice.id,status:{in:['PENDING','APPROVED']}},_sum:{amount:true}
         });
         const reserved=existing._sum.amount??new Prisma.Decimal(0);
         if(reserved.plus(amount).gt(invoice.totalAmount))
           throw new ConflictException('Pending and approved requests exceed invoice total');
-        return tx.supplierPaymentRequest.create({data:{
-          invoiceId:invoice.id,warehouseId:invoice.warehouseId,amount,
-          reference:body.reference.trim(),idempotencyKey:body.idempotencyKey.trim(),
-          note:body.note.trim(),requestedById:user.id
-        }});
+        const request=await tx.supplierPaymentRequest.create({
+          data:{
+            invoiceId:invoice.id,
+            warehouseId:invoice.warehouseId,
+            amount,
+            reference:body.reference.trim(),
+            idempotencyKey:body.idempotencyKey.trim(),
+            note:body.note.trim(),
+            requestedById:user.id
+          }
+        });
+
+        await tx.auditLog.create({
+          data:{
+            actorId:user.id,
+            action:'SUPPLIER_PAYMENT_REQUEST_PREPARED',
+            entityType:'SupplierPaymentRequest',
+            entityId:request.id,
+            after:{
+              invoiceId:invoice.id,
+              supplierId:invoice.supplierId,
+              warehouseId:invoice.warehouseId,
+              amount:amount.toFixed(2),
+              reference:request.reference,
+              note:request.note,
+              status:'PENDING',
+              paymentExecuted:false
+            }
+          }
+        });
+
+        return request;
       },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
     }catch(e){
       if(e instanceof Prisma.PrismaClientKnownRequestError&&e.code==='P2002')
@@ -48,11 +106,35 @@ export class FinanceGuardrailsController {
 
   // M55: lock a calendar period; overlapping periods prohibited by transaction + location lock.
   @Post('period-locks')
+  @Roles('SUPER_ADMIN','FINANCE_MANAGER')
   async lockPeriod(@Body() body:{locationId:string;periodStart:string;periodEnd:string;reason:string},
     @CurrentUser() user:Principal) {
     if(!body.locationId||!body.reason?.trim())throw new BadRequestException('Location and reason required');
-    assertLocation(user,body.locationId);
+    if(
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.locationId)||
+      body.reason.trim().length<10||
+      body.reason.trim().length>500
+    ){
+      throw new BadRequestException(
+        'Valid location and documented locking reason required'
+      );
+    }
+
+    const location=await this.db.location.findUnique({
+      where:{id:body.locationId}
+    });
+
+    if(!location){
+      throw new BadRequestException('Location not found');
+    }
+
     const start=new Date(body.periodStart),end=new Date(body.periodEnd);
+
+    if(end>new Date()){
+      throw new BadRequestException(
+        'Future financial periods cannot be locked'
+      );
+    }
     if(Number.isNaN(start.getTime())||Number.isNaN(end.getTime())||start>=end)
       throw new BadRequestException('Valid periodStart < periodEnd required');
     try{
@@ -70,10 +152,28 @@ export class FinanceGuardrailsController {
           locationId:body.locationId,periodStart:{lt:end},periodEnd:{gt:start}
         }});
         if(overlap)throw new ConflictException('Period overlaps existing lock');
-        return tx.financePeriodLock.create({data:{
+        const record=await tx.financePeriodLock.create({data:{
           locationId:body.locationId,periodStart:start,periodEnd:end,
           reason:body.reason.trim(),lockedById:user.id
         }});
+
+        await tx.auditLog.create({
+          data:{
+            actorId:user.id,
+            action:'FINANCE_PERIOD_LOCK_CREATED',
+            entityType:'FinancePeriodLock',
+            entityId:record.id,
+            after:{
+              locationId:body.locationId,
+              periodStart:start.toISOString(),
+              periodEnd:end.toISOString(),
+              reason:body.reason.trim(),
+              fullAccountingClose:false
+            }
+          }
+        });
+
+        return record;
       });
     }catch(e){
       if(e instanceof Prisma.PrismaClientKnownRequestError&&e.code==='P2002')
@@ -83,9 +183,15 @@ export class FinanceGuardrailsController {
   }
 
   @Get('period-locks')
+  @Roles('SUPER_ADMIN','BRANCH_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER')
   async periodLocks(@Query('locationId') locationId:string,@CurrentUser() user:Principal){
     if(!locationId)throw new BadRequestException('locationId required');
-    assertLocation(user,locationId);
+
+    if(!user.roles.some(role=>[
+      'SUPER_ADMIN','FINANCE_OFFICER','FINANCE_MANAGER'
+    ].includes(role))){
+      assertLocation(user,locationId);
+    }
     return this.db.financePeriodLock.findMany({
       where:{locationId},orderBy:{periodStart:'desc'},take:100
     });

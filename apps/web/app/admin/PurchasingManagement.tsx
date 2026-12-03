@@ -895,6 +895,229 @@ export default function PurchasingManagement() {
                         }}>
                           <strong>Receipt: {receipt.receiptId}</strong>
 
+                          <div style={{
+                            display:'flex',
+                            flexWrap:'wrap',
+                            gap:8,
+                            marginTop:10
+                          }}>
+                            <button
+                              type="button"
+                              style={buttonStyle}
+                              onClick={()=>{
+                                const escapeHtml=(value:unknown)=>
+                                  String(value??'')
+                                    .replace(/&/g,'&amp;')
+                                    .replace(/</g,'&lt;')
+                                    .replace(/>/g,'&gt;')
+                                    .replace(/"/g,'&quot;')
+                                    .replace(/'/g,'&#39;');
+
+                                const receiptLines=receipt.lines||[];
+
+                                const good=receiptLines.reduce(
+                                  (sum:number,line:any)=>
+                                    sum+Number(line.goodQty||0),0
+                                );
+
+                                const damaged=receiptLines.reduce(
+                                  (sum:number,line:any)=>
+                                    sum+Number(line.damagedQty||0),0
+                                );
+
+                                const tableRows=receiptLines.map(
+                                  (line:any)=>`
+                                    <tr>
+                                      <td>${escapeHtml(variantLabel(line.variantId))}</td>
+                                      <td>${escapeHtml(line.goodQty)}</td>
+                                      <td>${escapeHtml(line.damagedQty)}</td>
+                                      <td>${escapeHtml(line.totalQty)}</td>
+                                    </tr>
+                                  `
+                                ).join('');
+
+                                const documentHtml=`
+                                  <!DOCTYPE html>
+                                  <html lang="en">
+                                  <head>
+                                    <meta charset="UTF-8">
+                                    <title>Walkify Goods Receipt</title>
+                                    <style>
+                                      @page {
+                                        size:A4;
+                                        margin:18mm;
+                                      }
+
+                                      body {
+                                        font-family:Arial,sans-serif;
+                                        color:#1e293b;
+                                        font-size:12px;
+                                        margin:0;
+                                      }
+
+                                      header {
+                                        border-bottom:3px solid #0f766e;
+                                        padding-bottom:16px;
+                                        margin-bottom:22px;
+                                      }
+
+                                      h1 {
+                                        font-size:25px;
+                                        margin:0;
+                                        color:#172b3a;
+                                      }
+
+                                      h2 {
+                                        font-size:18px;
+                                        margin:12px 0;
+                                      }
+
+                                      .metadata {
+                                        background:#f5f7fa;
+                                        padding:14px;
+                                        margin:16px 0;
+                                        line-height:1.8;
+                                      }
+
+                                      table {
+                                        border-collapse:collapse;
+                                        width:100%;
+                                        margin-top:20px;
+                                      }
+
+                                      th,td {
+                                        padding:10px;
+                                        border:1px solid #cbd5e1;
+                                        text-align:left;
+                                      }
+
+                                      th {
+                                        background:#f1f5f9;
+                                      }
+
+                                      tr {
+                                        break-inside:avoid;
+                                      }
+
+                                      .totals {
+                                        margin-top:20px;
+                                        line-height:1.8;
+                                      }
+
+                                      footer {
+                                        margin-top:35px;
+                                        padding-top:12px;
+                                        border-top:1px solid #cbd5e1;
+                                        color:#64748b;
+                                        font-size:10px;
+                                      }
+
+                                      .print {
+                                        padding:10px 18px;
+                                        border:0;
+                                        background:#0f766e;
+                                        color:white;
+                                        border-radius:6px;
+                                        cursor:pointer;
+                                        margin-bottom:20px;
+                                      }
+
+                                      @media print {
+                                        .print {
+                                          display:none;
+                                        }
+                                      }
+                                    </style>
+                                  </head>
+
+                                  <body>
+
+                                    <button class="print"
+                                      onclick="window.print()">
+                                      Print / Save as PDF
+                                    </button>
+
+                                    <header>
+                                      <h1>WALKIFY</h1>
+                                      <p>Warehouse and Purchasing Operations</p>
+                                    </header>
+
+                                    <h2>Goods Receipt Note</h2>
+
+                                    <div class="metadata">
+                                      <strong>Purchase order:</strong>
+                                      ${escapeHtml(order.reference)}
+                                      <br>
+
+                                      <strong>Receipt reference:</strong>
+                                      ${escapeHtml(receipt.receiptId)}
+                                      <br>
+
+                                      <strong>Recorded date:</strong>
+                                      ${escapeHtml(
+                                        receipt.createdAt
+                                          ?new Date(receipt.createdAt).toLocaleString()
+                                          :'Unavailable'
+                                      )}
+                                    </div>
+
+                                    <table>
+                                      <thead>
+                                        <tr>
+                                          <th>Product variant</th>
+                                          <th>Good units</th>
+                                          <th>Damaged units</th>
+                                          <th>Total units</th>
+                                        </tr>
+                                      </thead>
+
+                                      <tbody>
+                                        ${tableRows}
+                                      </tbody>
+                                    </table>
+
+                                    <div class="totals">
+                                      <strong>Good units:</strong> ${good}
+                                      <br>
+                                      <strong>Damaged units:</strong> ${damaged}
+                                      <br>
+                                      <strong>Total received:</strong> ${good+damaged}
+                                    </div>
+
+                                    <footer>
+                                      Generated from recorded Walkify
+                                      purchase receipt history.
+                                      This document does not create or
+                                      modify inventory transactions.
+                                    </footer>
+
+                                  </body>
+                                  </html>
+                                `;
+
+                                const printWindow=window.open(
+                                  '',
+                                  '_blank',
+                                  'width=900,height=800'
+                                );
+
+                                if(!printWindow){
+                                  setError(
+                                    'Allow browser pop-ups to print the receipt.'
+                                  );
+                                  return;
+                                }
+
+                                printWindow.opener=null;
+                                printWindow.document.open();
+                                printWindow.document.write(documentHtml);
+                                printWindow.document.close();
+                              }}
+                            >
+                              Print / Save receipt PDF
+                            </button>
+                          </div>
+
                           <p>
                             {receipt.createdAt
                               ? new Date(receipt.createdAt).toLocaleString()

@@ -22,7 +22,9 @@ type Location = {
 const roleOptions = [
  {code:'WAREHOUSE_MANAGER',name:'Warehouse Manager'},
  {code:'BRANCH_MANAGER',name:'Branch Manager'},
- {code:'CASHIER',name:'Cashier'}
+ {code:'CASHIER',name:'Cashier'},
+ {code:'FINANCE_OFFICER',name:'Finance Officer'},
+ {code:'FINANCE_MANAGER',name:'Finance Manager'}
 ];
 
 const emptyForm = {
@@ -89,9 +91,18 @@ export default function StaffManagement(){
   load().catch(e=>setError(e.message));
  },[]);
 
+ const financeRole=[
+  'FINANCE_OFFICER',
+  'FINANCE_MANAGER'
+ ].includes(form.role);
+
  const availableLocations=locations.filter(l=>
   l.active!==false &&
-  l.type===(form.role==='WAREHOUSE_MANAGER'?'WAREHOUSE':'BRANCH')
+  l.type===(
+   form.role==='WAREHOUSE_MANAGER'||financeRole
+    ?'WAREHOUSE'
+    :'BRANCH'
+  )
  );
 
  const filtered=useMemo(()=>users.filter(u=>{
@@ -210,7 +221,45 @@ export default function StaffManagement(){
      onClick={()=>load().catch(e=>setError(e.message))}>Refresh</button>
    </div>
 
-   <p>Manage Royal Step warehouse, branch and cashier accounts.</p>
+   <p>
+    Manage warehouse, branch, cashier and dedicated
+    finance staff accounts.
+   </p>
+
+   <div style={{
+    padding:14,
+    border:'1px solid #e2e8f0',
+    borderRadius:10,
+    background:'#f8fafc',
+    color:'#475569'
+   }}>
+    <strong style={{color:'#172b3a'}}>
+     Finance account responsibilities
+    </strong>
+
+    <p>
+     Finance Officer: financial preparation,
+     reporting and investigation.
+    </p>
+
+    <p>
+     Finance Manager: financial review,
+     independent approval and oversight.
+    </p>
+
+    <small>
+     Finance roles do not grant catalog,
+     inventory or system administration permissions.
+     Individual financial operations require
+     explicit server-side authorization.
+    </small>
+
+    <p>
+     <a href="/admin/finance-login">
+      Open finance sign-in
+     </a>
+    </p>
+   </div>
 
    {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
    {success&&<p role="status" style={{color:'#15803d'}}>{success}</p>}
@@ -313,7 +362,8 @@ export default function StaffManagement(){
       </select>
      </label>
 
-     <label>Location
+     <label>
+      {financeRole?'Administrative warehouse':'Location'}
       <select required value={form.locationId}
        onChange={e=>update('locationId',e.target.value)}>
        <option value="">Select location</option>
@@ -322,6 +372,18 @@ export default function StaffManagement(){
        </option>)}
       </select>
      </label>
+
+     {financeRole&&<div style={{
+      padding:12,
+      borderRadius:8,
+      background:'#f0fdfa',
+      color:'#0f766e',
+      fontSize:13
+     }}>
+      The warehouse assignment identifies the
+      administrative location of this finance account.
+      It does not grant warehouse management authority.
+     </div>}
 
      {editing&&<label>Status
       <select value={form.status} onChange={e=>update('status',e.target.value)}>

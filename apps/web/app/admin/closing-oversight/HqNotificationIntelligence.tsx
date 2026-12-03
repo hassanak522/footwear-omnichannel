@@ -77,7 +77,7 @@ function exportCsv(report:Report){
  const url=URL.createObjectURL(blob);
  const link=document.createElement('a');
  link.href=url;
- link.download='royal-step-executive-notification-intelligence.csv';
+ link.download='walkify-executive-notification-intelligence.csv';
  document.body.appendChild(link);
  link.click();
  link.remove();

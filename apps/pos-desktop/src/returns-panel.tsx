@@ -142,6 +142,11 @@ type ReturnSummary = {
     soldQuantity: number;
     returnedQuantity: number;
     remainingQuantity: number;
+    originalGrossAmount?: string;
+    originalDiscountAmount?: string;
+    originalNetAmount?: string;
+    returnedMerchandiseValue?: string;
+    remainingMerchandiseValue?: string;
   }[];
   returns: {
     id: string;
@@ -711,7 +716,7 @@ export default function ReturnsPanel({
    )/100;
 
    const content=[
-    'ROYAL STEP',
+    'WALKIFY',
     'MERCHANDISE RETURN CONFIRMATION',
     '----------------------------------------',
     'Return ID: '+result.id,
@@ -742,7 +747,7 @@ export default function ReturnsPanel({
     'It is not proof of refund payment.',
     'Actual payments are recorded separately.',
     '',
-    'Thank you for shopping at Royal Step.'
+    'Thank you for shopping at Walkify.'
    ].join('\r\n');
 
    const url=URL.createObjectURL(
@@ -754,7 +759,7 @@ export default function ReturnsPanel({
    const link=document.createElement('a');
 
    link.href=url;
-   link.download='Royal-Step-Return-'+result.id+'.txt';
+   link.download='Walkify-Return-'+result.id+'.txt';
 
    document.body.appendChild(link);
    link.click();
@@ -1186,6 +1191,103 @@ export default function ReturnsPanel({
       {selected && !result && (
         <>
           <h3>Items to return</h3>
+
+          {/* R11_D3B_ORIGINAL_PURCHASE_VALUES */}
+
+          {summary&&(
+
+           <div className="rs-return-valuation">
+
+            <h4>Original purchase valuation</h4>
+
+            <p className="hint">
+             Values are based on the original accepted sale,
+             including applicable discounts.
+            </p>
+
+            <div className="rs-return-table-wrap">
+
+             <table className="rs-return-value-table">
+
+              <thead>
+               <tr>
+                <th>Item</th>
+                <th>Original gross</th>
+                <th>Discount</th>
+                <th>Original net</th>
+                <th>Returnable qty</th>
+                <th>Remaining value</th>
+               </tr>
+              </thead>
+
+              <tbody>
+
+               {summary.lines.map(line=>{
+
+                const format=(value?:string)=>{
+
+                 if(
+                  value===undefined||
+                  !Number.isFinite(Number(value))
+                 ){
+                  return 'Unavailable';
+                 }
+
+                 return 'Rs. '+Number(value).toLocaleString(
+                  'en-PK',
+                  {
+                   minimumFractionDigits:2,
+                   maximumFractionDigits:2
+                  }
+                 );
+                };
+
+                return <tr key={line.variantId}>
+
+                 <td>
+                  {catalogLabels[line.variantId]||
+                   line.variantId}
+                 </td>
+
+                 <td>
+                  {format(line.originalGrossAmount)}
+                 </td>
+
+                 <td>
+                  {format(line.originalDiscountAmount)}
+                 </td>
+
+                 <td>
+                  {format(line.originalNetAmount)}
+                 </td>
+
+                 <td>{line.remainingQuantity}</td>
+
+                 <td>
+                  <strong>
+                   {format(line.remainingMerchandiseValue)}
+                  </strong>
+                 </td>
+
+                </tr>;
+
+               })}
+
+              </tbody>
+
+             </table>
+
+            </div>
+
+            <p className="hint">
+             Remaining merchandise value is not authorization
+             to issue a refund. The server determines the
+             actual refundable balance and settlement status.
+            </p>
+
+           </div>
+
+          )}
 
           {/* R10_3D23_RETURN_SELECTION */}
           <div style={{

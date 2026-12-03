@@ -247,7 +247,7 @@ export default function CustomerFinance(){
      fontWeight:700,
      letterSpacing:1
     }}>
-     ROYAL STEP / FINANCE
+     WALKIFY / FINANCE
     </div>
 
     <h1 style={{

@@ -331,7 +331,7 @@ export default function ExecutiveFinanceManagementReport({
    .slice(0,10);
 
   downloadCsv(
-   "royal-step-finance-investigations-"+date+".csv",
+   "walkify-finance-investigations-"+date+".csv",
    rows
   );
  }
@@ -673,7 +673,7 @@ export default function ExecutiveFinanceManagementReport({
        fontWeight:700,
        letterSpacing:1
       }}>
-       ROYAL STEP
+       WALKIFY
       </div>
 
       <h2 style={{
@@ -1059,7 +1059,7 @@ export default function ExecutiveFinanceManagementReport({
       color:"#64748b",
       fontSize:11
      }}>
-      Royal Step — Internal Management Report
+      Walkify — Internal Management Report
       <div>
        Read-only investigation summary.
        Not an accounting certification.

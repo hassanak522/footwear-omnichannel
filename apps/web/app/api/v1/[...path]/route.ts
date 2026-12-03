@@ -33,7 +33,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
   const segments = (await context.params).path;
   if (!segments?.length || !allowed.has(segments[0]) || segments.some(s => !/^[a-zA-Z0-9_-]{1,120}$/.test(s))) return NextResponse.json({ message: 'Not found' }, { status: 404 });
   const token = request.cookies.get('rs_admin_session')?.value;
-  if (!token) return NextResponse.json({ message: 'Sign in to Royal Step' }, { status: 401 });
+  if (!token) return NextResponse.json({ message: 'Sign in to Walkify' }, { status: 401 });
   if (!methods.includes(request.method)) return NextResponse.json({ message: 'Method not allowed' }, { status: 405 });
   if (request.method !== 'GET') {
     if (request.headers.get('origin') !== request.nextUrl.origin) return NextResponse.json({ message: 'Invalid origin' }, { status: 403 });
@@ -78,7 +78,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     return NextResponse.json({
       message: timedOut
         ? 'API request timed out. Check the operation status before retrying.'
-        : 'Royal Step API unavailable'
+        : 'Walkify API unavailable'
     }, {
       status: timedOut ? 504 : 502,
       headers: {

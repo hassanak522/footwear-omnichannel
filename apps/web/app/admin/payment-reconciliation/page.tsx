@@ -56,7 +56,7 @@ export default function PaymentReconciliation(){
   const keys=['id','locationId','deviceId','localSaleId','saleId','status','reason','expectedAmount','observedAmount','reportedById','reviewedById','reviewNote','createdAt','updatedAt','resolvedAt','evidenceCount','evidenceReferences'];
   const lines=[keys.map(csvCell).join(','),...audit.map(r=>keys.map(k=>csvCell(k==='locationId'?location:k==='evidenceReferences'?(r.evidences||[]).map((e:Row)=>e.kind+': '+e.reference).join(' | '):r[k])).join(','))];
   const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
-  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`royal-step-payment-exceptions-${from}-${to}.csv`;a.click();URL.revokeObjectURL(url);
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`walkify-payment-exceptions-${from}-${to}.csv`;a.click();URL.revokeObjectURL(url);
  }
  return <main style={{maxWidth:1180,margin:'0 auto',padding:'28px 20px 48px',fontFamily:'system-ui',lineHeight:1.5}}>
 

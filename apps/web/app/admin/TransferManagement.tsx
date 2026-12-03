@@ -201,6 +201,7 @@ export default function TransferManagement() {
   const [locations, setLocations] = useState<Row[]>([]);
   const [variants, setVariants] = useState<Row[]>([]);
 
+  const [direction, setDirection] = useState<'OUTGOING'|'INCOMING'>('OUTGOING');
   const [sourceId, setSourceId] = useState('');
   const [destinationId, setDestinationId] = useState('');
 
@@ -210,6 +211,58 @@ export default function TransferManagement() {
 
   const [selectedId, setSelectedId] = useState('');
   const [details, setDetails] = useState<Row | null>(null);
+
+  const [staffRoles,setStaffRoles]=useState<string[]>([]);
+
+  useEffect(()=>{
+    let active=true;
+
+    fetch('/api/admin-session/status',{
+      cache:'no-store',
+      credentials:'same-origin'
+    })
+    .then(async response=>{
+      if(!response.ok)return;
+
+      const identity=await response.json();
+
+      if(active && Array.isArray(identity.roles)){
+        setStaffRoles(identity.roles);
+      }
+    })
+    .catch(()=>{});
+
+    return ()=>{active=false};
+  },[]);
+
+  const isHQ=staffRoles.includes('SUPER_ADMIN');
+
+  const isWarehouse=staffRoles.includes('WAREHOUSE_MANAGER');
+
+  const isBranch=staffRoles.includes('BRANCH_MANAGER');
+
+  const sourceAssigned=Boolean(details &&
+    locations.some(l=>
+      l.id===details.sourceId &&
+      l.assigned===true
+    )
+  );
+
+  const destinationAssigned=Boolean(details &&
+    locations.some(l=>
+      l.id===details.destinationId &&
+      l.assigned===true
+    )
+  );
+
+  const canManageSource=
+    isHQ || ((isWarehouse || isBranch) && sourceAssigned);
+
+  const canReceiveDestination=
+    isHQ || ((isWarehouse || isBranch) && destinationAssigned);
+
+  const canCloseShortage=
+    isHQ || (isWarehouse && sourceAssigned);
 
   const [receipt, setReceipt] = useState<ReceiptLine[]>([]);
   const [shortageReason, setShortageReason] = useState('');
@@ -244,7 +297,7 @@ export default function TransferManagement() {
   const load = useCallback(async () => {
     const [t, l, p] = await Promise.all([
       request('/transfers'),
-      request('/inventory/locations'),
+      request('/inventory/transfer-counterparties'),
       request('/catalog/products'),
     ]);
 
@@ -384,6 +437,23 @@ export default function TransferManagement() {
   }
 
   async function createTransfer() {
+    const source = locations.find(l => l.id === sourceId);
+    const destination = locations.find(l => l.id === destinationId);
+
+    if (!source || !destination || sourceId === destinationId) {
+      setError('Select two different eligible locations.');
+      return;
+    }
+
+    if (direction === 'OUTGOING' && source.assigned !== true) {
+      setError('Select a source location assigned to your account.');
+      return;
+    }
+
+    if (direction === 'INCOMING' && destination.assigned !== true) {
+      setError('Select a destination branch assigned to your account.');
+      return;
+    }
     if (!sourceId || !destinationId) {
       setError('Select source and destination locations.');
       return;
@@ -611,13 +681,49 @@ export default function TransferManagement() {
 
   const activeLocations = locations.filter(l => l.active !== false);
 
-  const sources = activeLocations.filter(
-    l => l.type === 'WAREHOUSE' || l.type === 'BRANCH',
+  const assignedLocations = activeLocations.filter(
+    l => l.assigned === true,
   );
 
-  const destinations = activeLocations.filter(
-    l => l.type === 'BRANCH',
+  const sources = activeLocations.filter(l =>
+    (l.type === 'WAREHOUSE' || l.type === 'BRANCH') &&
+    (direction === 'INCOMING' || l.assigned === true)
   );
+
+  const destinations = activeLocations.filter(l =>
+    l.type === 'BRANCH' &&
+    (direction === 'OUTGOING' || l.assigned === true)
+  );
+
+  const assignedSources = assignedLocations.filter(
+    l => l.type === 'WAREHOUSE' || l.type === 'BRANCH'
+  );
+
+  const assignedBranches = assignedLocations.filter(
+    l => l.type === 'BRANCH'
+  );
+
+  useEffect(() => {
+    if (!locations.length) return;
+
+    if (direction === 'OUTGOING') {
+      const own = locations.filter(l =>
+        l.active !== false &&
+        l.assigned === true &&
+        ['WAREHOUSE','BRANCH'].includes(l.type)
+      );
+
+      if (own.length === 1) setSourceId(own[0].id);
+    } else {
+      const own = locations.filter(l =>
+        l.active !== false &&
+        l.assigned === true &&
+        l.type === 'BRANCH'
+      );
+
+      if (own.length === 1) setDestinationId(own[0].id);
+    }
+  }, [locations, direction]);
 
   return (
     <section className="stack">
@@ -643,16 +749,56 @@ export default function TransferManagement() {
       <div style={panel}>
         <h3>Create transfer request</h3>
 
+        <div className="rs-transfer-direction">
+          <button
+            type="button"
+            className={direction === 'OUTGOING' ? 'active' : 'secondary'}
+            disabled={busy || assignedSources.length === 0}
+            onClick={() => {
+              setSourceId('');
+              setDestinationId('');
+              setDirection('OUTGOING');
+              setError('');
+            }}
+          >
+            Send stock
+          </button>
+
+          <button
+            type="button"
+            className={direction === 'INCOMING' ? 'active' : 'secondary'}
+            disabled={busy || assignedBranches.length === 0}
+            onClick={() => {
+              setSourceId('');
+              setDestinationId('');
+              setDirection('INCOMING');
+              setError('');
+            }}
+          >
+            Request incoming stock
+          </button>
+        </div>
+
+        <p className="muted">
+          {direction === 'OUTGOING'
+            ? 'Send stock from a location assigned to your account.'
+            : 'Request stock from another location for your assigned branch.'}
+        </p>
+
         <div style={row}>
           <label style={cell}>
             Source location
             <select
               style={input}
               value={sourceId}
-              onChange={e => setSourceId(e.target.value)}
+              disabled={busy || (direction === 'OUTGOING' && assignedSources.length === 1)}
+              onChange={e => {
+                setSourceId(e.target.value);
+                if (e.target.value === destinationId) setDestinationId('');
+              }}
             >
               <option value="">Select source</option>
-              {sources.map(l => (
+              {sources.filter(l => l.id !== destinationId).map(l => (
                 <option key={l.id} value={l.id}>
                   {l.code} - {l.name}
                 </option>
@@ -665,7 +811,11 @@ export default function TransferManagement() {
             <select
               style={input}
               value={destinationId}
-              onChange={e => setDestinationId(e.target.value)}
+              disabled={busy || (direction === 'INCOMING' && assignedBranches.length === 1)}
+              onChange={e => {
+                setDestinationId(e.target.value);
+                if (e.target.value === sourceId) setSourceId('');
+              }}
             >
               <option value="">Select branch</option>
               {destinations
@@ -877,7 +1027,7 @@ export default function TransferManagement() {
 
           <p>
             <strong>{details.transferNumber}</strong>
-            {' â€” '}
+            {' — '}
             {details.status}
           </p>
 
@@ -885,7 +1035,7 @@ export default function TransferManagement() {
             {locationMap.get(details.sourceId)?.name ||
               details.source?.name ||
               details.sourceId}
-            {' â†’ '}
+            {' → '}
             {locationMap.get(details.destinationId)?.name ||
               details.destination?.name ||
               details.destinationId}
@@ -1305,7 +1455,7 @@ export default function TransferManagement() {
               </div>
             )}
           </div>
-          {['REQUESTED', 'APPROVED'].includes(details.status) && (
+          {canManageSource && ['REQUESTED', 'APPROVED'].includes(details.status) && (
             <div style={panel}>
               <h4>Cancel transfer</h4>
 
@@ -1338,7 +1488,7 @@ export default function TransferManagement() {
               </button>
             </div>
           )}
-          {details.status === 'REQUESTED' && (
+          {canManageSource && details.status === 'REQUESTED' && (
             <button
               style={button}
               disabled={busy}
@@ -1351,7 +1501,7 @@ export default function TransferManagement() {
             </button>
           )}
 
-          {details.status === 'APPROVED' && (
+          {canManageSource && details.status === 'APPROVED' && (
             <button
               style={button}
               disabled={busy}
@@ -1364,7 +1514,7 @@ export default function TransferManagement() {
             </button>
           )}
 
-          {['DISPATCHED', 'PARTIALLY_RECEIVED'].includes(
+          {canReceiveDestination && ['DISPATCHED', 'PARTIALLY_RECEIVED'].includes(
             details.status,
           ) && (
             <div style={panel}>
@@ -1452,7 +1602,7 @@ export default function TransferManagement() {
             </div>
           )}
 
-          {['DISPATCHED','PARTIALLY_RECEIVED'].includes(String(details.status)) && (
+          {canCloseShortage && ['DISPATCHED','PARTIALLY_RECEIVED'].includes(String(details.status)) && (
             <div style={panel}>
               <h4>Close outstanding shortage</h4>
 

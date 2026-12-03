@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { BadRequestException, Body, ConflictException, Controller, Get, Injectable, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { IsEnum, IsInt, IsOptional, IsString, IsUUID, Min, MinLength } from 'class-validator';
 import { Prisma, ReservationPurpose, StockMovementType } from '@prisma/client';
@@ -241,7 +242,40 @@ export class InventoryController {
   }
 
  constructor(private db:Db,private inventory:InventoryService){}
- @Get('locations') locations(@CurrentUser() u:Principal){return this.db.location.findMany({where:u.roles.includes('SUPER_ADMIN')?{}:{id:{in:u.locations}}});}
+  @Get('transfer-counterparties')
+ @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER')
+ async transferCounterparties(@CurrentUser() u:Principal) {
+   const authorized =
+     u.roles.includes('SUPER_ADMIN') ||
+     u.roles.includes('WAREHOUSE_MANAGER') ||
+     u.roles.includes('BRANCH_MANAGER');
+
+   if (!authorized) {
+     throw new ForbiddenException('Transfer access required');
+   }
+
+   const locations = await this.db.location.findMany({
+     where: {
+       active: true,
+       type: { in: ['WAREHOUSE','BRANCH'] }
+     },
+     select: {
+       id: true,
+       name: true,
+       code: true,
+       type: true
+     },
+     orderBy: { name: 'asc' }
+   });
+
+   return locations.map(location => ({
+     ...location,
+     assigned:
+       u.roles.includes('SUPER_ADMIN') ||
+       u.locations.includes(location.id)
+   }));
+ }
+@Get('locations') locations(@CurrentUser() u:Principal){return this.db.location.findMany({where:u.roles.includes('SUPER_ADMIN')?{}:{id:{in:u.locations}}});}
  @Get('balances') async balances(@CurrentUser() u:Principal,@Query('locationId') locationId?:string){if(locationId)assertLocation(u,locationId);return this.db.stockBalance.findMany({where:{locationId:locationId?locationId:{in:u.roles.includes('SUPER_ADMIN')?(await this.db.location.findMany({select:{id:true}})).map(x=>x.id):u.locations}},include:{variant:true,location:true}});}
  @Get('branch-availability') async branchAvailability(@CurrentUser() u:Principal,@Query('locationId') locationId?:string){
   if(!locationId)throw new BadRequestException('locationId required');

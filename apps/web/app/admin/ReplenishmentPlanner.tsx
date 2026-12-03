@@ -415,7 +415,7 @@ export default function ReplenishmentPlanner() {
     const link = document.createElement('a');
 
     link.href = url;
-    link.download = 'royal-step-replenishment-plan.csv';
+    link.download = 'walkify-replenishment-plan.csv';
 
     document.body.appendChild(link);
     link.click();

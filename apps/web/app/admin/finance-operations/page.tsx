@@ -101,6 +101,479 @@ function download(
   URL.revokeObjectURL(url);
 }
 
+
+// R11_E3_PURCHASING_FINANCE_WORKSPACE
+
+type PurchaseFinanceRow={
+ id:string;
+ reference:string;
+ supplierName:string;
+ status:string;
+ orderedUnits:number;
+ receivedUnits:number;
+ outstandingUnits:number;
+ orderedValue:string;
+ receivedValue:string;
+ outstandingValue:string;
+};
+
+type PurchaseFinanceSupplier={
+ supplierId:string;
+ supplierCode:string;
+ supplierName:string;
+ orders:number;
+ orderedValue:string;
+ receivedValue:string;
+ outstandingValue:string;
+};
+
+type PurchaseFinanceReport={
+ currency:string;
+ from:string;
+ to:string;
+ generatedAt:string;
+ summary:{
+  orders:number;
+  suppliers:number;
+  orderedUnits:number;
+  receivedUnits:number;
+  outstandingUnits:number;
+  orderedValue:string;
+  receivedValue:string;
+  outstandingValue:string;
+ };
+ suppliers:PurchaseFinanceSupplier[];
+ rows:PurchaseFinanceRow[];
+ notes:string[];
+};
+
+function PurchaseFinanceWorkspace(){
+
+ const today=()=>new Intl.DateTimeFormat(
+  'en-CA',
+  {
+   timeZone:'Asia/Karachi',
+   year:'numeric',
+   month:'2-digit',
+   day:'2-digit'
+  }
+ ).format(new Date());
+
+ const[from,setFrom]=useState(
+  ()=>today().slice(0,7)+'-01'
+ );
+
+ const[to,setTo]=useState(today);
+ const[warehouse,setWarehouse]=useState('');
+ const[warehouses,setWarehouses]=useState<Location[]>([]);
+ const[report,setReport]=useState<PurchaseFinanceReport|null>(null);
+ const[busy,setBusy]=useState(false);
+ const[error,setError]=useState('');
+ const[allowed,setAllowed]=useState(false);
+
+ useEffect(()=>{
+
+  let active=true;
+
+  async function initialize(){
+
+   try{
+
+    const sessionResponse=await fetch(
+     '/api/admin-session/status',
+     {credentials:'same-origin',cache:'no-store'}
+    );
+
+    if(!sessionResponse.ok)return;
+
+    const session=await sessionResponse.json();
+
+    if(
+     !Array.isArray(session.roles)||
+     !session.roles.some(
+      (role:string)=>[
+       'SUPER_ADMIN',
+       'FINANCE_OFFICER',
+       'FINANCE_MANAGER'
+      ].includes(role)
+     )
+    )return;
+
+    if(active)setAllowed(true);
+
+    if(!session.roles.includes('SUPER_ADMIN')){
+     return;
+    }
+
+    const response=await fetch(
+     '/api/v1/inventory/locations',
+     {credentials:'same-origin',cache:'no-store'}
+    );
+
+    if(!response.ok){
+     throw Error('Unable to load warehouses');
+    }
+
+    const rows=await response.json();
+
+    if(!Array.isArray(rows)){
+     throw Error('Unexpected location response');
+    }
+
+    if(active)setWarehouses(
+     rows.filter(
+      (row:Location)=>row.type==='WAREHOUSE'
+     )
+    );
+
+   }catch(e){
+
+    if(active)setError(
+     e instanceof Error?e.message:String(e)
+    );
+
+   }
+  }
+
+  void initialize();
+
+  return ()=>{active=false;};
+
+ },[]);
+
+ async function load(){
+
+  if(busy)return;
+
+  setReport(null);
+  setError('');
+
+  if(!from||!to||from>to){
+   setError('Select a valid reporting period.');
+   return;
+  }
+
+  setBusy(true);
+
+  try{
+
+   const query=new URLSearchParams({from,to});
+
+   if(warehouse){
+    query.set('warehouseId',warehouse);
+   }
+
+   const response=await fetch(
+    '/api/v1/purchasing/financial-summary?'+query,
+    {credentials:'same-origin',cache:'no-store'}
+   );
+
+   const data=await response.json().catch(()=>null);
+
+   if(!response.ok){
+
+    throw Error(
+     Array.isArray(data?.message)
+      ?data.message.join(', ')
+      :data?.message||'Unable to load purchase finance'
+    );
+   }
+
+   if(
+    data?.currency!=='PKR'||
+    !data.summary||
+    !Array.isArray(data.rows)||
+    !Array.isArray(data.suppliers)||
+    !Array.isArray(data.notes)
+   ){
+    throw Error('Unexpected financial report response');
+   }
+
+   setReport(data as PurchaseFinanceReport);
+
+  }catch(e){
+
+   setError(e instanceof Error?e.message:String(e));
+
+  }finally{
+
+   setBusy(false);
+
+  }
+ }
+
+ if(!allowed)return null;
+
+ const cardStyle:React.CSSProperties={
+  padding:18,
+  border:'1px solid #e2e8f0',
+  borderRadius:10,
+  background:'#f8fafc'
+ };
+
+ const cell:React.CSSProperties={
+  padding:'10px 8px',
+  borderBottom:'1px solid #e2e8f0',
+  textAlign:'left',
+  whiteSpace:'nowrap'
+ };
+
+ return <section style={panel}>
+
+  <h2 style={{color:'#172b3a'}}>
+   Purchasing & acquisition finance
+  </h2>
+
+  <p style={{color:'#64748b'}}>
+   Original acquisition costs, received merchandise
+   and outstanding purchasing commitments.
+  </p>
+
+  <div style={{
+   display:'grid',
+   gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',
+   gap:12,
+   alignItems:'end',
+   marginBottom:18
+  }}>
+
+   <label>Order date from
+    <input
+     type="date"
+     style={{...input,display:'block',width:'100%'}}
+     value={from}
+     disabled={busy}
+     onChange={e=>{
+      setFrom(e.target.value);
+      setReport(null);
+     }}
+    />
+   </label>
+
+   <label>Order date to
+    <input
+     type="date"
+     style={{...input,display:'block',width:'100%'}}
+     value={to}
+     disabled={busy}
+     onChange={e=>{
+      setTo(e.target.value);
+      setReport(null);
+     }}
+    />
+   </label>
+
+   <label>Warehouse
+    <select
+     style={{...input,display:'block',width:'100%'}}
+     value={warehouse}
+     disabled={busy}
+     onChange={e=>{
+      setWarehouse(e.target.value);
+      setReport(null);
+     }}
+    >
+     <option value="">All warehouses</option>
+     {warehouses.map(w=>
+      <option key={w.id} value={w.id}>
+       {w.name}
+      </option>
+     )}
+    </select>
+   </label>
+
+   <button disabled={busy} onClick={()=>void load()}>
+    {busy?'Loading...':'Load purchase finance'}
+   </button>
+
+  </div>
+
+  {error&&<p role="alert" style={{color:'#b91c1c'}}>
+   {error}
+  </p>}
+
+  {report&&<>
+
+   <div style={{
+    display:'grid',
+    gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',
+    gap:12
+   }}>
+
+    {[
+     {
+      label:'Purchase order value',
+      value:money(report.summary.orderedValue),
+      detail:report.summary.orderedUnits+' units ordered'
+     },
+     {
+      label:'Received acquisition value',
+      value:money(report.summary.receivedValue),
+      detail:report.summary.receivedUnits+' units received'
+     },
+     {
+      label:'Outstanding commitments',
+      value:money(report.summary.outstandingValue),
+      detail:report.summary.outstandingUnits+' units outstanding'
+     },
+     {
+      label:'Purchase orders',
+      value:String(report.summary.orders),
+      detail:report.summary.suppliers+' suppliers'
+     }
+    ].map(metric=>
+
+     <div key={metric.label} style={cardStyle}>
+
+      <div style={{
+       color:'#64748b',
+       fontSize:13
+      }}>
+       {metric.label}
+      </div>
+
+      <strong style={{
+       display:'block',
+       fontSize:23,
+       color:'#172b3a',
+       margin:'10px 0'
+      }}>
+       {metric.value}
+      </strong>
+
+      <small style={{color:'#64748b'}}>
+       {metric.detail}
+      </small>
+
+     </div>
+
+    )}
+
+   </div>
+
+   <h3>Supplier acquisition summary</h3>
+
+   <div style={{overflowX:'auto'}}>
+
+    <table style={{
+     width:'100%',
+     borderCollapse:'collapse'
+    }}>
+
+     <thead>
+      <tr>
+       {[
+        'Supplier',
+        'Orders',
+        'Ordered value',
+        'Received value',
+        'Outstanding'
+       ].map(h=><th key={h} style={cell}>{h}</th>)}
+      </tr>
+     </thead>
+
+     <tbody>
+
+      {report.suppliers.map(s=>
+
+       <tr key={s.supplierId}>
+        <td style={cell}>{s.supplierName}</td>
+        <td style={cell}>{s.orders}</td>
+        <td style={cell}>{money(s.orderedValue)}</td>
+        <td style={cell}>{money(s.receivedValue)}</td>
+        <td style={cell}>{money(s.outstandingValue)}</td>
+       </tr>
+
+      )}
+
+     </tbody>
+
+    </table>
+
+   </div>
+
+   <h3>Purchase order financial breakdown</h3>
+
+   <button
+    onClick={()=>download(
+     'purchase-finance-'+report.from+'-'+report.to+'.csv',
+     [
+      'Reference','Supplier','Status',
+      'Ordered units','Received units','Outstanding units',
+      'Ordered value PKR','Received value PKR',
+      'Outstanding value PKR'
+     ],
+     report.rows.map(r=>[
+      r.reference,r.supplierName,r.status,
+      r.orderedUnits,r.receivedUnits,r.outstandingUnits,
+      r.orderedValue,r.receivedValue,r.outstandingValue
+     ])
+    )}
+   >
+    Export purchase finance CSV
+   </button>
+
+   <div style={{
+    overflowX:'auto',
+    marginTop:12
+   }}>
+
+    <table style={{
+     width:'100%',
+     borderCollapse:'collapse'
+    }}>
+
+     <thead>
+      <tr>
+       {[
+        'Reference','Supplier','Status',
+        'Ordered','Received','Outstanding'
+       ].map(h=><th key={h} style={cell}>{h}</th>)}
+      </tr>
+     </thead>
+
+     <tbody>
+
+      {report.rows.map(r=>
+
+       <tr key={r.id}>
+        <td style={cell}>{r.reference}</td>
+        <td style={cell}>{r.supplierName}</td>
+        <td style={cell}>{r.status}</td>
+        <td style={cell}>{money(r.orderedValue)}</td>
+        <td style={cell}>{money(r.receivedValue)}</td>
+        <td style={cell}>{money(r.outstandingValue)}</td>
+       </tr>
+
+      )}
+
+     </tbody>
+
+    </table>
+
+   </div>
+
+   {!report.rows.length&&<p>
+    No purchase orders found for this period.
+   </p>}
+
+   <div style={{
+    marginTop:18,
+    color:'#64748b',
+    fontSize:12
+   }}>
+
+    {report.notes.map(note=>
+     <p key={note}>{note}</p>
+    )}
+
+   </div>
+
+  </>}
+
+ </section>;
+}
+
 export default function FinanceOperations() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -304,7 +777,7 @@ export default function FinanceOperations() {
           fontWeight: 700,
           letterSpacing: 1
         }}>
-          ROYAL STEP / FINANCE
+          WALKIFY / FINANCE
         </div>
 
         <h1 style={{
@@ -320,6 +793,8 @@ export default function FinanceOperations() {
           Recorded settlement evidence is not bank confirmation.
         </p>
       </header>
+
+      <PurchaseFinanceWorkspace/>
 
       <section style={panel}>
         <h2 style={{ color: "#104c72" }}>
@@ -525,7 +1000,7 @@ export default function FinanceOperations() {
           <button
             disabled={compare.truncated}
             onClick={() => download(
-              "royal-step-branch-comparison.csv",
+              "walkify-branch-comparison.csv",
               [
                 "Location",
                 "Snapshot date",
@@ -623,7 +1098,7 @@ export default function FinanceOperations() {
               exceptionWarning.toLowerCase().includes("truncated")
             }
             onClick={() => download(
-              "royal-step-finance-exceptions.csv",
+              "walkify-finance-exceptions.csv",
               ["Type", "Record ID", "Invoice ID", "Amount", "Note"],
               exceptions.map(item => [
                 item.type,
