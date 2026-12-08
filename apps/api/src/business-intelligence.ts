@@ -1,3 +1,4 @@
+import {enrichRetailBalances} from './retail-availability';
 import { authoritativeRefundPosition } from './refund-entitlement';
 import {
  BadRequestException,
@@ -173,8 +174,12 @@ export class BusinessIntelligenceController{
     50000,'Stock balances'
    );
 
+   const enrichedBalances=await enrichRetailBalances(
+    tx,balances
+   );
+
    const balanceMap=new Map(
-    balances.map(row=>[
+    enrichedBalances.map(row=>[
      `${row.locationId}:${row.variantId}`,row
     ])
    );
@@ -207,8 +212,25 @@ export class BusinessIntelligenceController{
      const damaged=balance?.quarantined??0;
      const buffer=balance?.safetyBuffer??0;
 
-     const rawAvailable=physical-held-damaged-buffer;
-     const sellable=Math.max(0,rawAvailable);
+     const wholesaleOwned=balance?.wholesaleOwned??0;
+     const wholesaleReserved=balance?.wholesaleReserved??0;
+     const nonTradeOwned=balance?.nonTradeOwned??0;
+
+     const tradeEligible=[
+      'FOOTWEAR','ACCESSORY'
+     ].includes(variant.product.enterpriseItemClass);
+
+     const rawAvailable=
+      physical-held-damaged-buffer-
+      wholesaleOwned-nonTradeOwned;
+
+     const integrityValid=
+      rawAvailable>=0&&
+      (balance?.integrityValid??true);
+
+     const sellable=
+      tradeEligible&&integrityValid
+       ?Math.max(0,rawAvailable):0;
 
      const costValue=variant.cost===null
       ?null
@@ -219,8 +241,10 @@ export class BusinessIntelligenceController{
      quarantined+=damaged;
      reserved+=held;
 
-     if(sellable===0)stockouts++;
-     else if(sellable<=3)lowStock++;
+     if(tradeEligible){
+      if(sellable===0)stockouts++;
+      else if(sellable<=3)lowStock++;
+     }
 
      if(costValue===null){
       uncostedUnits+=physical;
@@ -248,7 +272,17 @@ export class BusinessIntelligenceController{
       quarantined:damaged,
       safetyBuffer:buffer,
       available:sellable,
-      balanceIntegrity:rawAvailable>=0,
+      retailAvailable:sellable,
+      wholesaleOwned,
+      wholesaleReserved,
+      wholesaleAvailable:
+       tradeEligible&&integrityValid
+        ?Math.max(0,wholesaleOwned-wholesaleReserved)
+        :0,
+      nonTradeOwned,
+      tradeEligible,
+      itemClass:variant.product.enterpriseItemClass,
+      balanceIntegrity:integrityValid,
       balanceRecorded:!!balance,
       currentUnitCost:variant.cost?.toFixed(2)??null,
       currentRetailPrice:variant.price.toFixed(2),
@@ -261,8 +295,13 @@ export class BusinessIntelligenceController{
 
    for(const row of rows){
 
-    const key=[
-     row.locationId,row.productId,row.color
+     // R12_C2E_RETAIL_SIZE_RUN_BOUNDARY
+     if(!row.tradeEligible){
+      continue;
+     }
+
+     const key=[
+      row.locationId,row.productId,row.color
     ].join(':');
 
     const group=sizeGroups.get(key)??[];
@@ -319,7 +358,8 @@ export class BusinessIntelligenceController{
 
     if(
      row.locationType!=='BRANCH'||
-     !row.balanceIntegrity
+      !row.tradeEligible||
+      !row.balanceIntegrity
     )continue;
 
     const group=variantGroups.get(row.variantId)??[];
@@ -576,6 +616,113 @@ export class BusinessIntelligenceController{
      grossMerchandiseValue:money(row.gross)
     }));
 
+
+   // R12_AUTHORITATIVE_RETAIL_COST_RESOLUTION
+
+   const costingControl=
+    await tx.inventoryCostControl.findUnique({
+     where:{id:'GLOBAL'}
+    });
+
+   const costingActivatedAt=
+    costingControl?.activatedAt??null;
+
+   const saleIds=sales.map(sale=>sale.id);
+
+   const ledgerCosts=saleIds.length
+    ?await tx.$queryRaw<Array<{
+      saleId:string;
+      locationId:string;
+      variantId:string;
+      quantity:number;
+      cost:Prisma.Decimal;
+    }>>`
+     SELECT
+      "referenceId" AS "saleId",
+      "locationId",
+      "variantId",
+      SUM(-"quantityDelta")::integer AS "quantity",
+      SUM(-"valueDelta") AS "cost"
+     FROM "InventoryCostEvent"
+     WHERE "type"='RETAIL_SALE'
+       AND "referenceType"='POS_SALE'
+       AND "referenceId" IN (
+        ${Prisma.join(saleIds)}
+       )
+     GROUP BY
+      "referenceId",
+      "locationId",
+      "variantId"
+    `
+    :[];
+
+   const ledgerCostMap=new Map(
+    ledgerCosts.map(cost=>[
+     cost.saleId+':'+
+     cost.locationId+':'+
+     cost.variantId,
+     cost
+    ])
+   );
+
+   function resolveSaleCost(
+    sale:{
+     id:string;
+     locationId:string;
+     syncedAt:Date;
+    },
+    line:{
+     variantId:string;
+     quantity:number;
+     unitCostAtSale:Prisma.Decimal|null;
+    }
+   ):Prisma.Decimal|null{
+
+    if(line.quantity<=0)return null;
+
+    const evidence=ledgerCostMap.get(
+     sale.id+':'+
+     sale.locationId+':'+
+     line.variantId
+    );
+
+    if(evidence){
+
+     if(
+      evidence.quantity!==line.quantity||
+      evidence.cost.lt(0)
+     ){
+      return null;
+     }
+
+     return evidence.cost;
+
+    }
+
+    // Missing authoritative evidence must never
+    // silently fall back to a catalog cost snapshot.
+
+    if(
+     costingControl?.enabled&&
+     (
+      !costingActivatedAt||
+      sale.syncedAt>=costingActivatedAt
+     )
+    ){
+     return null;
+    }
+
+    if(
+     line.unitCostAtSale===null||
+     line.unitCostAtSale.lt(0)
+    ){
+     return null;
+    }
+
+    return line.unitCostAtSale.mul(line.quantity);
+
+   }
+
    let grossSales=zero();
    let netSales=zero();
    let clearanceDiscount=zero();
@@ -619,14 +766,20 @@ export class BusinessIntelligenceController{
      (total,line)=>total+line.quantity,0
     );
 
-    const missingCost=sale.lines
-     .filter(line=>line.unitCostAtSale===null)
-     .reduce((total,line)=>total+line.quantity,0);
+    const resolvedCosts=sale.lines.map(line=>({
+     quantity:line.quantity,
+     cost:resolveSaleCost(sale,line)
+    }));
+
+    const missingCost=resolvedCosts
+     .filter(line=>line.cost===null)
+     .reduce(
+      (total,line)=>total+Math.max(0,line.quantity),
+      0
+     );
 
     const cost=sum(
-     sale.lines.map(line=>
-      (line.unitCostAtSale??zero()).mul(line.quantity)
-     )
+     resolvedCosts.map(line=>line.cost??zero())
     );
 
     const tenderTotal=sum(
@@ -766,6 +919,40 @@ export class BusinessIntelligenceController{
     5000,'Period returns'
    );
 
+
+   const returnIds=periodReturns.map(ret=>ret.id);
+
+   const returnCosts=returnIds.length
+    ?await tx.$queryRaw<Array<{
+      returnId:string;
+      returnLineId:string;
+      saleId:string;
+      locationId:string;
+      variantId:string;
+      returnedQuantity:number;
+      restoredCost:Prisma.Decimal;
+      quarantined:boolean;
+    }>>`
+     SELECT
+      "returnId",
+      "returnLineId",
+      "saleId",
+      "locationId",
+      "variantId",
+      "returnedQuantity",
+      "restoredCost",
+      "quarantined"
+     FROM "InventoryCustomerReturnCostEvidence"
+     WHERE "returnId" IN (
+      ${Prisma.join(returnIds)}
+     )
+    `
+    :[];
+
+   const returnCostMap=new Map(
+    returnCosts.map(row=>[row.returnLineId,row])
+   );
+
    type Contribution={
     locationId:string;
     branch:string;
@@ -821,22 +1008,19 @@ export class BusinessIntelligenceController{
 
      row.soldUnits+=line.quantity;
 
-     if(
-      line.quantity<=0||
-      line.unitCostAtSale?.lt(0)
-     ){
+     if(line.quantity<=0){
       row.exceptions++;
       continue;
      }
 
-     if(line.unitCostAtSale===null){
+     const resolvedCost=resolveSaleCost(sale,line);
+
+     if(resolvedCost===null){
       row.missingCostUnits+=line.quantity;
       continue;
      }
 
-     row.saleCost=row.saleCost.plus(
-      line.unitCostAtSale.mul(line.quantity)
-     );
+     row.saleCost=row.saleCost.plus(resolvedCost);
     }
 
     const tenderTotal=sum(
@@ -888,12 +1072,47 @@ export class BusinessIntelligenceController{
       line.quantity<=original.quantity&&
       !line.refundAmount.lt(0);
 
-     const cost=valid&&
-      original?.unitCostAtSale!==null&&
-      original?.unitCostAtSale!==undefined&&
-      !original.unitCostAtSale.lt(0)
-       ?original.unitCostAtSale.mul(line.quantity)
-       :null;
+     const evidence=returnCostMap.get(line.id);
+
+     let cost:Prisma.Decimal|null=null;
+
+     if(valid){
+
+      if(evidence){
+
+       if(
+        evidence.returnId===ret.id&&
+        evidence.saleId===ret.saleId&&
+        evidence.locationId===ret.locationId&&
+        evidence.variantId===line.variantId&&
+        evidence.returnedQuantity===line.quantity&&
+        evidence.quarantined===line.quarantined&&
+        !evidence.restoredCost.lt(0)
+       ){
+        cost=evidence.restoredCost;
+       }else{
+        row.exceptions++;
+       }
+
+      }else if(
+       !costingControl?.enabled||
+       (
+        costingActivatedAt!==null&&
+        ret.createdAt<costingActivatedAt
+       )
+      ){
+
+       if(
+        original?.unitCostAtSale!==null&&
+        original?.unitCostAtSale!==undefined&&
+        !original.unitCostAtSale.lt(0)
+       ){
+        cost=original.unitCostAtSale.mul(line.quantity);
+       }
+
+      }
+
+     }
 
      row.returnValue=row.returnValue.plus(
       line.refundAmount
@@ -1194,7 +1413,7 @@ export class BusinessIntelligenceController{
      'Net sales are after discounts but before returns.',
      'Product, category and size merchandise values are gross before discounts.',
      'Other discount is the residual difference after recorded clearance and manual discounts.',
-     'Historical cost uses unitCostAtSale, never current catalog cost.',
+     'Costed transactions use exact authoritative ledger values. Pre-activation transactions retain historical sale snapshots. Missing post-activation evidence prevents complete profitability reporting.',
      'Gross profit is withheld if historical costs or basic sale integrity are incomplete.',
      'Gross profit before returns is not operating profit.',
      'Return-adjusted revenue deducts approved merchandise return values during the selected period.',

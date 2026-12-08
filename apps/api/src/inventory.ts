@@ -3,9 +3,14 @@ import { BadRequestException, Body, ConflictException, Controller, Get, Injectab
 import { IsEnum, IsInt, IsOptional, IsString, IsUUID, Min, MinLength } from 'class-validator';
 import { Prisma, ReservationPurpose, StockMovementType } from '@prisma/client';
 import { Db } from './db';
+import {
+ channelOwnership,
+ inventoryPosition,
+ enrichRetailBalances
+} from './retail-availability';
 import { assertLocation, CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard } from './auth';
 import { isDeepStrictEqual } from 'node:util';
-class AdjustDto { @IsUUID() locationId!:string; @IsUUID() variantId!:string; @IsInt() delta!:number; @IsString() @MinLength(8) idempotencyKey!:string; @IsString() @MinLength(3) reason!:string; }
+class AdjustDto { @IsOptional() @IsUUID() valuationAuthorizationId?:string; @IsUUID() locationId!:string; @IsUUID() variantId!:string; @IsInt() delta!:number; @IsString() @MinLength(8) idempotencyKey!:string; @IsString() @MinLength(3) reason!:string; }
 class ReserveDto { @IsUUID() locationId!:string; @IsUUID() variantId!:string; @IsInt() @Min(1) quantity!:number; @IsEnum(ReservationPurpose) purpose!:ReservationPurpose; @IsString() @MinLength(3) referenceId!:string; @IsString() @MinLength(8) idempotencyKey!:string; }
 class ReleaseDto { @IsString() @MinLength(8) idempotencyKey!:string; }
 
@@ -69,17 +74,87 @@ export class InventoryService {
   return withInventoryTransactionRetry(() =>
     this.db.$transaction(async tx => {
    const existing=await tx.stockMovement.findUnique({where:{idempotencyKey:dto.idempotencyKey}});
-   if(existing){if(existing.referenceType!=='MANUAL_ADJUSTMENT' || existing.locationId!==dto.locationId || existing.variantId!==dto.variantId || existing.quantityDelta!==dto.delta || existing.notes!==reason)throw new ConflictException('Idempotency key reused with different request');return existing;}
+   if(existing){if(existing.referenceType!=='MANUAL_ADJUSTMENT' || existing.locationId!==dto.locationId || existing.variantId!==dto.variantId || existing.quantityDelta!==dto.delta || existing.notes!==reason || ((existing.metadata as any)?.valuationAuthorizationId??null)!==(dto.valuationAuthorizationId??null))throw new ConflictException('Idempotency key reused with different request');return existing;}
    // R5-B1B ACTIVE LOCATION GUARDS
    const adjustmentLocation=await tx.location.findUniqueOrThrow({where:{id:dto.locationId}});
+
+   // R12_COSTING_ADJUSTMENT_AUTHORIZATION
+
+   const costingControl=await tx.inventoryCostControl.findUnique({
+    where:{id:'GLOBAL'}
+   });
+
+   if(!costingControl){
+    throw new ConflictException(
+     'Inventory costing control is unavailable'
+    );
+   }
+
+   if(dto.valuationAuthorizationId){
+    if(!costingControl.enabled||dto.delta<=0){
+     throw new ConflictException(
+      'Valuation authorization is only available for active positive adjustments'
+     );
+    }
+
+    const authorizations=await tx.$queryRaw<any[]>`
+     SELECT *
+     FROM "InventoryValuationAuthorization"
+     WHERE "id"=${dto.valuationAuthorizationId}::uuid
+     FOR UPDATE
+    `;
+
+    const authorization=authorizations[0];
+
+    if(
+     !authorization||
+     authorization.purpose!=='POSITIVE_ADJUSTMENT'||
+     authorization.status!=='APPROVED'||
+     authorization.locationId!==dto.locationId||
+     authorization.variantId!==dto.variantId||
+     authorization.quantity!==dto.delta||
+     authorization.approvedBy!==actor.id
+    ){
+     throw new ConflictException(
+      'Positive adjustment valuation authorization mismatch'
+     );
+    }
+   }
+
+   if(
+    costingControl.enabled&&
+    dto.delta>0&&
+    !dto.valuationAuthorizationId
+   ){
+    throw new ConflictException(
+     'Approved valuation authorization required'
+    );
+   }
    if(!adjustmentLocation.active)
     throw new BadRequestException('Cannot adjust stock at an inactive location');
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${dto.locationId + ':' + dto.variantId}))`;
    const balance=await tx.stockBalance.upsert({where:{locationId_variantId:{locationId:dto.locationId,variantId:dto.variantId}},create:{locationId:dto.locationId,variantId:dto.variantId},update:{}});
    const next=balance.onHand+dto.delta;
-   if(next<balance.reservedOnline+balance.reservedReplenish+balance.reservedOffline+balance.quarantined+balance.safetyBuffer)throw new ConflictException('Insufficient uncommitted stock');
+   const ownership=await channelOwnership(
+    tx,dto.locationId,dto.variantId
+   );
+
+   if(
+    next<
+    balance.reservedOnline+
+    balance.reservedReplenish+
+    balance.reservedOffline+
+    balance.quarantined+
+    balance.safetyBuffer+
+    ownership.wholesaleOwned+
+    ownership.nonTradeOwned
+   ){
+    throw new ConflictException(
+     'Insufficient uncommitted stock; protected channel inventory cannot be adjusted'
+    );
+   }
    await tx.stockBalance.update({where:{id:balance.id},data:{onHand:next,version:{increment:1}}});
-   const movement=await tx.stockMovement.create({data:{locationId:dto.locationId,variantId:dto.variantId,type:'ADJUSTMENT',quantityDelta:dto.delta,referenceType:'MANUAL_ADJUSTMENT',idempotencyKey:dto.idempotencyKey,actorId:actor.id,notes:reason}});
+   const movement=await tx.stockMovement.create({data:{locationId:dto.locationId,variantId:dto.variantId,type:'ADJUSTMENT',quantityDelta:dto.delta,referenceType:'MANUAL_ADJUSTMENT',idempotencyKey:dto.idempotencyKey,actorId:actor.id,notes:reason,metadata:dto.valuationAuthorizationId?{valuationAuthorizationId:dto.valuationAuthorizationId}:undefined}});
    await tx.auditLog.create({data:{actorId:actor.id,action:'STOCK_ADJUST',entityType:'StockBalance',entityId:balance.id,before:{onHand:balance.onHand},after:{onHand:next,reason:reason}}});
    return movement;
    }, {
@@ -98,7 +173,20 @@ export class InventoryService {
    if(!location.active)throw new BadRequestException('Cannot reserve stock at an inactive location');
     if(dto.purpose==='ONLINE_ORDER' && location.type!=='WAREHOUSE')throw new BadRequestException('Online stock must be allocated from warehouse');
    const b=await tx.stockBalance.upsert({where:{locationId_variantId:{locationId:dto.locationId,variantId:dto.variantId}},create:{locationId:dto.locationId,variantId:dto.variantId},update:{}});
-   if(b.onHand-b.reservedOnline-b.reservedReplenish-b.reservedOffline-b.quarantined-b.safetyBuffer<dto.quantity)throw new ConflictException('Insufficient available stock');
+   const position=await inventoryPosition(tx,b);
+
+   if(
+    !position.integrityValid||
+     (
+      dto.purpose==='ONLINE_ORDER'
+       ?position.retailAvailable
+       :position.uncommittedAvailable
+     )<dto.quantity
+   ){
+    throw new ConflictException(
+     'Insufficient eligible retail inventory'
+    );
+   }
    const reservation=await tx.stockReservation.create({data:{locationId:dto.locationId,variantId:dto.variantId,quantity:dto.quantity,purpose:dto.purpose,referenceId:dto.referenceId}});
    await tx.stockBalance.update({where:{id:b.id},data:{[dto.purpose==='ONLINE_ORDER'?'reservedOnline':'reservedReplenish']:{increment:dto.quantity},version:{increment:1}}});
    await tx.integrationEvent.create({data:{source:'INVENTORY_RESERVE',eventType:'CREATED',idempotencyKey:dto.idempotencyKey,payload:JSON.parse(JSON.stringify(dto)),processedAt:new Date()}});
@@ -276,15 +364,83 @@ export class InventoryController {
    }));
  }
 @Get('locations') locations(@CurrentUser() u:Principal){return this.db.location.findMany({where:u.roles.includes('SUPER_ADMIN')?{}:{id:{in:u.locations}}});}
- @Get('balances') async balances(@CurrentUser() u:Principal,@Query('locationId') locationId?:string){if(locationId)assertLocation(u,locationId);return this.db.stockBalance.findMany({where:{locationId:locationId?locationId:{in:u.roles.includes('SUPER_ADMIN')?(await this.db.location.findMany({select:{id:true}})).map(x=>x.id):u.locations}},include:{variant:true,location:true}});}
+ @Get('balances')
+ async balances(
+  @CurrentUser() u:Principal,
+  @Query('locationId') locationId?:string
+ ){
+
+  if(locationId)assertLocation(u,locationId);
+
+  return this.db.$transaction(async tx=>{
+
+   const rows=await tx.stockBalance.findMany({
+    where:{
+     locationId:locationId
+      ?locationId
+      :u.roles.includes('SUPER_ADMIN')
+       ?undefined
+       :{in:u.locations}
+    },
+    include:{variant:true,location:true}
+   });
+
+   return enrichRetailBalances(tx,rows);
+
+  },{
+   isolationLevel:
+    Prisma.TransactionIsolationLevel.RepeatableRead,
+   timeout:60000
+  });
+ }
  @Get('branch-availability') async branchAvailability(@CurrentUser() u:Principal,@Query('locationId') locationId?:string){
   if(!locationId)throw new BadRequestException('locationId required');
   assertLocation(u,locationId);
   const loc=await this.db.location.findUniqueOrThrow({where:{id:locationId}});
   if(!loc.active)throw new BadRequestException('Branch location is inactive');
    if(loc.type!=='BRANCH')throw new BadRequestException('Branch location required');
-  const balances=await this.db.stockBalance.findMany({where:{locationId},include:{variant:{select:{sku:true,barcode:true}}},orderBy:{variantId:'asc'}});
-  return balances.map(b=>({variantId:b.variantId,sku:b.variant.sku,barcode:b.variant.barcode,onHand:b.onHand,quarantined:b.quarantined,reservedOnline:b.reservedOnline,reservedReplenish:b.reservedReplenish,reservedOffline:b.reservedOffline,safetyBuffer:b.safetyBuffer,sellable:b.onHand-b.quarantined-b.reservedOnline-b.reservedReplenish-b.reservedOffline-b.safetyBuffer,version:b.version}));
+  return this.db.$transaction(async tx=>{
+
+   const balances=await tx.stockBalance.findMany({
+    where:{locationId},
+    include:{
+     variant:{
+      select:{sku:true,barcode:true}
+     }
+    },
+    orderBy:{variantId:'asc'}
+   });
+
+   const rows=await enrichRetailBalances(tx,balances);
+
+   return rows.map(b=>({
+    variantId:b.variantId,
+    sku:b.variant.sku,
+    barcode:b.variant.barcode,
+    onHand:b.onHand,
+    quarantined:b.quarantined,
+    reservedOnline:b.reservedOnline,
+    reservedReplenish:b.reservedReplenish,
+    reservedOffline:b.reservedOffline,
+    safetyBuffer:b.safetyBuffer,
+    wholesaleOwned:b.wholesaleOwned,
+    wholesaleReserved:b.wholesaleReserved,
+    wholesaleAvailable:b.wholesaleAvailable,
+    nonTradeOwned:b.nonTradeOwned,
+    protectedUnits:b.protectedUnits,
+    retailAvailable:b.retailAvailable,
+    sellable:b.retailAvailable,
+    itemClass:b.itemClass,
+    tradeEligible:b.tradeEligible,
+    integrityValid:b.integrityValid,
+    version:b.version
+   }));
+
+  },{
+   isolationLevel:
+    Prisma.TransactionIsolationLevel.RepeatableRead,
+   timeout:60000
+  });
  }
  @Post('adjust') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER') adjust(@Body() dto:AdjustDto,@CurrentUser() u:Principal){return this.inventory.adjust(dto,u);}
  @Post('reserve') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','ECOMMERCE_MANAGER') reserve(@Body() dto:ReserveDto,@CurrentUser() u:Principal){return this.inventory.reserve(dto,u);}

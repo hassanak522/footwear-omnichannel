@@ -2,6 +2,8 @@ import { BadRequestException, Controller, Get, Query, UseGuards } from '@nestjs/
 import { IsDateString, IsOptional, IsUUID, IsInt, Min, Max } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Db } from './db';
+import {Prisma} from '@prisma/client';
+import {enrichRetailBalances} from './retail-availability';
 import { JwtAuthGuard, Roles, RolesGuard } from './auth';
 class Filter {
  @IsOptional() @IsUUID() locationId?:string;
@@ -36,11 +38,86 @@ export class OperationsController {
   const rows=await this.db.posReturn.findMany({where:{...(q.locationId?{locationId:q.locationId}:{}),createdAt:this.dates(q)},include:{location:{select:{code:true}},lines:true},orderBy:{createdAt:'desc'},take:q.limit??200});
   return rows.map(r=>({id:r.id,saleId:r.saleId,branch:r.location.code,date:r.createdAt,reason:r.reason,approvedById:r.approvedById,quantity:r.lines.reduce((n,l)=>n+l.quantity,0),refundAmount:r.lines.reduce((n,l)=>n+l.refundAmount.toNumber(),0).toFixed(2),quarantinedQuantity:r.lines.filter(l=>l.quarantined).reduce((n,l)=>n+l.quantity,0)}));
  }
- @Get('inventory-health') async inventoryHealth(@Query() q:Filter){
-  const rows=await this.db.stockBalance.findMany({where:{...(q.locationId?{locationId:q.locationId}:{}),...(q.variantId?{variantId:q.variantId}:{})},include:{location:{select:{code:true,name:true,type:true}},variant:{select:{sku:true,price:true,cost:true}}},orderBy:[{locationId:'asc'},{variantId:'asc'}],take:5000});
-  return {rows:rows.map(b=>{const sellable=b.onHand-b.quarantined-b.reservedOnline-b.reservedReplenish-b.reservedOffline-b.safetyBuffer;return {branch:b.location.code,locationId:b.locationId,locationType:b.location.type,sku:b.variant.sku,variantId:b.variantId,onHand:b.onHand,quarantined:b.quarantined,reservedOnline:b.reservedOnline,reservedReplenish:b.reservedReplenish,reservedOffline:b.reservedOffline,safetyBuffer:b.safetyBuffer,sellable,needsAttention:sellable<=0||b.quarantined>0,stockValueAtCost:b.variant.cost?b.variant.cost.mul(b.onHand).toString():null};}),truncated:rows.length===5000,note:'Current stock snapshot; value at cost is informational and not an accounting valuation.'};
+ @Get('inventory-health')
+ async inventoryHealth(@Query() q:Filter){
+
+  return this.db.$transaction(async tx=>{
+
+   const balances=await tx.stockBalance.findMany({
+    where:{
+     ...(q.locationId?{locationId:q.locationId}:{}),
+     ...(q.variantId?{variantId:q.variantId}:{})
+    },
+    include:{
+     location:{
+      select:{code:true,name:true,type:true}
+     },
+     variant:{
+      select:{sku:true,price:true,cost:true}
+     }
+    },
+    orderBy:[
+     {locationId:'asc'},
+     {variantId:'asc'}
+    ],
+    take:5001
+   });
+
+   const rows=await enrichRetailBalances(
+    tx,balances.slice(0,5000)
+   );
+
+   return {
+    rows:rows.map(b=>{
+
+     const sellable=b.integrityValid
+      ?b.retailAvailable:0;
+
+     return {
+      branch:b.location.code,
+      locationId:b.locationId,
+      locationType:b.location.type,
+      sku:b.variant.sku,
+      variantId:b.variantId,
+      onHand:b.onHand,
+      quarantined:b.quarantined,
+      reservedOnline:b.reservedOnline,
+      reservedReplenish:b.reservedReplenish,
+      reservedOffline:b.reservedOffline,
+      safetyBuffer:b.safetyBuffer,
+      sellable,
+      retailAvailable:sellable,
+      wholesaleOwned:b.wholesaleOwned,
+      wholesaleReserved:b.wholesaleReserved,
+      wholesaleAvailable:b.integrityValid
+       ?b.wholesaleAvailable:0,
+      nonTradeOwned:b.nonTradeOwned,
+      protectedUnits:b.protectedUnits,
+      itemClass:b.itemClass,
+      tradeEligible:b.tradeEligible,
+      integrityValid:b.integrityValid,
+      needsAttention:
+       !b.integrityValid||
+       (b.tradeEligible&&sellable<=0)||
+       b.quarantined>0,
+      stockValueAtCost:
+       b.variant.cost
+        ?b.variant.cost.mul(b.onHand).toString()
+        :null
+     };
+    }),
+    truncated:balances.length>5000,
+    note:'Current physical and channel inventory snapshot; value at cost is informational and not an accounting valuation.'
+   };
+
+  },{
+   isolationLevel:
+    Prisma.TransactionIsolationLevel.RepeatableRead,
+   timeout:60000
+  });
  }
- @Get('audit-ledger') async auditLedger(@Query() q:Filter){
+
+@Get('audit-ledger') async auditLedger(@Query() q:Filter){
   const rows=await this.db.auditLog.findMany({where:{createdAt:this.dates(q)},orderBy:{createdAt:'desc'},take:q.limit??200});
   return rows.map(x=>({id:x.id,createdAt:x.createdAt,actorId:x.actorId,action:x.action,entityType:x.entityType,entityId:x.entityId,before:x.before,after:x.after}));
  }

@@ -49,11 +49,23 @@ async function get(path:string) {
  return response.json();
 }
 
-function available(b:Balance) {
- return Math.max(0,
-  b.onHand-b.quarantined-b.reservedOnline-
-  b.reservedReplenish-b.safetyBuffer
- );
+function available(b:Balance):number {
+  const position=b as Balance & {
+    retailAvailable?:number;
+    integrityValid?:boolean;
+    tradeEligible?:boolean;
+  };
+
+  if(
+    position.integrityValid!==true||
+    position.tradeEligible!==true||
+    typeof position.retailAvailable!=='number'||
+    !Number.isSafeInteger(position.retailAvailable)
+  ){
+    return 0;
+  }
+
+  return Math.max(0,position.retailAvailable);
 }
 
 export default function PosDemandForecast() {

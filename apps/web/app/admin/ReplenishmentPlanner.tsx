@@ -37,15 +37,23 @@ type Recommendation = {
   status: string;
 };
 
-function available(b: Balance): number {
-  return Math.max(
-    0,
-    Number(b.onHand || 0) -
-    Number(b.quarantined || 0) -
-    Number(b.reservedOnline || 0) -
-    Number(b.reservedReplenish || 0) -
-    Number(b.safetyBuffer || 0)
-  );
+function available(b:Balance):number {
+  const position=b as Balance & {
+    retailAvailable?:number;
+    integrityValid?:boolean;
+    tradeEligible?:boolean;
+  };
+
+  if(
+    position.integrityValid!==true||
+    position.tradeEligible!==true||
+    typeof position.retailAvailable!=='number'||
+    !Number.isSafeInteger(position.retailAvailable)
+  ){
+    return 0;
+  }
+
+  return Math.max(0,position.retailAvailable);
 }
 
 function csvCell(value: unknown): string {

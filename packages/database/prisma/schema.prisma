@@ -56,6 +56,22 @@ enum TransferStatus {
 }
 
 model Location {
+  r12CommercialDocuments R12CommercialDocument[]
+  r12FinanceCompletionCases R12FinanceCompletionCase[]
+  r12PettyCashAdjustments R12PettyCashAdjustment[]
+  r12AccountingReviews R12AccountingPostingReview[]
+  expenseGovernanceRequests R12ExpenseGovernanceRequest[]
+  expenseLocationControl R12ExpenseLocationControl?
+  expenseRequests R12ExpenseRequest[]
+  pettyCashCounts R12PettyCashCount[]
+  procurementRequests ProcurementRequisition[] @relation("ProcurementRequestLocation")
+  procurementDestinations ProcurementRequisition[] @relation("ProcurementDestination")
+  enterpriseCostCenters EnterpriseCostCenter[]
+  enterpriseChannelStocks EnterpriseChannelStock[]
+  enterpriseChannelMovements EnterpriseChannelMovement[]
+
+  wholesaleOrders WholesaleOrder[]
+
   manualDiscountApprovals PosManualDiscountApproval[] @relation("ManualApprovalLocation")
   manualDiscountAllocations PosManualDiscountAllocation[] @relation("ManualAllocationLocation")
 
@@ -81,6 +97,47 @@ model Location {
 }
 
 model User {
+  r12CommercialRecorded R12CommercialDocument[] @relation("R12CommercialRecorder")
+  r12CommercialVoided R12CommercialDocument[] @relation("R12CommercialVoider")
+  r12FinanceCompletionPrepared R12FinanceCompletionCase[] @relation("R12CompletionPreparer")
+  r12FinanceCompletionDecisions R12FinanceCompletionDecision[] @relation("R12CompletionDecider")
+  r12PettyCashAdjustments R12PettyCashAdjustment[] @relation("R12PettyCashAdjustmentPoster")
+  r12AccountingReviewsPrepared R12AccountingPostingReview[] @relation("R12AccountingPreparer")
+  r12AccountingDecisions R12AccountingPostingDecision[] @relation("R12AccountingDecider")
+  expenseOperationGates R12ExpenseOperationGate[]
+  expenseGovernanceRequests R12ExpenseGovernanceRequest[] @relation("R12GovernanceRequester")
+  expenseGovernanceActions R12ExpenseGovernanceAction[] @relation("R12GovernanceActor")
+  expenseSecondApprovals R12ExpenseSecondApproval[] @relation("R12ExpenseSecondApprover")
+  expenseRequestsCreated R12ExpenseRequest[] @relation("R12ExpenseRequester")
+  expenseDecisions R12ExpenseDecision[] @relation("R12ExpenseApprover")
+  expensePostings R12ExpensePosting[] @relation("R12ExpensePoster")
+  pettyCashCounts R12PettyCashCount[] @relation("R12PettyCashCounter")
+  wholesaleCustomerCreditApplications WholesaleCustomerCreditApplication[] @relation("WholesaleCustomerCreditApplicationActor")
+  procurementDispositions ProcurementDisposition[] @relation("ProcurementDispositionActor")
+  procurementOrdersIssued ProcurementOrderExecution[] @relation("ProcurementOrderIssuer")
+  procurementOrdersApproved ProcurementOrderExecution[] @relation("ProcurementOrderApprover")
+  procurementReceiptsCreated ProcurementGoodsReceipt[] @relation("ProcurementReceiptCreator")
+  procurementReceiptsPosted ProcurementGoodsReceipt[] @relation("ProcurementReceiptPoster")
+  procurementQualityReviews ProcurementQualityReview[]
+  procurementLandedCosts ProcurementLandedCost[]
+  procurementInvoicesCreated ProcurementSupplierInvoice[] @relation("ProcurementInvoiceCreator")
+  procurementInvoiceMatches ProcurementInvoiceMatch[]
+  procurementClaimsCreated ProcurementSupplierClaim[] @relation("ProcurementClaimCreator")
+  procurementBarcodeJobs ProcurementBarcodeJob[]
+  procurementContractsCreated ProcurementRateContract[] @relation("ProcurementContractCreator")
+  procurementRequestsCreated ProcurementRequisition[] @relation("ProcurementRequester")
+  procurementDecisions ProcurementApproval[] @relation("ProcurementApprover")
+  enterpriseChannelMovements EnterpriseChannelMovement[]
+  enterprisePoliciesUpdated EnterprisePolicy[]
+  wholesaleAssignedCustomers WholesaleCustomer[] @relation("WholesaleAssignedRepresentative")
+
+  wholesaleInvoicesCreated WholesaleInvoice[] @relation("WholesaleInvoiceCreator")
+  wholesalePaymentsRecorded WholesalePayment[] @relation("WholesalePaymentRecorder")
+
+  wholesaleCustomersCreated WholesaleCustomer[] @relation("WholesaleCustomerCreator")
+  wholesalePricesCreated WholesalePrice[] @relation("WholesalePriceCreator")
+  wholesaleOrdersCreated WholesaleOrder[] @relation("WholesaleOrderCreator")
+
   requestedManualDiscountApprovals PosManualDiscountApproval[] @relation("ManualApprovalCashier")
   authorizedManualDiscountApprovals PosManualDiscountApproval[] @relation("ManualApprovalManager")
   manualDiscountAllocations PosManualDiscountAllocation[] @relation("ManualAllocationCashier")
@@ -141,6 +198,9 @@ model Brand {
 }
 
 model Product {
+  enterpriseItemClass EnterpriseItemClass @default(FOOTWEAR)
+  enterpriseAssortments EnterpriseAssortment[]
+
   id          String           @id @default(uuid()) @db.Uuid
   title       String
   slug        String           @unique
@@ -156,6 +216,16 @@ model Product {
 }
 
 model ProductVariant {
+  procurementContractLines ProcurementRateContractLine[]
+  procurementRequisitionLines ProcurementRequisitionLine[]
+  enterpriseUnitConversions EnterpriseUnitConversion[]
+  enterpriseAssortmentLines EnterpriseAssortmentLine[]
+  enterpriseChannelStocks EnterpriseChannelStock[]
+  enterpriseChannelMovements EnterpriseChannelMovement[]
+
+  wholesalePrices WholesalePrice[]
+  wholesaleOrderLines WholesaleOrderLine[]
+
   manualDiscountAllocations PosManualDiscountAllocation[] @relation("ManualAllocationVariant")
 
   id               String              @id @default(uuid()) @db.Uuid
@@ -517,6 +587,25 @@ model OnlineOrderLine {
 
 // M12 purchasing and controlled cycle counts
 model Supplier {
+  procurementInvoices ProcurementSupplierInvoice[]
+  procurementClaims ProcurementSupplierClaim[]
+  procurementCategory ProcurementSupplierCategory @default(UNCLASSIFIED)
+  legalName           String?
+  registrationNumber  String?
+  ntn                 String?
+  strn                String?
+  address             String?
+  city                String?
+  contactPerson       String?
+  paymentDays         Int @default(0)
+  leadTimeDays        Int @default(0)
+  minimumOrderValue   Decimal @default(0) @db.Decimal(12,2)
+  advancePercentage   Decimal @default(0) @db.Decimal(5,2)
+  procurementBlocked  Boolean @default(false)
+  procurementBlockReason String?
+  procurementVersion  Int @default(0)
+  procurementContracts ProcurementRateContract[]
+  procurementRequisitions ProcurementRequisition[]
   id        String          @id @default(uuid()) @db.Uuid
   code      String          @unique
   name      String
@@ -535,6 +624,12 @@ enum PurchaseStatus {
 }
 
 model PurchaseOrder {
+  procurementExecution ProcurementOrderExecution?
+  procurementReceipts ProcurementGoodsReceipt[]
+  procurementInvoices ProcurementSupplierInvoice[]
+  procurementClaims ProcurementSupplierClaim[]
+  procurementPacks ProcurementOrderPack[]
+  procurementRequisition ProcurementRequisition?
   id          String              @id @default(uuid()) @db.Uuid
   supplierId  String              @db.Uuid
   warehouseId String              @db.Uuid
@@ -548,6 +643,9 @@ model PurchaseOrder {
 }
 
 model PurchaseOrderLine {
+  procurementTerms ProcurementOrderLineTerms?
+  procurementReceiptLines ProcurementGoodsReceiptLine[]
+  procurementInvoiceLines ProcurementSupplierInvoiceLine[]
   id          String        @id @default(uuid()) @db.Uuid
   orderId     String        @db.Uuid
   variantId   String        @db.Uuid
@@ -880,6 +978,11 @@ enum FinanceJournalStatus {
 }
 
 model FinanceJournal {
+  r12CommercialDocuments R12CommercialDocument[]
+  r12CompletionCandidates R12FinanceCompletionCase[] @relation("R12CompletionCandidateJournal")
+  r12CompletionCompensation R12FinanceCompletionDecision? @relation("R12CompletionPostedJournal")
+  r12PettyCashAdjustment R12PettyCashAdjustment?
+  r12AccountingDecision R12AccountingPostingDecision?
   id             String               @id @default(uuid()) @db.Uuid
   locationId     String               @db.Uuid
   externalKey    String               @unique @db.VarChar(160)
@@ -1936,4 +2039,1545 @@ model PosManualDiscountAllocation {
   @@index([approvalId])
   @@index([locationId, createdAt])
   @@index([cashierId, createdAt])
+}
+
+
+enum WholesaleCustomerType {
+  WHOLESALER
+  RETAILER
+  DISTRIBUTOR
+  DEALER
+  CORPORATE
+  OTHER
+}
+
+enum WholesaleOrderStatus {
+  DRAFT
+  QUOTATION
+  CONFIRMED
+  PARTIALLY_DISPATCHED
+  DISPATCHED
+  COMPLETED
+  CANCELLED
+}
+
+model WholesaleCustomer {
+  registrationNumber String?
+  ntn String?
+  strn String?
+  buyerTierId String? @db.Uuid
+  assignedRepresentativeId String? @db.Uuid
+  creditHold Boolean @default(false)
+  creditHoldReason String?
+  buyerTier EnterpriseBuyerTier? @relation(fields: [buyerTierId], references: [id], onDelete: Restrict)
+  assignedRepresentative User? @relation("WholesaleAssignedRepresentative", fields: [assignedRepresentativeId], references: [id], onDelete: Restrict)
+  enterpriseAddresses EnterpriseBuyerAddress[]
+
+  invoices WholesaleInvoice[]
+
+  id              String                @id @default(uuid()) @db.Uuid
+  code            String                @unique
+  businessName    String
+  type            WholesaleCustomerType
+  contactName     String?
+  phone           String?
+  email           String?
+  billingAddress  String?
+  shippingAddress String?
+  city            String?
+  taxNumber       String?
+  creditLimit     Decimal               @default(0) @db.Decimal(12, 2)
+  creditDays      Int                   @default(0)
+  active          Boolean               @default(true)
+  createdById     String                @db.Uuid
+  createdBy       User                  @relation("WholesaleCustomerCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  orders          WholesaleOrder[]
+  prices          WholesalePrice[]
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([businessName])
+  @@index([type, active])
+}
+
+model WholesalePrice {
+  id           String             @id @default(uuid()) @db.Uuid
+  variantId    String             @db.Uuid
+  customerId   String?            @db.Uuid
+  minimumQty   Int                @default(1)
+  unitPrice    Decimal            @db.Decimal(12, 2)
+  active       Boolean            @default(true)
+  createdById  String             @db.Uuid
+  variant      ProductVariant     @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  customer     WholesaleCustomer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy    User               @relation("WholesalePriceCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@index([variantId, customerId, minimumQty, active])
+}
+
+model WholesaleOrder {
+  enterpriseCostCenterId String? @db.Uuid
+  enterpriseCostCenter EnterpriseCostCenter? @relation(fields: [enterpriseCostCenterId], references: [id], onDelete: Restrict)
+  enterpriseOrderPacks EnterpriseWholesaleOrderPack[]
+
+  confirmedAt DateTime?
+  confirmedById String? @db.Uuid
+  paymentTerms String @default("IMMEDIATE")
+  committedCreditDays Int @default(0)
+  allocations WholesaleAllocation[]
+  invoices WholesaleInvoice[]
+
+  id              String               @id @default(uuid()) @db.Uuid
+  orderNumber     String               @unique
+  requestId       String               @unique @db.Uuid
+  customerId      String               @db.Uuid
+  warehouseId     String               @db.Uuid
+  status          WholesaleOrderStatus @default(DRAFT)
+  customerName    String
+  customerAddress String?
+  customerTaxNo   String?
+  subtotal        Decimal              @db.Decimal(12, 2)
+  total           Decimal              @db.Decimal(12, 2)
+  notes           String?
+  validUntil      DateTime?
+  createdById     String               @db.Uuid
+  customer        WholesaleCustomer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  warehouse       Location             @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  createdBy       User                 @relation("WholesaleOrderCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  lines           WholesaleOrderLine[]
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@index([warehouseId, status, createdAt])
+  @@index([customerId, createdAt])
+}
+
+model WholesaleOrderLine {
+  allocation WholesaleAllocation?
+  invoiceLines WholesaleInvoiceLine[]
+
+  id            String          @id @default(uuid()) @db.Uuid
+  orderId       String          @db.Uuid
+  variantId     String          @db.Uuid
+  sku           String
+  productName   String
+  color         String
+  size          String
+  quantity      Int
+  unitPrice     Decimal         @db.Decimal(12, 2)
+  lineTotal     Decimal         @db.Decimal(12, 2)
+  order         WholesaleOrder  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  variant       ProductVariant  @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, variantId])
+  @@index([variantId])
+}
+
+
+model WholesaleAllocation {
+  id            String             @id @default(uuid()) @db.Uuid
+  orderId       String             @db.Uuid
+  orderLineId   String             @unique @db.Uuid
+  reservedQty   Int
+  dispatchedQty Int                @default(0)
+  releasedQty   Int                @default(0)
+  order         WholesaleOrder     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  orderLine     WholesaleOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@index([orderId])
+}
+
+model WholesaleInvoice {
+  customerCreditApplications WholesaleCustomerCreditApplication[]
+  id            String                 @id @default(uuid()) @db.Uuid
+  invoiceNumber String                 @unique
+  requestId     String                 @unique @db.Uuid
+  orderId       String                 @db.Uuid
+  customerId    String                 @db.Uuid
+  total         Decimal                @db.Decimal(12, 2)
+  dueAt         DateTime
+  createdById   String                 @db.Uuid
+  order         WholesaleOrder         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  customer      WholesaleCustomer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy     User                   @relation("WholesaleInvoiceCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  lines         WholesaleInvoiceLine[]
+  payments      WholesalePayment[]
+  createdAt     DateTime               @default(now())
+
+  @@index([customerId, dueAt])
+  @@index([orderId, createdAt])
+}
+
+model WholesaleInvoiceLine {
+  id            String             @id @default(uuid()) @db.Uuid
+  invoiceId     String             @db.Uuid
+  orderLineId   String             @db.Uuid
+  quantity      Int
+  unitPrice     Decimal            @db.Decimal(12, 2)
+  unitCost      Decimal?           @db.Decimal(12, 2)
+  lineTotal     Decimal            @db.Decimal(12, 2)
+  invoice       WholesaleInvoice   @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  orderLine     WholesaleOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+
+  @@unique([invoiceId, orderLineId])
+}
+
+model WholesalePayment {
+  id            String           @id @default(uuid()) @db.Uuid
+  requestId     String           @unique @db.Uuid
+  receiptNumber String           @unique
+  invoiceId     String           @db.Uuid
+  amount        Decimal          @db.Decimal(12, 2)
+  method        String
+  reference     String
+  recordedById  String           @db.Uuid
+  invoice       WholesaleInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  recordedBy    User             @relation("WholesalePaymentRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  createdAt     DateTime         @default(now())
+
+  @@index([invoiceId, createdAt])
+}
+
+
+enum EnterpriseItemClass {
+  FOOTWEAR
+  ACCESSORY
+  PACKAGING
+  CONSUMABLE
+  FIXED_ASSET
+  SERVICE
+}
+
+enum EnterpriseStockChannel {
+  RETAIL
+  WHOLESALE
+  NON_TRADE
+}
+
+enum EnterpriseCostCenterType {
+  BRANCH
+  WAREHOUSE
+  WHOLESALE
+  HEAD_OFFICE
+}
+
+enum EnterpriseAssortmentPolicy {
+  FULL_ASSORTMENT
+  FULL_CARTON
+  MINIMUM_BULK
+  INDIVIDUAL_UNIT
+  CUSTOM_APPROVAL
+}
+
+enum EnterpriseChannelMovementType {
+  INITIAL_ALLOCATION
+  RECEIPT_ALLOCATION
+  CHANNEL_TRANSFER
+  RESERVATION
+  RELEASE
+  DISPATCH
+  RETURN
+  CONSUMPTION
+  ADJUSTMENT
+}
+
+model EnterpriseUnit {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  name        String
+  active      Boolean  @default(true)
+  conversions EnterpriseUnitConversion[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model EnterpriseUnitConversion {
+  procurementOrderTerms ProcurementOrderLineTerms[]
+  id            String         @id @default(uuid()) @db.Uuid
+  variantId     String         @db.Uuid
+  unitId        String         @db.Uuid
+  baseQuantity  Int
+  active        Boolean        @default(true)
+  variant       ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  unit          EnterpriseUnit @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@unique([variantId, unitId])
+}
+
+model EnterpriseAssortment {
+  procurementOrderPacks ProcurementOrderPack[]
+  id          String                     @id @default(uuid()) @db.Uuid
+  productId   String                     @db.Uuid
+  code        String
+  name        String
+  version     Int                        @default(1)
+  policy      EnterpriseAssortmentPolicy @default(FULL_ASSORTMENT)
+  minimumPacks Int                       @default(1)
+  active      Boolean                    @default(true)
+  product     Product                    @relation(fields: [productId], references: [id], onDelete: Restrict)
+  lines       EnterpriseAssortmentLine[]
+  orderPacks  EnterpriseWholesaleOrderPack[]
+  createdAt   DateTime                   @default(now())
+
+  @@unique([code, version])
+  @@index([productId, active])
+}
+
+model EnterpriseAssortmentLine {
+  id            String               @id @default(uuid()) @db.Uuid
+  assortmentId  String               @db.Uuid
+  variantId     String               @db.Uuid
+  quantity      Int
+  assortment    EnterpriseAssortment @relation(fields: [assortmentId], references: [id], onDelete: Restrict)
+  variant       ProductVariant       @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@unique([assortmentId, variantId])
+}
+
+model EnterpriseWholesaleOrderPack {
+  id            String               @id @default(uuid()) @db.Uuid
+  orderId       String               @db.Uuid
+  assortmentId  String               @db.Uuid
+  packQuantity  Int
+  packSnapshot  Json
+  order         WholesaleOrder       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  assortment    EnterpriseAssortment @relation(fields: [assortmentId], references: [id], onDelete: Restrict)
+  createdAt     DateTime             @default(now())
+
+  @@index([orderId])
+}
+
+model EnterpriseBuyerTier {
+  id          String              @id @default(uuid()) @db.Uuid
+  code        String              @unique
+  name        String
+  description String?
+  active      Boolean             @default(true)
+  customers   WholesaleCustomer[]
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+}
+
+model EnterpriseBuyerAddress {
+  id            String            @id @default(uuid()) @db.Uuid
+  customerId    String            @db.Uuid
+  label         String
+  recipientName String?
+  phone         String?
+  address       String
+  city          String?
+  postalCode    String?
+  country       String            @default("Pakistan")
+  billing       Boolean           @default(false)
+  shipping      Boolean           @default(true)
+  active        Boolean           @default(true)
+  customer      WholesaleCustomer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([customerId, active])
+}
+
+model EnterpriseCostCenter {
+  id           String                   @id @default(uuid()) @db.Uuid
+  code         String                   @unique
+  name         String
+  type         EnterpriseCostCenterType
+  locationId   String?                  @db.Uuid
+  active       Boolean                  @default(true)
+  location     Location?                @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  wholesaleOrders WholesaleOrder[]
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+
+  @@index([locationId, active])
+}
+
+model EnterpriseChannelStock {
+  id          String                 @id @default(uuid()) @db.Uuid
+  locationId  String                 @db.Uuid
+  variantId   String                 @db.Uuid
+  channel     EnterpriseStockChannel
+  allocated   Int                    @default(0)
+  reserved    Int                    @default(0)
+  version     Int                    @default(0)
+  location    Location               @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  variant     ProductVariant         @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+
+  @@unique([locationId, variantId, channel])
+  @@index([locationId, channel])
+}
+
+model EnterpriseChannelMovement {
+  id              String                        @id @default(uuid()) @db.Uuid
+  locationId      String                        @db.Uuid
+  variantId       String                        @db.Uuid
+  channel         EnterpriseStockChannel
+  type            EnterpriseChannelMovementType
+  allocatedDelta  Int                           @default(0)
+  reservedDelta   Int                           @default(0)
+  referenceType   String
+  referenceId     String
+  idempotencyKey  String                        @unique
+  reason          String
+  actorId         String                        @db.Uuid
+  location        Location                      @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  variant         ProductVariant                @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  actor           User                          @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt       DateTime                      @default(now())
+
+  @@index([locationId, variantId, channel, createdAt])
+  @@index([referenceType, referenceId])
+}
+
+model EnterprisePolicy {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  description String
+  value       Json
+  version     Int      @default(1)
+  updatedById String?  @db.Uuid
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+
+enum ProcurementSupplierCategory {
+  UNCLASSIFIED
+  FOOTWEAR_FACTORY
+  ACCESSORY_SUPPLIER
+  PACKAGING_SUPPLIER
+  OPERATIONAL_SUPPLIER
+  EQUIPMENT_SUPPLIER
+  SERVICE_PROVIDER
+  IMPORTER
+  OTHER
+}
+
+enum ProcurementContractStatus {
+  DRAFT
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum ProcurementRequisitionStatus {
+  DRAFT
+  SUBMITTED
+  MANAGER_APPROVED
+  APPROVED
+  REJECTED
+  CANCELLED
+  CONVERTED
+}
+
+enum ProcurementRequestPurpose {
+  RETAIL_MERCHANDISE
+  WHOLESALE_MERCHANDISE
+  OPERATIONAL_SUPPLIES
+  CAPITAL_EQUIPMENT
+  SERVICES
+}
+
+enum ProcurementRequestOrigin {
+  MANUAL
+  REORDER_RECOMMENDATION
+  BRANCH_REQUEST
+  WAREHOUSE_REQUEST
+}
+
+enum ProcurementApprovalDecision {
+  APPROVE
+  REJECT
+}
+
+model ProcurementRateContract {
+  procurementOrders ProcurementOrderExecution[]
+  id                String @id @default(uuid()) @db.Uuid
+  supplierId        String @db.Uuid
+  code              String
+  version           Int @default(1)
+  title             String
+  status            ProcurementContractStatus @default(DRAFT)
+  startsAt          DateTime
+  endsAt            DateTime
+  currency          String @default("PKR")
+  paymentDays       Int @default(0)
+  advancePercentage Decimal @default(0) @db.Decimal(5,2)
+  rebatePercentage  Decimal @default(0) @db.Decimal(5,2)
+  minimumOrderValue Decimal @default(0) @db.Decimal(12,2)
+  notes             String?
+  createdById       String @db.Uuid
+  supplier          Supplier @relation(fields:[supplierId],references:[id],onDelete:Restrict)
+  createdBy         User @relation("ProcurementContractCreator",fields:[createdById],references:[id],onDelete:Restrict)
+  lines             ProcurementRateContractLine[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([supplierId,code,version])
+  @@index([supplierId,status,startsAt,endsAt])
+}
+
+model ProcurementRateContractLine {
+  procurementOrderTerms ProcurementOrderLineTerms[]
+  id              String @id @default(uuid()) @db.Uuid
+  contractId      String @db.Uuid
+  variantId       String @db.Uuid
+  unitCost        Decimal @db.Decimal(12,2)
+  minimumQuantity Int @default(1)
+  orderMultiple   Int @default(1)
+  leadTimeDays    Int @default(0)
+  contract        ProcurementRateContract @relation(fields:[contractId],references:[id],onDelete:Restrict)
+  variant         ProductVariant @relation(fields:[variantId],references:[id],onDelete:Restrict)
+
+  @@unique([contractId,variantId,minimumQuantity])
+  @@index([variantId])
+}
+
+model ProcurementRequisition {
+  id                    String @id @default(uuid()) @db.Uuid
+  requestId             String @unique @db.Uuid
+  reference             String @unique
+  requestingLocationId  String @db.Uuid
+  destinationLocationId String @db.Uuid
+  supplierId            String? @db.Uuid
+  purchaseOrderId       String? @unique @db.Uuid
+  requestedById         String @db.Uuid
+  purpose               ProcurementRequestPurpose
+  origin                ProcurementRequestOrigin @default(MANUAL)
+  status                ProcurementRequisitionStatus @default(DRAFT)
+  estimatedTotal        Decimal @db.Decimal(12,2)
+  currency              String @default("PKR")
+  reason                String
+  requiredBy            DateTime?
+  approvalLimitSnapshot Decimal? @db.Decimal(12,2)
+  approvalPolicyVersion Int?
+  version               Int @default(0)
+  submittedAt           DateTime?
+  approvedAt            DateTime?
+  requestingLocation    Location @relation("ProcurementRequestLocation",fields:[requestingLocationId],references:[id],onDelete:Restrict)
+  destinationLocation   Location @relation("ProcurementDestination",fields:[destinationLocationId],references:[id],onDelete:Restrict)
+  supplier              Supplier? @relation(fields:[supplierId],references:[id],onDelete:Restrict)
+  purchaseOrder         PurchaseOrder? @relation(fields:[purchaseOrderId],references:[id],onDelete:Restrict)
+  requestedBy           User @relation("ProcurementRequester",fields:[requestedById],references:[id],onDelete:Restrict)
+  lines                 ProcurementRequisitionLine[]
+  approvals             ProcurementApproval[]
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([requestingLocationId,status])
+  @@index([destinationLocationId,status])
+  @@index([supplierId,status])
+}
+
+model ProcurementRequisitionLine {
+  id                String @id @default(uuid()) @db.Uuid
+  requisitionId     String @db.Uuid
+  variantId         String @db.Uuid
+  quantity          Int
+  estimatedUnitCost Decimal @db.Decimal(12,2)
+  estimatedTotal    Decimal @db.Decimal(12,2)
+  skuSnapshot       String
+  productSnapshot   String
+  sizeSnapshot      String
+  colorSnapshot     String
+  reason            String?
+  requisition       ProcurementRequisition @relation(fields:[requisitionId],references:[id],onDelete:Restrict)
+  variant           ProductVariant @relation(fields:[variantId],references:[id],onDelete:Restrict)
+
+  @@unique([requisitionId,variantId])
+  @@index([variantId])
+}
+
+model ProcurementApproval {
+  id                String @id @default(uuid()) @db.Uuid
+  requestId         String @unique @db.Uuid
+  requisitionId     String @db.Uuid
+  approverId        String @db.Uuid
+  approvalLevel     Int
+  decision          ProcurementApprovalDecision
+  reason            String
+  amountSnapshot    Decimal @db.Decimal(12,2)
+  policyVersion     Int
+  requisitionVersion Int
+  requisition       ProcurementRequisition @relation(fields:[requisitionId],references:[id],onDelete:Restrict)
+  approver          User @relation("ProcurementApprover",fields:[approverId],references:[id],onDelete:Restrict)
+  createdAt         DateTime @default(now())
+
+  @@unique([requisitionId,approvalLevel])
+  @@index([approverId,createdAt])
+}
+
+
+enum ProcurementExecutionStatus {
+  PREPARED
+  APPROVED
+  ISSUED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CLOSED
+  CANCELLED
+}
+
+enum ProcurementReceiptStatus {
+  DRAFT
+  QC_PENDING
+  QC_COMPLETE
+  POSTED
+  CANCELLED
+}
+
+enum ProcurementLandedCostType {
+  FREIGHT
+  CUSTOMS
+  LOADING
+  INSURANCE
+  PACKAGING
+  HANDLING
+  OTHER
+}
+
+enum ProcurementInvoiceStatus {
+  REGISTERED
+  MATCH_PENDING
+  MATCHED
+  EXCEPTION
+  CANCELLED
+}
+
+enum ProcurementMatchResult {
+  MATCHED
+  QUANTITY_MISMATCH
+  PRICE_MISMATCH
+  AMOUNT_MISMATCH
+  RECEIPT_INCOMPLETE
+  MULTIPLE_EXCEPTIONS
+}
+
+enum ProcurementClaimType {
+  SHORTAGE
+  DEFECT
+  WRONG_ITEM
+  PRICE_DISCREPANCY
+  PURCHASE_RETURN
+  OTHER
+}
+
+enum ProcurementClaimStatus {
+  OPEN
+  APPROVED
+  RETURN_PENDING
+  RETURNED
+  SUPPLIER_ACCEPTED
+  RESOLVED
+  REJECTED
+  CANCELLED
+}
+
+enum ProcurementBarcodeStatus {
+  PENDING
+  PRINTED
+  CANCELLED
+}
+
+model ProcurementOrderExecution {
+  id                    String @id @default(uuid()) @db.Uuid
+  orderId               String @unique @db.Uuid
+  requestId             String @unique @db.Uuid
+  contractId            String? @db.Uuid
+  status                ProcurementExecutionStatus @default(PREPARED)
+  purpose               ProcurementRequestPurpose
+  destinationChannel    EnterpriseStockChannel
+  currency              String @default("PKR")
+  merchandiseTotal      Decimal @db.Decimal(12,2)
+  approvedTotal         Decimal @db.Decimal(12,2)
+  paymentDays           Int @default(0)
+  advancePercentage     Decimal @default(0) @db.Decimal(5,2)
+  rebatePercentage      Decimal @default(0) @db.Decimal(5,2)
+  promisedDeliveryAt    DateTime?
+  approvedById          String? @db.Uuid
+  approvedAt            DateTime?
+  issuedById            String? @db.Uuid
+  issuedAt              DateTime?
+  commercialSnapshot    Json
+  version               Int @default(0)
+  order                 PurchaseOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
+  contract              ProcurementRateContract? @relation(fields:[contractId],references:[id],onDelete:Restrict)
+  approvedBy            User? @relation("ProcurementOrderApprover",fields:[approvedById],references:[id],onDelete:Restrict)
+  issuedBy              User? @relation("ProcurementOrderIssuer",fields:[issuedById],references:[id],onDelete:Restrict)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([status,promisedDeliveryAt])
+}
+
+model ProcurementOrderLineTerms {
+  id                String @id @default(uuid()) @db.Uuid
+  orderLineId       String @unique @db.Uuid
+  contractLineId    String? @db.Uuid
+  unitConversionId  String? @db.Uuid
+  orderedPacks      Int
+  baseUnitsPerPack  Int
+  orderedBaseUnits  Int
+  unitCostSnapshot  Decimal @db.Decimal(12,2)
+  skuSnapshot       String
+  productSnapshot   String
+  sizeSnapshot      String
+  colorSnapshot     String
+  commercialSnapshot Json
+  orderLine         PurchaseOrderLine @relation(fields:[orderLineId],references:[id],onDelete:Restrict)
+  contractLine      ProcurementRateContractLine? @relation(fields:[contractLineId],references:[id],onDelete:Restrict)
+  unitConversion    EnterpriseUnitConversion? @relation(fields:[unitConversionId],references:[id],onDelete:Restrict)
+}
+
+model ProcurementOrderPack {
+  id              String @id @default(uuid()) @db.Uuid
+  orderId         String @db.Uuid
+  assortmentId    String @db.Uuid
+  packQuantity    Int
+  packSnapshot    Json
+  order           PurchaseOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
+  assortment      EnterpriseAssortment @relation(fields:[assortmentId],references:[id],onDelete:Restrict)
+  createdAt       DateTime @default(now())
+
+  @@unique([orderId,assortmentId])
+}
+
+model ProcurementGoodsReceipt {
+  id                String @id @default(uuid()) @db.Uuid
+  requestId         String @unique @db.Uuid
+  receiptNumber     String @unique
+  orderId           String @db.Uuid
+  supplierDocument  String?
+  deliveryReference String?
+  status            ProcurementReceiptStatus @default(DRAFT)
+  arrivedAt         DateTime
+  createdById       String @db.Uuid
+  postedById        String? @db.Uuid
+  postedAt          DateTime?
+  notes             String?
+  version           Int @default(0)
+  order             PurchaseOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
+  createdBy         User @relation("ProcurementReceiptCreator",fields:[createdById],references:[id],onDelete:Restrict)
+  postedBy          User? @relation("ProcurementReceiptPoster",fields:[postedById],references:[id],onDelete:Restrict)
+  lines             ProcurementGoodsReceiptLine[]
+  qualityReviews    ProcurementQualityReview[]
+  landedCosts       ProcurementLandedCost[]
+  barcodeJobs       ProcurementBarcodeJob[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([orderId,status])
+  @@index([arrivedAt])
+}
+
+model ProcurementGoodsReceiptLine {
+  r12InvoiceAllocations R12SupplierInvoiceAllocation[]
+  dispositions ProcurementDisposition[]
+  id                  String @id @default(uuid()) @db.Uuid
+  receiptId           String @db.Uuid
+  orderLineId         String @db.Uuid
+  deliveredQty        Int
+  acceptedQty         Int @default(0)
+  rejectedQty         Int @default(0)
+  quarantinedQty      Int @default(0)
+  unitCostSnapshot    Decimal @db.Decimal(12,2)
+  landedCostAllocated Decimal @default(0) @db.Decimal(12,2)
+  receipt             ProcurementGoodsReceipt @relation(fields:[receiptId],references:[id],onDelete:Restrict)
+  orderLine           PurchaseOrderLine @relation(fields:[orderLineId],references:[id],onDelete:Restrict)
+  qualityReviews      ProcurementQualityReview[]
+  claimLines          ProcurementSupplierClaimLine[]
+  barcodeJobs         ProcurementBarcodeJob[]
+
+  @@unique([receiptId,orderLineId])
+  @@index([orderLineId])
+}
+
+model ProcurementQualityReview {
+  id              String @id @default(uuid()) @db.Uuid
+  requestId       String @unique @db.Uuid
+  receiptId       String @db.Uuid
+  receiptLineId   String @db.Uuid
+  inspectedQty    Int
+  acceptedQty     Int
+  rejectedQty     Int
+  quarantinedQty  Int
+  reason          String
+  evidence        Json?
+  inspectedById   String @db.Uuid
+  receipt         ProcurementGoodsReceipt @relation(fields:[receiptId],references:[id],onDelete:Restrict)
+  receiptLine     ProcurementGoodsReceiptLine @relation(fields:[receiptLineId],references:[id],onDelete:Restrict)
+  inspectedBy     User @relation(fields:[inspectedById],references:[id],onDelete:Restrict)
+  createdAt       DateTime @default(now())
+
+  @@index([receiptLineId,createdAt])
+}
+
+model ProcurementLandedCost {
+  id              String @id @default(uuid()) @db.Uuid
+  requestId       String @unique @db.Uuid
+  receiptId       String @db.Uuid
+  type            ProcurementLandedCostType
+  amount          Decimal @db.Decimal(12,2)
+  currency        String @default("PKR")
+  documentRef     String
+  description     String
+  allocationBasis String @default("ACQUISITION_VALUE")
+  createdById     String @db.Uuid
+  receipt         ProcurementGoodsReceipt @relation(fields:[receiptId],references:[id],onDelete:Restrict)
+  createdBy       User @relation(fields:[createdById],references:[id],onDelete:Restrict)
+  createdAt       DateTime @default(now())
+
+  @@index([receiptId])
+}
+
+model ProcurementSupplierInvoice {
+  id                String @id @default(uuid()) @db.Uuid
+  requestId         String @unique @db.Uuid
+  supplierId        String @db.Uuid
+  orderId           String @db.Uuid
+  invoiceNumber     String
+  invoiceDate       DateTime
+  currency          String @default("PKR")
+  merchandiseTotal  Decimal @db.Decimal(12,2)
+  taxTotal          Decimal @default(0) @db.Decimal(12,2)
+  discountTotal     Decimal @default(0) @db.Decimal(12,2)
+  invoiceTotal      Decimal @db.Decimal(12,2)
+  status            ProcurementInvoiceStatus @default(REGISTERED)
+  documentReference String?
+  createdById       String @db.Uuid
+  version           Int @default(0)
+  supplier          Supplier @relation(fields:[supplierId],references:[id],onDelete:Restrict)
+  order             PurchaseOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
+  createdBy         User @relation("ProcurementInvoiceCreator",fields:[createdById],references:[id],onDelete:Restrict)
+  lines             ProcurementSupplierInvoiceLine[]
+  matches           ProcurementInvoiceMatch[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([supplierId,invoiceNumber])
+  @@index([orderId,status])
+}
+
+model ProcurementSupplierInvoiceLine {
+  r12InvoiceAllocations R12SupplierInvoiceAllocation[]
+  id              String @id @default(uuid()) @db.Uuid
+  invoiceId       String @db.Uuid
+  orderLineId     String @db.Uuid
+  quantity        Int
+  unitCost        Decimal @db.Decimal(12,2)
+  lineTotal       Decimal @db.Decimal(12,2)
+  invoice         ProcurementSupplierInvoice @relation(fields:[invoiceId],references:[id],onDelete:Restrict)
+  orderLine       PurchaseOrderLine @relation(fields:[orderLineId],references:[id],onDelete:Restrict)
+
+  @@unique([invoiceId,orderLineId])
+  @@index([orderLineId])
+}
+
+model ProcurementInvoiceMatch {
+  id                String @id @default(uuid()) @db.Uuid
+  requestId         String @unique @db.Uuid
+  invoiceId         String @db.Uuid
+  result            ProcurementMatchResult
+  expectedAmount    Decimal @db.Decimal(12,2)
+  invoicedAmount    Decimal @db.Decimal(12,2)
+  quantityVariance  Int
+  amountVariance    Decimal @db.Decimal(12,2)
+  evidence          Json
+  reviewedById      String @db.Uuid
+  invoice           ProcurementSupplierInvoice @relation(fields:[invoiceId],references:[id],onDelete:Restrict)
+  reviewedBy        User @relation(fields:[reviewedById],references:[id],onDelete:Restrict)
+  createdAt         DateTime @default(now())
+
+  @@index([invoiceId,createdAt])
+}
+
+model ProcurementSupplierClaim {
+  id                String @id @default(uuid()) @db.Uuid
+  requestId         String @unique @db.Uuid
+  claimNumber       String @unique
+  supplierId        String @db.Uuid
+  orderId           String @db.Uuid
+  type              ProcurementClaimType
+  status            ProcurementClaimStatus @default(OPEN)
+  claimedAmount     Decimal @db.Decimal(12,2)
+  reason            String
+  supplierReference String?
+  createdById       String @db.Uuid
+  version           Int @default(0)
+  supplier          Supplier @relation(fields:[supplierId],references:[id],onDelete:Restrict)
+  order             PurchaseOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
+  createdBy         User @relation("ProcurementClaimCreator",fields:[createdById],references:[id],onDelete:Restrict)
+  lines             ProcurementSupplierClaimLine[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([supplierId,status])
+  @@index([orderId])
+}
+
+model ProcurementSupplierClaimLine {
+  physicalReturn ProcurementDisposition?
+  id              String @id @default(uuid()) @db.Uuid
+  claimId         String @db.Uuid
+  receiptLineId   String @db.Uuid
+  quantity        Int
+  unitCost        Decimal @db.Decimal(12,2)
+  claimedAmount   Decimal @db.Decimal(12,2)
+  claim           ProcurementSupplierClaim @relation(fields:[claimId],references:[id],onDelete:Restrict)
+  receiptLine     ProcurementGoodsReceiptLine @relation(fields:[receiptLineId],references:[id],onDelete:Restrict)
+
+  @@unique([claimId,receiptLineId])
+}
+
+model ProcurementBarcodeJob {
+  id              String @id @default(uuid()) @db.Uuid
+  requestId       String @unique @db.Uuid
+  receiptId       String @db.Uuid
+  receiptLineId   String @db.Uuid
+  skuSnapshot     String
+  barcodeSnapshot String
+  labelQuantity   Int
+  status          ProcurementBarcodeStatus @default(PENDING)
+  createdById     String @db.Uuid
+  printedAt       DateTime?
+  version         Int @default(0)
+  receipt         ProcurementGoodsReceipt @relation(fields:[receiptId],references:[id],onDelete:Restrict)
+  receiptLine     ProcurementGoodsReceiptLine @relation(fields:[receiptLineId],references:[id],onDelete:Restrict)
+  createdBy       User @relation(fields:[createdById],references:[id],onDelete:Restrict)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status,createdAt])
+  @@index([receiptLineId])
+}
+
+enum ProcurementDispositionType {
+  ACCEPT_QUARANTINE
+  RETURN_QUARANTINE
+}
+
+model ProcurementDisposition {
+  claimLineId String? @unique @db.Uuid
+  claimLine ProcurementSupplierClaimLine? @relation(fields: [claimLineId], references: [id], onDelete: Restrict)
+  id              String @id @default(uuid()) @db.Uuid
+  requestId       String @unique @db.Uuid
+  receiptLineId   String @db.Uuid
+  type            ProcurementDispositionType
+  quantity        Int
+  acquisitionValue Decimal @db.Decimal(12, 2)
+  landedValue      Decimal @db.Decimal(12, 2)
+  reason          String
+  documentReference String
+  actorId         String @db.Uuid
+  createdAt       DateTime @default(now())
+
+  receiptLine ProcurementGoodsReceiptLine @relation(fields: [receiptLineId], references: [id], onDelete: Restrict)
+  actor User @relation("ProcurementDispositionActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([receiptLineId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+enum InventoryCostEventType {
+  OPENING
+  PURCHASE_RECEIPT
+  SUPPLIER_RETURN
+  TRANSFER_DISPATCH
+  TRANSFER_RECEIPT
+  RETAIL_SALE
+  WHOLESALE_SALE
+  CUSTOMER_RETURN
+  POSITIVE_ADJUSTMENT
+  NEGATIVE_ADJUSTMENT
+  REVALUATION
+}
+
+model InventoryCostControl {
+  id          String    @id
+  enabled     Boolean   @default(false)
+  method      String    @default("WEIGHTED_AVERAGE")
+  activatedAt DateTime?
+  activatedBy String?   @db.Uuid
+  updatedAt   DateTime  @updatedAt
+}
+
+model InventoryCostBalance {
+  id          String   @id @default(uuid()) @db.Uuid
+  locationId  String   @db.Uuid
+  variantId   String   @db.Uuid
+  quantity    Int      @default(0)
+  totalValue  Decimal  @default(0) @db.Decimal(24, 6)
+  version     Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  @@unique([locationId, variantId])
+  @@index([variantId])
+}
+
+model InventoryCostEvent {
+  id             String                 @id @default(uuid()) @db.Uuid
+  requestId      String                 @unique
+  movementId     String?                @unique @db.Uuid
+  locationId     String                 @db.Uuid
+  variantId      String                 @db.Uuid
+  type           InventoryCostEventType
+  quantityDelta  Int
+  valueDelta     Decimal                @db.Decimal(24, 6)
+  quantityBefore Int
+  quantityAfter  Int
+  valueBefore    Decimal                @db.Decimal(24, 6)
+  valueAfter     Decimal                @db.Decimal(24, 6)
+  unitCost       Decimal                @db.Decimal(24, 6)
+  referenceType  String
+  referenceId    String
+  actorId        String?                @db.Uuid
+  evidence       Json
+  createdAt      DateTime               @default(now())
+
+  @@index([locationId, variantId, createdAt])
+  @@index([referenceType, referenceId])
+}
+
+model InventoryTransitCost {
+  id               String   @id @default(uuid()) @db.Uuid
+  transferId       String   @db.Uuid
+  variantId        String   @db.Uuid
+  sourceId         String   @db.Uuid
+  destinationId    String   @db.Uuid
+  dispatchedQty    Int
+  receivedQty      Int      @default(0)
+  dispatchedValue  Decimal  @db.Decimal(24, 6)
+  receivedValue    Decimal  @default(0) @db.Decimal(24, 6)
+  version          Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([transferId, variantId])
+}
+
+model InventoryValuationAuthorization {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestId             String    @unique @db.Uuid
+  locationId            String    @db.Uuid
+  variantId             String    @db.Uuid
+  purpose               String
+  quantity              Int
+  totalValue            Decimal   @db.Decimal(24, 6)
+  reason                String
+  documentReference     String
+  requestedBy           String    @db.Uuid
+  approvedBy            String?   @db.Uuid
+  approvedAt            DateTime?
+  consumedAt            DateTime?
+  costEventId           String?   @unique @db.Uuid
+  status                String    @default("PENDING")
+  createdAt             DateTime  @default(now())
+  openingStockBalanceId String?   @db.Uuid
+  openingStockVersion   Int?
+  openingStockUpdatedAt DateTime?
+}
+
+model InventoryReturnCostEntitlement {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  saleId              String   @db.Uuid
+  variantId           String   @db.Uuid
+  locationId          String   @db.Uuid
+  originalCostEventId String?  @unique @db.Uuid
+  costBasis           String
+  soldQuantity        Int
+  originalCost        Decimal  @db.Decimal(24, 6)
+  returnedQuantity    Int      @default(0)
+  restoredCost        Decimal  @default(0) @db.Decimal(24, 6)
+  version             Int      @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @default(now())
+
+  @@unique([saleId, variantId])
+}
+
+model InventoryReturnCostAllocation {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entitlementId String  @db.Uuid
+  returnLineId  String   @unique @db.Uuid
+  costEventId   String   @unique @db.Uuid
+  quantity      Int
+  restoredCost  Decimal  @db.Decimal(24, 6)
+  createdAt     DateTime @default(now())
+
+  @@index([entitlementId], map: "InventoryReturnCostAllocation_entitlement_idx")
+}
+
+model InventoryTransitLoss {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transitCostId String   @unique @db.Uuid
+  transferId    String   @db.Uuid
+  variantId     String   @db.Uuid
+  sourceId      String   @db.Uuid
+  destinationId String   @db.Uuid
+  quantity      Int
+  lossValue     Decimal  @db.Decimal(24, 6)
+  reason        String
+  requestKey    String
+  actorId       String   @db.Uuid
+  createdAt     DateTime @default(now())
+
+  @@unique([transferId, variantId])
+  @@index([sourceId, createdAt], map: "InventoryTransitLoss_source_date_idx")
+}
+
+model InventoryCommercialCostEvidence {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  costEventId    String   @unique @db.Uuid
+  evidenceType   String
+  documentId     String   @db.Uuid
+  documentLineId String   @db.Uuid
+  locationId     String   @db.Uuid
+  variantId      String   @db.Uuid
+  quantity       Int
+  inventoryValue Decimal  @db.Decimal(24, 6)
+  commercialValue Decimal? @db.Decimal(24, 6)
+  createdAt      DateTime @default(now())
+
+  @@unique([evidenceType, documentLineId])
+  @@index([locationId, createdAt], map: "InventoryCommercialCostEvidence_location_date_idx")
+}
+
+model InventoryCostLedgerSequence {
+  costEventId     String  @id @db.Uuid
+  locationId      String  @db.Uuid
+  variantId       String  @db.Uuid
+  sequence        Int
+  previousEventId String? @unique @db.Uuid
+
+  @@unique([locationId, variantId, sequence])
+}
+
+model InventoryCostActivation {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestId         String    @unique @db.Uuid
+  requestedBy       String    @db.Uuid
+  approvedBy        String?   @db.Uuid
+  reason            String
+  documentReference String
+  status            String    @default("PENDING")
+  createdAt         DateTime  @default(now())
+  approvedAt        DateTime?
+  activatedAt       DateTime?
+  openingRows       Int?
+  openingQuantity   BigInt?
+  openingValue      Decimal?  @db.Decimal(30, 6)
+}
+
+
+model WholesalePaymentVerification {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paymentId           String   @unique @db.Uuid
+  requestId           String   @unique @db.Uuid
+  decision            String
+  amount              Decimal  @db.Decimal(12, 2)
+  settlementReference String
+  documentReference   String
+  reason              String
+  decidedById         String   @db.Uuid
+  createdAt           DateTime @default(now())
+}
+
+
+model WholesaleCustomerCreditLiability {
+  creditNoteId String   @id @db.Uuid
+  amount       Decimal  @db.Decimal(18, 2)
+  createdAt    DateTime @default(now()) @db.Timestamp(3)
+
+  creditNote WholesaleCreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  applications WholesaleCustomerCreditApplication[]
+}
+
+model WholesaleCustomerCreditApplication {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestId         String   @unique @db.Uuid
+  applicationNumber String   @unique
+  creditNoteId      String   @db.Uuid
+  invoiceId         String   @db.Uuid
+  amount            Decimal  @db.Decimal(18, 2)
+  reason            String
+  documentReference String
+  appliedById       String   @db.Uuid
+  createdAt         DateTime @default(now()) @db.Timestamp(3)
+
+  liability WholesaleCustomerCreditLiability @relation(fields: [creditNoteId], references: [creditNoteId], onDelete: Restrict, onUpdate: NoAction)
+  invoice WholesaleInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  appliedBy User @relation("WholesaleCustomerCreditApplicationActor", fields: [appliedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([creditNoteId])
+  @@index([invoiceId])
+}
+
+model WholesaleCreditNote {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestId         String   @unique @db.Uuid
+  creditNoteNumber  String   @unique
+  returnId          String   @unique @db.Uuid
+  receiptId         String   @unique @db.Uuid
+  invoiceId         String   @db.Uuid
+  amount            Decimal  @db.Decimal(18, 2)
+  reason            String
+  documentReference String
+  postedById        String   @db.Uuid
+  createdAt         DateTime @default(now()) @db.Timestamp(3)
+
+  customerCreditLiability WholesaleCustomerCreditLiability?
+
+  @@index([invoiceId])
+}
+
+
+
+model R12ExpenseLocationControl {
+  locationId String @id @db.Uuid
+  revision BigInt @default(0)
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+}
+
+model R12ExpenseRequest {
+  governanceRequests R12ExpenseGovernanceRequest[]
+  secondApproval R12ExpenseSecondApproval?
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestId String @unique @db.Uuid
+  requestNumber String @unique
+  locationId String @db.Uuid
+  kind String
+  category String
+  method String
+  amount Decimal @db.Decimal(12, 2)
+  beneficiary String
+  description String
+  documentReference String
+  requestedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  requestedBy User @relation("R12ExpenseRequester", fields: [requestedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  decision R12ExpenseDecision?
+  posting R12ExpensePosting?
+
+  @@index([locationId, createdAt])
+}
+
+model R12ExpenseDecision {
+  requestId String @id @db.Uuid
+  operationId String @unique @db.Uuid
+  decision String
+  reason String
+  decidedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  request R12ExpenseRequest @relation(fields: [requestId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  decidedBy User @relation("R12ExpenseApprover", fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+}
+
+model R12ExpensePosting {
+  requestId String @id @db.Uuid
+  operationId String @unique @db.Uuid
+  postingNumber String @unique
+  paymentReference String
+  evidenceReference String
+  postedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  request R12ExpenseRequest @relation(fields: [requestId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  postedBy User @relation("R12ExpensePoster", fields: [postedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+}
+
+model R12PettyCashCount {
+  monetaryAdjustment R12PettyCashAdjustment?
+  governanceRequests R12ExpenseGovernanceRequest[]
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestId String @unique @db.Uuid
+  locationId String @db.Uuid
+  expectedBalance Decimal @default(0) @db.Decimal(18, 2)
+  actualBalance Decimal @db.Decimal(18, 2)
+  variance Decimal @default(0) @db.Decimal(18, 2)
+  reason String
+  documentReference String
+  countedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  countedBy User @relation("R12PettyCashCounter", fields: [countedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([locationId, createdAt])
+}
+
+
+
+model R12ExpenseOperationGate {
+  operationId String @id @db.Uuid
+  actorId String @db.Uuid
+  revision BigInt @default(0)
+  cancelled Boolean @default(false)
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+}
+
+model R12ExpenseGovernanceRequest {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  operationId String @unique @db.Uuid
+  locationId String @db.Uuid
+  kind String
+  expenseId String? @db.Uuid
+  countId String? @db.Uuid
+  monthStart DateTime? @db.Date
+  category String?
+  amount Decimal? @db.Decimal(18, 2)
+  approvalThreshold Decimal? @db.Decimal(18, 2)
+  reason String
+  documentReference String
+  requestedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  expense R12ExpenseRequest? @relation(fields: [expenseId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  cashCount R12PettyCashCount? @relation(fields: [countId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  requestedBy User @relation("R12GovernanceRequester", fields: [requestedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  actions R12ExpenseGovernanceAction[]
+
+  @@index([locationId, createdAt])
+}
+
+model R12ExpenseGovernanceAction {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  operationId String @unique @db.Uuid
+  proposalId String @db.Uuid
+  stage String
+  decision String
+  reason String
+  documentReference String
+  actorId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  proposal R12ExpenseGovernanceRequest @relation(fields: [proposalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  actor User @relation("R12GovernanceActor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([proposalId, stage])
+}
+
+model R12ExpenseSecondApproval {
+  expenseId String @id @db.Uuid
+  operationId String @unique @db.Uuid
+  reason String
+  documentReference String
+  approvedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  expense R12ExpenseRequest @relation(fields: [expenseId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  approvedBy User @relation("R12ExpenseSecondApprover", fields: [approvedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+}
+
+
+
+model R12AccountingPostingReview {
+  r12InvoiceAllocations R12SupplierInvoiceAllocation[]
+  pettyCashAdjustment R12PettyCashAdjustment?
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  locationId String @db.Uuid
+  eventType String
+  sourceId String @db.Uuid
+  eventAt DateTime @db.Timestamp(3)
+  cutoverAt DateTime @db.Timestamp(3)
+  accountMap Json
+  lines Json @default("[]")
+  note String
+  preparedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  preparedBy User @relation("R12AccountingPreparer", fields: [preparedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  decision R12AccountingPostingDecision?
+
+  @@index([locationId, eventAt])
+  @@index([eventType, sourceId])
+}
+
+model R12AccountingPostingDecision {
+  reviewId String @id @db.Uuid
+  decision String
+  journalId String? @unique @db.Uuid
+  note String
+  decidedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  review R12AccountingPostingReview @relation(fields: [reviewId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  journal FinanceJournal? @relation(fields: [journalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  decidedBy User @relation("R12AccountingDecider", fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+}
+
+
+
+model R12PettyCashAdjustment {
+  countId String @id @db.Uuid
+  reviewId String @unique @db.Uuid
+  journalId String @unique @db.Uuid
+  locationId String @db.Uuid
+  amount Decimal @db.Decimal(18, 2)
+  previousBalance Decimal @db.Decimal(18, 2)
+  newBalance Decimal @db.Decimal(18, 2)
+  postedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  count R12PettyCashCount @relation(fields: [countId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  review R12AccountingPostingReview @relation(fields: [reviewId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  journal FinanceJournal @relation(fields: [journalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  postedBy User @relation("R12PettyCashAdjustmentPoster", fields: [postedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([locationId, createdAt])
+}
+
+
+model R12FinanceCompletionCase {
+  commercialCostAllocation R12F5ECostAllocation?
+  id String @id @db.Uuid
+  locationId String @db.Uuid
+  kind String
+  sourceType String?
+  sourceId String? @db.Uuid
+  candidateJournalId String? @db.Uuid
+  periodStart DateTime? @db.Date
+  periodEnd DateTime? @db.Date
+  documentReference String
+  note String
+  accountMap Json @default("{}")
+  snapshot Json @default("[]")
+  preparedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  preparedBy User @relation("R12CompletionPreparer", fields: [preparedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  candidateJournal FinanceJournal? @relation("R12CompletionCandidateJournal", fields: [candidateJournalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  decision R12FinanceCompletionDecision?
+
+  @@index([locationId, createdAt])
+}
+
+model R12FinanceCompletionDecision {
+  caseId String @id @db.Uuid
+  decision String
+  note String
+  documentReference String
+  journalId String? @unique @db.Uuid
+  decidedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  completionCase R12FinanceCompletionCase @relation(fields: [caseId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  journal FinanceJournal? @relation("R12CompletionPostedJournal", fields: [journalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  decidedBy User @relation("R12CompletionDecider", fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+}
+
+
+model R12SupplierInvoiceAllocation {
+  reviewId       String @db.Uuid
+  invoiceLineId  String @db.Uuid
+  receiptLineId  String @db.Uuid
+  quantity       Int
+  grossAmount    Decimal @db.Decimal(18,2)
+  taxAmount      Decimal @db.Decimal(18,2)
+  discountAmount Decimal @db.Decimal(18,2)
+  createdAt      DateTime @default(now()) @db.Timestamp(3)
+
+  review R12AccountingPostingReview @relation(fields:[reviewId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  invoiceLine ProcurementSupplierInvoiceLine @relation(fields:[invoiceLineId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  receiptLine ProcurementGoodsReceiptLine @relation(fields:[receiptLineId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+
+  @@id([reviewId,invoiceLineId,receiptLineId])
+  @@index([receiptLineId])
+  @@index([invoiceLineId])
+}
+
+
+model R12CommercialDocument {
+  id              String   @id @db.Uuid
+  kind            String
+  parentId        String   @db.Uuid
+  parentJournalId String   @db.Uuid
+  locationId      String   @db.Uuid
+  orderId         String   @db.Uuid
+  partyKey        String
+  beneficiary     String
+  amount          Decimal  @db.Decimal(14,2)
+  reference       String
+  evidenceReference String
+  note            String
+  economicAt      DateTime @db.Timestamp(3)
+  recordedById    String   @db.Uuid
+  createdAt       DateTime @default(now()) @db.Timestamp(3)
+  voidedById      String?  @db.Uuid
+  voidedAt        DateTime? @db.Timestamp(3)
+  voidReason      String?
+
+  parentJournal FinanceJournal @relation(fields:[parentJournalId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  location Location @relation(fields:[locationId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  recordedBy User @relation("R12CommercialRecorder", fields:[recordedById], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  voidedBy User? @relation("R12CommercialVoider", fields:[voidedById], references:[id], onDelete:Restrict, onUpdate:NoAction)
+
+  @@index([locationId,economicAt])
+  @@index([parentJournalId])
+}
+
+
+model R12F5ECostAllocation {
+  caseId          String   @id @db.Uuid
+  sourceType      String
+  sourceId        String   @db.Uuid
+  invoiceId       String   @db.Uuid
+  locationId      String   @db.Uuid
+  sourceJournalId String   @db.Uuid
+  amount          Decimal  @db.Decimal(14,2)
+  clearingRole    String
+  clearingCode    String
+  cogsCode        String
+  direction       String
+  proof           Json
+  authorizedById  String   @db.Uuid
+  authorizedAt    DateTime @db.Timestamp(3)
+
+  financeCase R12FinanceCompletionCase @relation(fields:[caseId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+
+  @@unique([sourceType,sourceId,locationId], map:"r12_f5e_source_unique")
+  @@index([invoiceId])
 }

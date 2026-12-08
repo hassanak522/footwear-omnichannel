@@ -1,4 +1,10 @@
 import {
+ inventoryPosition,
+ enrichRetailBalances
+} from './retail-availability';
+// R12_FINAL_POS_AVAILABILITY
+
+import {
  validateManualDiscountFinancials
 } from './pos-discount-financial';
 
@@ -1687,10 +1693,18 @@ const outstanding=
      `;
 
      const variant=await tx.productVariant.findUnique({
-      where:{id:line.variantId}
+      where:{id:line.variantId},
+      include:{product:true}
      });
 
-     if(!variant||!variant.active){
+     if(
+      !variant||
+      !variant.active||
+      !variant.product.active||
+      !['FOOTWEAR','ACCESSORY'].includes(
+       variant.product.enterpriseItemClass
+      )
+     ){
       throw new BadRequestException(
        `Inactive or missing variant ${line.variantId}`
       );
@@ -1705,13 +1719,14 @@ const outstanding=
       }
      });
 
-     const available=balance
-      ?balance.onHand-
-       balance.reservedOnline-
-       balance.reservedReplenish-balance.reservedOffline-
-       balance.quarantined-
-       balance.safetyBuffer
-      :0;
+     const offlinePosition=balance
+      ?await inventoryPosition(tx,balance)
+      :null;
+
+     const available=
+      offlinePosition?.integrityValid
+       ?offlinePosition.retailAvailable
+       :0;
 
      if(!balance||available<line.quantity){
       throw new ConflictException(
@@ -2861,16 +2876,24 @@ const closedAt=new Date();
   if(new Set(dto.lines.map(l=>l.variantId)).size!==dto.lines.length)throw new BadRequestException('Duplicate variants');
   const ids=dto.lines.map(l=>l.variantId);
   const [variants,balances]=await Promise.all([
-   this.db.productVariant.findMany({where:{id:{in:ids}},select:{id:true,active:true,price:true}}),
+   this.db.productVariant.findMany({where:{id:{in:ids}},select:{id:true,active:true,price:true,product:{select:{active:true,enterpriseItemClass:true}}}}),
    this.db.stockBalance.findMany({where:{locationId:dto.locationId,variantId:{in:ids}}})
   ]);
+  const retailBalances=await enrichRetailBalances(
+   this.db,balances
+  );
+
   const lines=dto.lines.map(l=>{
    const v=variants.find(v=>v.id===l.variantId);
-   const b=balances.find(b=>b.variantId===l.variantId);
-   const available=b?b.onHand-b.reservedOnline-b.reservedReplenish-b.reservedOffline-b.quarantined-b.safetyBuffer:0;
+   const b=retailBalances.find(b=>b.variantId===l.variantId);
+
+   const available=
+    b&&b.integrityValid
+     ?b.retailAvailable
+     :0;
    const catalogCents=v?Math.round(v.price.toNumber()*100):null;
    const submittedCents=Math.round(l.unitPrice*100);
-   const issues=[...(!v||!v.active?['UNKNOWN_OR_INACTIVE_VARIANT']:[]),
+   const issues=[...(!v||!v.active||!v.product.active||!['FOOTWEAR','ACCESSORY'].includes(v.product.enterpriseItemClass)?['UNKNOWN_OR_INACTIVE_VARIANT']:[]),
     ...(catalogCents!==null&&catalogCents!==submittedCents?['PRICE_CHANGED']:[]),
     ...(available<l.quantity?['INSUFFICIENT_SELLABLE_STOCK']:[])];
    return {variantId:l.variantId,quantity:l.quantity,submittedUnitPrice:l.unitPrice,
@@ -3158,10 +3181,10 @@ const closedAt=new Date();
 
      const variant=await tx.productVariant.findUnique({
       where:{id:line.variantId},
-      include:{product:{select:{active:true}}}
+      include:{product:{select:{active:true,enterpriseItemClass:true}}}
      });
 
-     if(!variant||!variant.active||!variant.product.active)
+     if(!variant||!variant.active||!variant.product.active||!['FOOTWEAR','ACCESSORY'].includes(variant.product.enterpriseItemClass))
       throw new ConflictException('Variant inactive');
 
      const priceCents=toCents(variant.price);
@@ -3194,12 +3217,11 @@ const closedAt=new Date();
       update:{}
      });
 
-     const available=
-      balance.onHand-
-      balance.reservedOnline-
-      balance.reservedReplenish-balance.reservedOffline-
-      balance.quarantined-
-      balance.safetyBuffer;
+     const retailPosition=await inventoryPosition(tx,balance);
+
+     const available=retailPosition.integrityValid
+      ?retailPosition.retailAvailable
+      :0;
 
      if(available<line.quantity)
       throw new ConflictException('Insufficient branch stock');
@@ -3623,12 +3645,37 @@ const closedAt=new Date();
    const lines=[] as {variantId:string;quantity:number;grossCents:number;priceCents:number;balanceId:string;unitCostAtSale:Prisma.Decimal|null}[];
    for(const line of [...dto.lines].sort((a,b)=>a.variantId.localeCompare(b.variantId))){
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${device.locationId+':'+line.variantId}))`;
-    const variant=await tx.productVariant.findUnique({where:{id:line.variantId}});
-    if(!variant?.active)throw new ConflictException('Variant inactive');
+    const variant=await tx.productVariant.findUnique({
+     where:{id:line.variantId},
+     include:{product:true}
+    });
+
+    if(
+     !variant?.active||
+     !variant.product.active||
+     !['FOOTWEAR','ACCESSORY'].includes(
+      variant.product.enterpriseItemClass
+     )
+    ){
+     throw new ConflictException(
+      'Variant inactive or non-trade'
+     );
+    }
     const priceCents=Math.round(variant.price.toNumber()*100);
     if(priceCents!==Math.round(line.unitPrice*100))throw new ConflictException('Price changed. Refresh cart before payment');
     const balance=await tx.stockBalance.upsert({where:{locationId_variantId:{locationId:device.locationId,variantId:line.variantId}},create:{locationId:device.locationId,variantId:line.variantId},update:{}});
-    if(balance.onHand-balance.reservedOnline-balance.reservedReplenish-balance.reservedOffline-balance.quarantined-balance.safetyBuffer<line.quantity)throw new ConflictException('Insufficient branch stock');
+    const retailStock=await inventoryPosition(
+     tx,balance
+    );
+
+    if(
+     !retailStock.integrityValid||
+     retailStock.retailAvailable<line.quantity
+    ){
+     throw new ConflictException(
+      'Insufficient eligible branch stock'
+     );
+    }
     lines.push({variantId:line.variantId,quantity:line.quantity,grossCents:priceCents*line.quantity,priceCents,balanceId:balance.id,unitCostAtSale:variant.cost});
    }
    const subtotal=lines.reduce((n,l)=>n+l.grossCents,0);
@@ -3917,7 +3964,33 @@ const closedAt=new Date();
    const balances:{variantId:string;id:string;onHand:number;reservedOnline:number;reservedReplenish:number;reservedOffline:number;quarantined:number;safetyBuffer:number}[]=[];
    for(const line of [...dto.lines].sort((a,b)=>a.variantId.localeCompare(b.variantId))){
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${device.locationId+':'+line.variantId}))`;
-    const variant=await tx.productVariant.findUnique({where:{id:line.variantId}});
+    const variant=await tx.productVariant.findUnique({
+     where:{id:line.variantId},
+     include:{product:true}
+    });
+
+    // R12: classification protection.
+    // Preserve existing offline authorization and
+    // payment recovery handling below this guard.
+
+    // R12_CHANNEL_SYNC_PROTECTION
+    if(
+     variant&&
+     !['FOOTWEAR','ACCESSORY'].includes(
+      variant.product.enterpriseItemClass
+     )
+    ){
+     if(offlineAuthorization){
+      throw new ConflictException(
+       'Offline classification conflict requires reconciliation'
+      );
+     }
+
+     conflictReason=
+      `Non-trade variant is not eligible for POS sales: ${line.variantId}`;
+
+     break;
+    }
 
     const allocation=offlineAuthorization?.allocations.find(
      item=>item.variantId===line.variantId
@@ -3952,22 +4025,32 @@ const closedAt=new Date();
      );
     }
 
-    // Opt-in server-authoritative price validation. No coupon/loyalty discount is accepted.
+    // Mandatory server-authoritative price validation. No coupon/loyalty discount is accepted.
     // An offline catalog with stale prices must be refreshed or reviewed; never silently reprice a paid sale.
-    if(!offlineAuthorization && process.env.POS_STRICT_CATALOG_PRICING==='true' && Math.round(variant.price.toNumber()*100)!==Math.round(line.unitPrice*100)){
+    if(!offlineAuthorization && Math.round(variant.price.toNumber()*100)!==Math.round(line.unitPrice*100)){
      throw new ConflictException(`Price mismatch for variant ${line.variantId}. Sale not accepted; reconcile payment and refresh catalog before retry.`);
     }
     const balance=await tx.stockBalance.upsert({where:{locationId_variantId:{locationId:device.locationId,variantId:line.variantId}},create:{locationId:device.locationId,variantId:line.variantId},update:{}});
     balances.push({...balance});
 
-if(
-     balance.onHand-
-     balance.reservedOnline-
-     balance.reservedReplenish-balance.reservedOffline-
-     balance.quarantined-
-     balance.safetyBuffer+
-     (offlineAuthorization?line.quantity:0)
-     <line.quantity
+const syncPosition=await inventoryPosition(tx,balance);
+
+    const authorizedOfflineCredit=
+     offlineAuthorization?line.quantity:0;
+
+    const syncAvailable=
+     syncPosition.physicalAvailable-
+     syncPosition.protectedUnits+
+     authorizedOfflineCredit;
+
+    if(
+     !syncPosition.integrityValid||
+     (!offlineAuthorization&&!syncPosition.tradeEligible)||
+     (
+      offlineAuthorization&&
+      balance.reservedOffline<line.quantity
+     )||
+     syncAvailable<line.quantity
     ){
      if(offlineAuthorization){
       throw new ConflictException(
@@ -9506,8 +9589,16 @@ const original=await tx.posSale.findUnique({
       include:{product:true}
      });
 
-     if(!variant?.active||!variant.product.active){
-      throw new ConflictException('Replacement variant inactive');
+     if(
+      !variant?.active||
+      !variant.product.active||
+      !['FOOTWEAR','ACCESSORY'].includes(
+       variant.product.enterpriseItemClass
+      )
+     ){
+      throw new ConflictException(
+       'Replacement variant inactive or non-trade'
+      );
      }
 
      const balance=await tx.stockBalance.findUnique({
@@ -9523,12 +9614,11 @@ const original=await tx.posSale.findUnique({
       throw new ConflictException('Replacement stock unavailable');
      }
 
-     const available=
-      balance.onHand-
-      balance.reservedOnline-
-      balance.reservedReplenish-balance.reservedOffline-
-      balance.quarantined-
-      balance.safetyBuffer;
+     const retailPosition=await inventoryPosition(tx,balance);
+
+     const available=retailPosition.integrityValid
+      ?retailPosition.retailAvailable
+      :0;
 
      if(available<line.quantity){
       throw new ConflictException(

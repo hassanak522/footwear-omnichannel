@@ -114,12 +114,28 @@ export default function WarehouseInventory() {
     return () => { active = false; };
   }, [warehouseId, reload]);
 
-  const getSellable = useCallback((b: Balance) =>
-    b.onHand -
-    b.quarantined -
-    b.reservedOnline -
-    b.reservedReplenish -
-    b.safetyBuffer, []);
+  const getSellable = useCallback((b:Balance) => {
+    const position=b as Balance & {
+      retailAvailable?:number;
+      integrityValid?:boolean;
+      tradeEligible?:boolean;
+    };
+
+    if(position.integrityValid===false){
+      return -1;
+    }
+
+    if(
+      position.integrityValid!==true||
+      position.tradeEligible!==true||
+      typeof position.retailAvailable!=='number'||
+      !Number.isSafeInteger(position.retailAvailable)
+    ){
+      return 0;
+    }
+
+    return Math.max(0,position.retailAvailable);
+  }, []);
 
   const hasIssue = useCallback((b: Balance) =>
     b.onHand < 0 ||

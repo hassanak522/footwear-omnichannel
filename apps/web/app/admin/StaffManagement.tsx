@@ -24,7 +24,12 @@ const roleOptions = [
  {code:'BRANCH_MANAGER',name:'Branch Manager'},
  {code:'CASHIER',name:'Cashier'},
  {code:'FINANCE_OFFICER',name:'Finance Officer'},
- {code:'FINANCE_MANAGER',name:'Finance Manager'}
+ {code:'FINANCE_MANAGER',name:'Finance Manager'},
+ {code:'WHOLESALE_MANAGER',name:'Wholesale Manager'},
+ {code:'WHOLESALE_OFFICER',name:'Wholesale Officer'},
+ {code:'PROCUREMENT_MANAGER',name:'Procurement Manager'},
+ {code:'PROCUREMENT_OFFICER',name:'Procurement Officer'},
+ {code:'EXPENSE_OFFICER',name:'Expense Officer'}
 ];
 
 const emptyForm = {
@@ -96,12 +101,26 @@ export default function StaffManagement(){
   'FINANCE_MANAGER'
  ].includes(form.role);
 
+  const enterpriseRole=[
+  'WHOLESALE_MANAGER',
+  'WHOLESALE_OFFICER',
+  'PROCUREMENT_MANAGER',
+  'PROCUREMENT_OFFICER',
+  'EXPENSE_OFFICER'
+ ].includes(form.role);
+
  const availableLocations=locations.filter(l=>
   l.active!==false &&
-  l.type===(
-   form.role==='WAREHOUSE_MANAGER'||financeRole
-    ?'WAREHOUSE'
-    :'BRANCH'
+  (
+   form.role==='EXPENSE_OFFICER'
+    ?['BRANCH','WAREHOUSE'].includes(l.type)
+    :l.type===(
+     form.role==='WAREHOUSE_MANAGER'||
+     financeRole||
+     enterpriseRole
+      ?'WAREHOUSE'
+      :'BRANCH'
+    )
   )
  );
 
@@ -222,7 +241,7 @@ export default function StaffManagement(){
    </div>
 
    <p>
-    Manage warehouse, branch, cashier and dedicated
+    Manage warehouse, branch, cashier, wholesale, procurement, expense and dedicated
     finance staff accounts.
    </p>
 
@@ -385,7 +404,27 @@ export default function StaffManagement(){
       It does not grant warehouse management authority.
      </div>}
 
-     {editing&&<label>Status
+          {enterpriseRole&&<div style={{
+      padding:12,
+      borderRadius:8,
+      background:'#f0fdfa',
+      color:'#0f766e',
+      fontSize:13
+     }}>
+      <strong>Dedicated enterprise account</strong>
+      <p>
+       {form.role==='EXPENSE_OFFICER'
+        ?'Expense accounts are assigned to a branch or warehouse.'
+        :'Wholesale and procurement accounts require a warehouse assignment.'}
+      </p>
+      <small>
+       This role does not grant POS, general
+       administration or unrelated operational
+       permissions. Dedicated portal access depends
+       on the corresponding module being released.
+      </small>
+     </div>}
+{editing&&<label>Status
       <select value={form.status} onChange={e=>update('status',e.target.value)}>
        <option value="ACTIVE">Active</option>
        <option value="DISABLED">Disabled</option>

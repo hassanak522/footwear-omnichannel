@@ -166,6 +166,55 @@ export class JwtAuthGuard extends AuthGuard('jwt'){
    role==='FINANCE_MANAGER'
   )??false;
 
+  // R12_DEDICATED_ENTERPRISE_AUTHORIZATION
+  const enterpriseRoles=[
+   'WHOLESALE_MANAGER',
+   'WHOLESALE_OFFICER',
+   'PROCUREMENT_MANAGER',
+   'PROCUREMENT_OFFICER',
+   'EXPENSE_OFFICER'
+  ];
+
+  const enterpriseAccount=user?.roles.some(
+   role=>enterpriseRoles.includes(role)
+  )??false;
+
+  if(enterpriseAccount){
+
+   // R12: dedicated operational accounts must have
+   // exactly one role and cannot inherit unrelated privileges.
+   if(user.roles.length!==1){
+    throw new ForbiddenException(
+     'Mixed enterprise account privileges are prohibited'
+    );
+   }
+
+   if(
+    ctx.getClass()===AuthController&&
+    ctx.getHandler()===AuthController.prototype.session
+   ){
+    return true;
+   }
+
+   const enterpriseRequired=
+    new Reflector().getAllAndOverride<string[]>(
+     'roles',
+     [ctx.getHandler(),ctx.getClass()]
+    );
+
+   const enterpriseAuthorized=
+    enterpriseRequired?.some(role=>
+     enterpriseRoles.includes(role)&&
+     user.roles.includes(role)
+    )??false;
+
+   if(!enterpriseAuthorized){
+    throw new ForbiddenException(
+     'Dedicated enterprise endpoint authorization required'
+    );
+   }
+  }
+
   if(!financeAccount){
    return true;
   }

@@ -7,7 +7,8 @@ const groups = [
  {
   label:"Overview",
   links:[
-   {href:"/admin/finance-command-center",label:"Finance overview"}
+   {href:"/admin/finance-command-center",label:"Finance overview"},
+   {href:"/admin/accounting-integration",label:"Enterprise accounting"}
   ]
  },
  {
@@ -21,6 +22,7 @@ const groups = [
   label:"Cash & shifts",
   links:[
    {href:"/admin/retail-finance",label:"Branch finance"},
+   {href:"/admin/expenses",label:"Expenses and petty cash"},
    {href:"/admin/retail",label:"Retail operations"}
   ]
  },

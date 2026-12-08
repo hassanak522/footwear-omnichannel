@@ -1,0 +1,866 @@
+'use client';
+
+import React,{useEffect,useState} from 'react';
+import ExecutionWorkspace from './ExecutionWorkspace';
+import PurchaseConversion from './PurchaseConversion';
+
+const navy='#172b3a';
+const teal='#0f766e';
+
+const panel:React.CSSProperties={
+ background:'#fff',
+ border:'1px solid #e2e8f0',
+ borderRadius:10,
+ padding:20,
+ marginBottom:16
+};
+
+const input:React.CSSProperties={
+ padding:10,
+ border:'1px solid #cbd5e1',
+ borderRadius:6,
+ minWidth:0,
+ width:'100%',
+ boxSizing:'border-box'
+};
+
+const button:React.CSSProperties={
+ background:teal,
+ color:'#fff',
+ padding:'10px 16px',
+ border:0,
+ borderRadius:6,
+ cursor:'pointer',
+ fontWeight:600
+};
+
+const fieldGrid:React.CSSProperties={
+ display:'grid',
+ gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',
+ gap:12
+};
+
+async function api(path:string,body?:unknown){
+ const response=await fetch('/api/v1/procurement/'+path,{
+  credentials:'same-origin',
+  cache:'no-store',
+  ...(body!==undefined?{
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify(body)
+  }:{})
+ });
+
+ const data=await response.json();
+
+ if(!response.ok){
+  throw new Error(
+   Array.isArray(data.message)
+    ?data.message.join('; ')
+    :data.message||'Procurement request failed'
+  );
+ }
+
+ return data;
+}
+
+function Field({
+ label,value,onChange,type='text'
+}:{
+ label:string;
+ value:any;
+ onChange:(value:string)=>void;
+ type?:string;
+}){
+ return <label style={{display:'grid',gap:5,fontSize:13}}>
+  <span>{label}</span>
+  <input style={input} type={type}
+   value={value??''}
+   onChange={e=>onChange(e.target.value)}/>
+ </label>;
+}
+
+function Select({
+ label,value,onChange,options
+}:{
+ label:string;
+ value:string;
+ onChange:(value:string)=>void;
+ options:{value:string;label:string}[];
+}){
+ return <label style={{display:'grid',gap:5,fontSize:13}}>
+  <span>{label}</span>
+  <select style={input} value={value}
+   onChange={e=>onChange(e.target.value)}>
+   <option value="">Select</option>
+   {options.map(option=>
+    <option key={option.value} value={option.value}>
+     {option.label}
+    </option>
+   )}
+  </select>
+ </label>;
+}
+
+function DataTable({
+ headers,rows
+}:{
+ headers:string[];
+ rows:React.ReactNode[][];
+}){
+ return <div style={{overflowX:'auto'}}>
+  <table style={{
+   width:'100%',borderCollapse:'collapse',fontSize:13
+  }}>
+   <thead>
+    <tr style={{background:'#f1f5f9'}}>
+     {headers.map(h=>
+      <th key={h} style={{padding:12,textAlign:'left'}}>{h}</th>
+     )}
+    </tr>
+   </thead>
+   <tbody>
+    {rows.map((row,i)=>
+     <tr key={i}>
+      {row.map((cell,j)=>
+       <td key={j} style={{
+        padding:12,borderBottom:'1px solid #e2e8f0'
+       }}>{cell}</td>
+      )}
+     </tr>
+    )}
+   </tbody>
+  </table>
+  {!rows.length&&<p>No records available.</p>}
+ </div>;
+}
+
+const blankSupplier={
+ code:'',
+ name:'',
+ category:'UNCLASSIFIED',
+ phone:'',
+ email:''
+};
+
+const blankLine={
+ variantId:'',
+ quantity:'1',
+ estimatedUnitCost:'0'
+};
+
+export default function ProcurementPage(){
+
+ const [session,setSession]=useState<any>(null);
+ const [locations,setLocations]=useState<any[]>([]);
+ const [catalog,setCatalog]=useState<any[]>([]);
+ const [suppliers,setSuppliers]=useState<any[]>([]);
+ const [contracts,setContracts]=useState<any[]>([]);
+ const [requests,setRequests]=useState<any[]>([]);
+ const [scorecards,setScorecards]=useState<any[]>([]);
+ const [reorder,setReorder]=useState<any[]>([]);
+
+ const [tab,setTab]=useState('Requisitions');
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState('');
+ const [notice,setNotice]=useState('');
+
+ const [supplier,setSupplier]=useState<any>(blankSupplier);
+ const [profile,setProfile]=useState<any>(null);
+
+ const [warehouse,setWarehouse]=useState('');
+ const [target,setTarget]=useState('12');
+
+ const [requestId,setRequestId]=useState('');
+ const [request,setRequest]=useState({
+  requestingLocationId:'',
+  destinationLocationId:'',
+  supplierId:'',
+  purpose:'OPERATIONAL_SUPPLIES',
+  reason:'',
+  requiredBy:''
+ });
+
+ const [lines,setLines]=useState<any[]>([{...blankLine}]);
+
+ const [contract,setContract]=useState({
+  supplierId:'',
+  code:'',
+  title:'',
+  startsAt:'',
+  endsAt:'',
+  paymentDays:'30',
+  advancePercentage:'0',
+  rebatePercentage:'0',
+  minimumOrderValue:'0',
+  notes:''
+ });
+
+ const [contractLines,setContractLines]=useState<any[]>([{
+  variantId:'',
+  unitCost:'0',
+  minimumQuantity:'1',
+  orderMultiple:'1',
+  leadTimeDays:'0'
+ }]);
+
+ const [decision,setDecision]=useState<any>(null);
+ const [decisionReason,setDecisionReason]=useState('');
+ const [activation,setActivation]=useState('');
+ const [activationReason,setActivationReason]=useState('');
+
+ const commercialAccess=!!session?.roles?.some(
+  (r:string)=>[
+   'SUPER_ADMIN','PROCUREMENT_MANAGER','PROCUREMENT_OFFICER'
+  ].includes(r)
+ );
+
+ async function refresh(){
+  const s=await api('session');
+  setSession(s);
+
+  const [l,c,r]=await Promise.all([
+   api('locations'),
+   api('catalog'),
+   api('requisitions')
+  ]);
+
+  setLocations(l);
+  setCatalog(c);
+  setRequests(r);
+
+  if(s.roles.some((role:string)=>[
+   'SUPER_ADMIN','PROCUREMENT_MANAGER','PROCUREMENT_OFFICER'
+  ].includes(role))){
+   const [sup,con,sc]=await Promise.all([
+    api('suppliers'),
+    api('contracts'),
+    api('scorecards')
+   ]);
+
+   setSuppliers(sup);
+   setContracts(con);
+   setScorecards(sc.rows);
+  }
+ }
+
+ async function run(
+  operation:()=>Promise<any>,
+  message:string,
+  reload=true
+ ){
+  setBusy(true);
+  setError('');
+  setNotice('');
+
+  try{
+   await operation();
+   if(reload)await refresh();
+   setNotice(message);
+  }catch(e){
+   setError(e instanceof Error?e.message:String(e));
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ useEffect(()=>{
+  setRequestId(crypto.randomUUID());
+  run(async()=>{},'Procurement workspace loaded');
+ },[]);
+
+ const locationOptions=locations.map(l=>({
+  value:l.id,label:l.code+' - '+l.name
+ }));
+
+ const supplierOptions=suppliers
+  .filter(s=>s.active&&!s.procurementBlocked)
+  .map(s=>({value:s.id,label:s.code+' - '+s.name}));
+
+ const variantOptions=catalog.map(v=>({
+  value:v.id,
+  label:v.sku+' - '+v.product.title+' / '+v.size+' / '+v.color
+ }));
+
+ const total=lines.reduce(
+  (sum,line)=>sum+
+   Number(line.quantity||0)*Number(line.estimatedUnitCost||0),0
+ );
+
+ function changeLine(index:number,key:string,value:string){
+  setLines(previous=>previous.map(
+   (line,i)=>i===index?{...line,[key]:value}:line
+  ));
+ }
+
+ function changeContractLine(
+  index:number,key:string,value:string
+ ){
+  setContractLines(previous=>previous.map(
+   (line,i)=>i===index?{...line,[key]:value}:line
+  ));
+ }
+
+ const executionAccess=!!session?.roles?.some(
+  (role:string)=>[
+   'SUPER_ADMIN',
+   'PROCUREMENT_MANAGER',
+   'PROCUREMENT_OFFICER',
+   'WAREHOUSE_MANAGER'
+  ].includes(role)
+ );
+
+ const tabs=[
+  ...(commercialAccess
+   ?['Requisitions','Suppliers','Rate contracts','Reorder','Scorecards']
+   :['Requisitions']),
+  ...(executionAccess?['Purchase execution']:[])
+ ];
+
+ return <main style={{
+  minHeight:'100vh',
+  background:'#f5f7fa',
+  color:'#1e293b',
+  fontFamily:'Inter,Segoe UI,Arial,sans-serif'
+ }}>
+  <header style={{
+   background:navy,color:'#fff',padding:'22px 28px'
+  }}>
+   <div style={{
+    display:'flex',justifyContent:'space-between',gap:12,
+    alignItems:'center',flexWrap:'wrap'
+   }}>
+    <div>
+     <div style={{fontSize:12,letterSpacing:2}}>WALKIFY</div>
+     <h1 style={{margin:'6px 0'}}>Procurement workspace</h1>
+     <div style={{fontSize:13,color:'#cbd5e1'}}>
+      Suppliers, commercial contracts and purchase approvals
+     </div>
+    </div>
+    <button style={button} disabled={busy}
+     onClick={()=>run(async()=>{},'Workspace refreshed')}>
+     Refresh
+    </button>
+   </div>
+  </header>
+
+  <div style={{maxWidth:1500,margin:'auto',padding:24}}>
+
+   {error&&<div role="alert" style={{
+    ...panel,color:'#b91c1c',borderColor:'#fecaca'
+   }}>{error}</div>}
+
+   {notice&&<div role="status" style={{
+    ...panel,color:'#15803d'
+   }}>{notice}</div>}
+
+   {!session&&<p>Sign in with an authorized procurement account.</p>}
+
+   {session&&<>
+    <div style={{
+     display:'flex',gap:8,flexWrap:'wrap',marginBottom:20
+    }}>
+     {tabs.map(name=>
+      <button key={name} style={{
+       ...button,
+       background:tab===name?teal:'#fff',
+       color:tab===name?'#fff':navy,
+       border:'1px solid #cbd5e1'
+      }} onClick={()=>setTab(name)}>{name}</button>
+     )}
+    </div>
+
+    <div style={fieldGrid}>
+     {[
+      ['Requisitions',requests.length],
+      ['Awaiting approval',requests.filter(
+       r=>['SUBMITTED','MANAGER_APPROVED'].includes(r.status)
+      ).length],
+      ['Approved',requests.filter(r=>r.status==='APPROVED').length],
+      ['Active contracts',contracts.filter(
+       c=>c.status==='ACTIVE'&&new Date(c.endsAt)>new Date()
+      ).length]
+     ].map(([label,value])=>
+      <div key={label} style={panel}>
+       <div style={{fontSize:13,color:'#64748b'}}>{label}</div>
+       <strong style={{fontSize:28,color:navy}}>{value}</strong>
+      </div>
+     )}
+    </div>
+
+    {tab==='Purchase execution'&&executionAccess&&
+     <>
+      <PurchaseConversion
+       requests={requests}
+       contracts={contracts}
+       roles={session.roles}
+      />
+      <ExecutionWorkspace roles={session.roles}/>
+     </>
+    }
+
+    {tab==='Requisitions'&&<>
+     <section style={panel}>
+      <h2>Create purchase requisition</h2>
+
+      <div style={fieldGrid}>
+       <Select label="Requesting location"
+        value={request.requestingLocationId}
+        options={locationOptions}
+        onChange={v=>setRequest({...request,requestingLocationId:v})}/>
+
+       <Select label="Destination location"
+        value={request.destinationLocationId}
+        options={locationOptions}
+        onChange={v=>setRequest({...request,destinationLocationId:v})}/>
+
+       <Select label="Procurement purpose"
+        value={request.purpose}
+        options={session.purposes.map((p:string)=>({
+         value:p,label:p.replaceAll('_',' ')
+        }))}
+        onChange={v=>setRequest({...request,purpose:v})}/>
+
+       {commercialAccess&&<Select label="Supplier (optional)"
+        value={request.supplierId}
+        options={supplierOptions}
+        onChange={v=>setRequest({...request,supplierId:v})}/>}
+
+       <Field label="Required by" type="date"
+        value={request.requiredBy}
+        onChange={v=>setRequest({...request,requiredBy:v})}/>
+
+       <Field label="Business justification"
+        value={request.reason}
+        onChange={v=>setRequest({...request,reason:v})}/>
+      </div>
+
+      <h3>SKU requirements</h3>
+
+      {lines.map((line,index)=>
+       <div key={index} style={{
+        ...fieldGrid,marginBottom:12,alignItems:'end'
+       }}>
+        <Select label="Variant"
+         value={line.variantId}
+         options={variantOptions}
+         onChange={v=>changeLine(index,'variantId',v)}/>
+
+        <Field label="Quantity" type="number"
+         value={line.quantity}
+         onChange={v=>changeLine(index,'quantity',v)}/>
+
+        <Field label="Estimated unit cost (PKR)" type="number"
+         value={line.estimatedUnitCost}
+         onChange={v=>changeLine(index,'estimatedUnitCost',v)}/>
+
+        <button style={{...button,background:'#64748b'}}
+         disabled={lines.length===1||busy}
+         onClick={()=>setLines(
+          lines.filter((_,i)=>i!==index)
+         )}>Remove</button>
+       </div>
+      )}
+
+      <button style={button} disabled={busy}
+       onClick={()=>setLines([...lines,{...blankLine}])}>
+       Add SKU
+      </button>
+
+      <h3>Estimated total: PKR {total.toLocaleString('en-PK',{
+       minimumFractionDigits:2,maximumFractionDigits:2
+      })}</h3>
+
+      <button style={button} disabled={busy||!requestId}
+       onClick={()=>run(async()=>{
+        await api('requisitions',{
+         ...request,
+         requestId,
+         lines:lines.map(line=>({
+          ...line,
+          quantity:Number(line.quantity)
+         }))
+        });
+
+        setRequestId(crypto.randomUUID());
+        setLines([{...blankLine}]);
+        setRequest(previous=>({...previous,reason:''}));
+       },'Purchase requisition created')}>
+       Save requisition
+      </button>
+     </section>
+
+     <section style={panel}>
+      <h2>Purchase requisition register</h2>
+
+      <DataTable headers={[
+       'Reference','Location','Purpose','Amount (PKR)',
+       'Status','Actions'
+      ]} rows={requests.map(r=>[
+       r.reference,
+       r.requestingLocation?.name,
+       r.purpose,
+       Number(r.estimatedTotal).toLocaleString('en-PK'),
+       r.status,
+       <div key={r.id} style={{display:'flex',gap:6}}>
+        {r.status==='DRAFT'&&
+         <button style={button} disabled={busy}
+          onClick={()=>run(
+           ()=>api('requisitions/'+r.id+'/submit',{
+            expectedVersion:r.version
+           }),
+           'Requisition submitted'
+          )}>Submit</button>}
+
+        {session.canApprove&&
+         ['SUBMITTED','MANAGER_APPROVED'].includes(r.status)&&
+         <button style={button} disabled={busy}
+          onClick={()=>{
+           setDecision({
+            id:r.id,
+            expectedVersion:r.version,
+            requestId:crypto.randomUUID()
+           });
+           setDecisionReason('');
+          }}>Review</button>}
+       </div>
+      ])}/>
+
+      {decision&&<div style={{...panel,marginTop:16}}>
+       <h3>Independent approval decision</h3>
+
+       <Field label="Decision justification"
+        value={decisionReason}
+        onChange={setDecisionReason}/>
+
+       <div style={{display:'flex',gap:8,marginTop:12}}>
+        {['APPROVE','REJECT'].map(value=>
+         <button key={value}
+          style={{
+           ...button,
+           background:value==='REJECT'?'#b91c1c':teal
+          }}
+          disabled={busy}
+          onClick={()=>run(async()=>{
+           await api('requisitions/'+decision.id+'/decision',{
+            ...decision,
+            decision:value,
+            reason:decisionReason
+           });
+           setDecision(null);
+          },'Approval decision recorded')}>
+          {value}
+         </button>
+        )}
+        <button style={button}
+         onClick={()=>setDecision(null)}>Close</button>
+       </div>
+      </div>}
+     </section>
+    </>}
+
+    {tab==='Suppliers'&&<>
+     {session.canManageCommercial&&<section style={panel}>
+      <h2>Register supplier</h2>
+      <div style={fieldGrid}>
+       {['code','name','phone','email'].map(key=>
+        <Field key={key} label={key}
+         value={supplier[key]}
+         onChange={v=>setSupplier({...supplier,[key]:v})}/>
+       )}
+
+       <Select label="Supplier category"
+        value={supplier.category}
+        options={session.categories.map((c:string)=>({
+         value:c,label:c.replaceAll('_',' ')
+        }))}
+        onChange={v=>setSupplier({...supplier,category:v})}/>
+      </div>
+      <button style={{...button,marginTop:12}} disabled={busy}
+       onClick={()=>run(async()=>{
+        await api('suppliers',supplier);
+        setSupplier(blankSupplier);
+       },'Supplier registered')}>
+       Create supplier
+      </button>
+     </section>}
+
+     <section style={panel}>
+      <h2>Supplier commercial register</h2>
+      <DataTable headers={[
+       'Code','Supplier','Category','Payment days',
+       'Lead time','Status','Action'
+      ]} rows={suppliers.map(s=>[
+       s.code,s.name,s.procurementCategory,s.paymentDays,
+       s.leadTimeDays,
+       s.procurementBlocked?'BLOCKED':s.active?'ACTIVE':'INACTIVE',
+       session.canManageCommercial?
+        <button key={s.id} style={button}
+         onClick={()=>setProfile({
+          ...s,
+          category:s.procurementCategory,
+          expectedVersion:s.procurementVersion,
+          blockReason:s.procurementBlockReason||'',
+          reason:''
+         })}>Edit profile</button>:null
+      ])}/>
+     </section>
+
+     {profile&&<section style={panel}>
+      <h2>Commercial profile: {profile.name}</h2>
+
+      <div style={fieldGrid}>
+       {[
+        'name','legalName','registrationNumber','ntn','strn',
+        'phone','email','address','city','contactPerson',
+        'paymentDays','leadTimeDays','minimumOrderValue',
+        'advancePercentage','reason','blockReason'
+       ].map(key=>
+        <Field key={key} label={key}
+         value={profile[key]}
+         onChange={v=>setProfile({...profile,[key]:v})}/>
+       )}
+
+       <Select label="Category"
+        value={profile.category}
+        options={session.categories.map((c:string)=>({
+         value:c,label:c
+        }))}
+        onChange={v=>setProfile({...profile,category:v})}/>
+
+       <label>
+        <input type="checkbox"
+         checked={profile.procurementBlocked}
+         onChange={e=>setProfile({
+          ...profile,procurementBlocked:e.target.checked
+         })}/>
+        Block procurement
+       </label>
+      </div>
+
+      <div style={{display:'flex',gap:8,marginTop:16}}>
+       <button style={button} disabled={busy}
+        onClick={()=>run(async()=>{
+         await api('suppliers/'+profile.id+'/profile',{
+          ...profile,
+          paymentDays:Number(profile.paymentDays),
+          leadTimeDays:Number(profile.leadTimeDays),
+          minimumOrderValue:String(profile.minimumOrderValue),
+          advancePercentage:String(profile.advancePercentage)
+         });
+         setProfile(null);
+        },'Commercial profile updated')}>Save profile</button>
+
+       <button style={button}
+        onClick={()=>setProfile(null)}>Close</button>
+      </div>
+     </section>}
+    </>}
+
+    {tab==='Rate contracts'&&<>
+     {session.canManageCommercial&&<section style={panel}>
+      <h2>Create rate contract</h2>
+
+      <div style={fieldGrid}>
+       <Select label="Supplier"
+        value={contract.supplierId}
+        options={supplierOptions}
+        onChange={v=>setContract({...contract,supplierId:v})}/>
+
+       {[
+        'code','title','startsAt','endsAt','paymentDays',
+        'advancePercentage','rebatePercentage',
+        'minimumOrderValue','notes'
+       ].map(key=>
+        <Field key={key} label={key}
+         type={['startsAt','endsAt'].includes(key)?'date':'text'}
+         value={(contract as any)[key]}
+         onChange={v=>setContract({...contract,[key]:v})}/>
+       )}
+      </div>
+
+      <h3>Contract rates and quantity tiers</h3>
+
+      {contractLines.map((line,index)=>
+       <div key={index} style={{
+        ...fieldGrid,marginBottom:12
+       }}>
+        <Select label="Variant" value={line.variantId}
+         options={variantOptions}
+         onChange={v=>changeContractLine(index,'variantId',v)}/>
+
+        {[
+         'unitCost','minimumQuantity','orderMultiple','leadTimeDays'
+        ].map(key=>
+         <Field key={key} label={key}
+          value={line[key]}
+          onChange={v=>changeContractLine(index,key,v)}/>
+        )}
+
+        <button style={button}
+         disabled={busy||contractLines.length===1}
+         onClick={()=>setContractLines(
+          contractLines.filter((_,i)=>i!==index)
+         )}>Remove</button>
+       </div>
+      )}
+
+      <div style={{display:'flex',gap:8}}>
+       <button style={button} disabled={busy}
+        onClick={()=>setContractLines([
+         ...contractLines,{
+          variantId:'',unitCost:'0',
+          minimumQuantity:'1',orderMultiple:'1',leadTimeDays:'0'
+         }
+        ])}>Add rate tier</button>
+
+       <button style={button} disabled={busy}
+        onClick={()=>run(async()=>{
+         await api('contracts',{
+          ...contract,
+          paymentDays:Number(contract.paymentDays),
+          lines:contractLines.map(line=>({
+           ...line,
+           minimumQuantity:Number(line.minimumQuantity),
+           orderMultiple:Number(line.orderMultiple),
+           leadTimeDays:Number(line.leadTimeDays)
+          }))
+         });
+
+         setContract(previous=>({
+          ...previous,code:'',title:''
+         }));
+        },'Draft rate contract created')}>
+        Save contract
+       </button>
+      </div>
+     </section>}
+
+     <section style={panel}>
+      <h2>Rate contract register</h2>
+      <DataTable headers={[
+       'Code','Supplier','Version','Validity','Tiers','Status','Action'
+      ]} rows={contracts.map(c=>[
+       c.code,c.supplier?.name,c.version,
+       c.startsAt.slice(0,10)+' to '+c.endsAt.slice(0,10),
+       c.lines.length,
+       c.status==='ACTIVE'&&new Date(c.endsAt)<=new Date()
+        ?'EXPIRED':c.status,
+       c.status==='DRAFT'&&session.canManageCommercial?
+        <button key={c.id} style={button}
+         onClick={()=>setActivation(c.id)}>Activate</button>:null
+      ])}/>
+
+      {activation&&<div style={{...panel,marginTop:16}}>
+       <Field label="Activation justification"
+        value={activationReason}
+        onChange={setActivationReason}/>
+
+       <button style={{...button,marginTop:12}} disabled={busy}
+        onClick={()=>run(async()=>{
+         await api('contracts/'+activation+'/activate',{
+          reason:activationReason
+         });
+         setActivation('');
+         setActivationReason('');
+        },'Rate contract activated')}>
+        Confirm activation
+       </button>
+      </div>}
+     </section>
+    </>}
+
+    {tab==='Reorder'&&<section style={panel}>
+     <h2>Size-level reorder recommendations</h2>
+     <p>Review suggested quantities before creating a requisition.</p>
+
+     <div style={fieldGrid}>
+      <Select label="Warehouse"
+       value={warehouse}
+       options={locations.filter(l=>l.type==='WAREHOUSE').map(l=>({
+        value:l.id,label:l.name
+       }))}
+       onChange={setWarehouse}/>
+
+      <Field label="Target units per SKU" type="number"
+       value={target} onChange={setTarget}/>
+     </div>
+
+     <button style={{...button,margin:'16px 0'}}
+      disabled={busy||!warehouse}
+      onClick={()=>run(async()=>{
+       const result=await api(
+        'reorder?warehouseId='+encodeURIComponent(warehouse)+
+        '&target='+encodeURIComponent(target)
+       );
+       setReorder(result.rows);
+      },'Recommendations calculated',false)}>
+      Calculate recommendations
+     </button>
+
+     <DataTable headers={[
+      'SKU','Product','Size','Color','Retail available',
+      'Protected','Incoming','Suggested','Integrity'
+     ]} rows={reorder.map(r=>[
+      r.sku,r.product,r.size,r.color,
+      r.retailAvailable,r.protectedUnits,r.incoming,
+      r.recommendedQuantity,r.integrityValid?'VALID':'REVIEW'
+     ])}/>
+
+     <button style={{...button,marginTop:12}}
+      disabled={busy||!reorder.some(r=>
+       r.integrityValid&&r.recommendedQuantity>0&&r.estimatedUnitCost
+      )}
+      onClick={()=>{
+       const selected=reorder.filter(r=>
+        r.integrityValid&&r.recommendedQuantity>0&&
+        Number(r.estimatedUnitCost)>0
+       ).slice(0,500);
+
+       setRequest(previous=>({
+        ...previous,
+        requestingLocationId:warehouse,
+        destinationLocationId:warehouse,
+        purpose:'RETAIL_MERCHANDISE',
+        reason:'Review of warehouse reorder recommendations'
+       }));
+
+       setLines(selected.map(r=>({
+        variantId:r.variantId,
+        quantity:String(r.recommendedQuantity),
+        estimatedUnitCost:String(r.estimatedUnitCost)
+       })));
+
+       setTab('Requisitions');
+      }}>
+      Prepare requisition from recommendations
+     </button>
+    </section>}
+
+    {tab==='Scorecards'&&<section style={panel}>
+     <h2>Supplier performance evidence</h2>
+
+     <DataTable headers={[
+      'Supplier','Received orders','Ordered units','Received units',
+      'Quantity fulfillment','Average receipt days'
+     ]} rows={scorecards.map(s=>[
+      s.name,s.receivedOrders,s.orderedUnits,s.receivedUnits,
+      s.quantityFulfillmentPercentage===null
+       ?'N/A':s.quantityFulfillmentPercentage+'%',
+      s.averageReceiptLeadTimeDays??'N/A'
+     ])}/>
+
+     <p style={{color:'#64748b',fontSize:13}}>
+      Based on recorded purchase receipts. Defect rates and promised
+      delivery performance require the R12-C quality and receipt workflow.
+     </p>
+    </section>}
+
+    <p style={{fontSize:12,color:'#64748b'}}>
+     Procurement approval does not authorize supplier payment or
+     automatically receive inventory.
+    </p>
+   </>}
+  </div>
+ </main>;
+}

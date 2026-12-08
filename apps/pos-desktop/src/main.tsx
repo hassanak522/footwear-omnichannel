@@ -835,7 +835,44 @@ async function openShift(){
  }
 }
 
-async function cacheCatalog(){setBusy(true);try{const products=await request('/catalog/products');const variants:Variant[]=products.flatMap((p:any)=>(p.variants||[]).filter((v:any)=>v.active).map((v:any)=>({id:v.id,barcode:v.barcode,sku:v.sku,title:p.title,size:v.size,color:v.color,price:Number(v.price)})));await window.pos.replaceCatalog(variants);setItems(variants);setStatus(`Cached ${variants.length} variants for offline lookup`);}catch(e){setStatus(String(e));}finally{setBusy(false);}}
+async function cacheCatalog(){setBusy(true);try{const products=await request('/catalog/products');if(!Array.isArray(products)){
+ throw new Error('Invalid catalog response');
+}
+
+const variants:Variant[]=products
+ .filter((p:any)=>
+  p.active===true&&
+  ['FOOTWEAR','ACCESSORY'].includes(
+   p.enterpriseItemClass
+  )
+ )
+ .flatMap((p:any)=>
+  (p.variants||[])
+   .filter((v:any)=>v.active===true)
+   .map((v:any)=>({
+    id:v.id,
+    barcode:v.barcode,
+    sku:v.sku,
+    title:p.title,
+    size:v.size,
+    color:v.color,
+    price:Number(v.price)
+   }))
+ );
+
+if(
+ variants.some(v=>
+  !v.id||
+  !Number.isFinite(v.price)||
+  v.price<0
+ )
+){
+ throw new Error('Invalid catalog variant data');
+}
+
+if(new Set(variants.map(v=>v.id)).size!==variants.length){
+ throw new Error('Duplicate catalog variants');
+}await window.pos.replaceCatalog(variants);setItems(variants);setStatus(`Cached ${variants.length} variants for offline lookup`);}catch(e){setStatus(String(e));}finally{setBusy(false);}}
 // R10_3D24C_FINANCIAL_SYNC_LIFECYCLE
 
 const financialContextRef=useRef({

@@ -116,7 +116,12 @@ class CreateManagedStaffDto {
   'BRANCH_MANAGER',
   'CASHIER',
   'FINANCE_OFFICER',
-  'FINANCE_MANAGER'
+  'FINANCE_MANAGER',
+  'WHOLESALE_MANAGER',
+  'WHOLESALE_OFFICER',
+  'PROCUREMENT_MANAGER',
+  'PROCUREMENT_OFFICER',
+  'EXPENSE_OFFICER'
  ]) role!:string;
  @IsUUID() locationId!:string;
 }
@@ -128,7 +133,12 @@ class UpdateManagedStaffDto {
   'BRANCH_MANAGER',
   'CASHIER',
   'FINANCE_OFFICER',
-  'FINANCE_MANAGER'
+  'FINANCE_MANAGER',
+  'WHOLESALE_MANAGER',
+  'WHOLESALE_OFFICER',
+  'PROCUREMENT_MANAGER',
+  'PROCUREMENT_OFFICER',
+  'EXPENSE_OFFICER'
  ]) role?:string;
  @IsOptional() @IsUUID() locationId?:string;
  @IsOptional() @IsIn(['ACTIVE','DISABLED']) status?:'ACTIVE'|'DISABLED';
@@ -149,7 +159,12 @@ export class StaffManagementController {
   'BRANCH_MANAGER',
   'CASHIER',
   'FINANCE_OFFICER',
-  'FINANCE_MANAGER'
+  'FINANCE_MANAGER',
+  'WHOLESALE_MANAGER',
+  'WHOLESALE_OFFICER',
+  'PROCUREMENT_MANAGER',
+  'PROCUREMENT_OFFICER',
+  'EXPENSE_OFFICER'
  ];
 
  private isFinanceRole(role:string){
@@ -159,56 +174,88 @@ export class StaffManagementController {
   ].includes(role);
  }
 
- private async validateAssignment(role:string,locationId:string){
+  private isEnterpriseRole(role:string){
+  return [
+   'WHOLESALE_MANAGER',
+   'WHOLESALE_OFFICER',
+   'PROCUREMENT_MANAGER',
+   'PROCUREMENT_OFFICER',
+   'EXPENSE_OFFICER'
+  ].includes(role);
+ }
+
+ private async validateAssignment(
+  role:string,
+  locationId:string
+ ){
+
   if(!this.allowedRoles.includes(role)){
-   throw new BadRequestException('Unsupported staff role');
+   throw new BadRequestException(
+    'Unsupported staff role'
+   );
   }
 
   const location=await this.db.location.findUnique({
    where:{id:locationId}
   });
 
-  if(!location || !location.active){
-   throw new BadRequestException('Invalid or inactive location');
-  }
-
-  const expectedType=
-   role==='WAREHOUSE_MANAGER'||this.isFinanceRole(role)
-    ?'WAREHOUSE'
-    :'BRANCH';
-
-  if(location.type!==expectedType){
+  if(!location||!location.active){
    throw new BadRequestException(
-    `${role} requires a ${expectedType} location`
+    'Invalid or inactive location'
    );
   }
 
-  // Only the existing SUPER_ADMIN-protected
-  // staff management controller may provision roles.
+  const allowedTypes=
+   role==='EXPENSE_OFFICER'
+    ?['BRANCH','WAREHOUSE']
+    :(
+     role==='WAREHOUSE_MANAGER'||
+     this.isFinanceRole(role)||
+     this.isEnterpriseRole(role)
+    )
+     ?['WAREHOUSE']
+     :['BRANCH'];
 
-  const dbRole=this.isFinanceRole(role)
-   ?await this.db.role.upsert({
-     where:{code:role},
-     update:{},
-     create:{
-      code:role,
-      name:role==='FINANCE_MANAGER'
-       ?'Finance Manager'
-       :'Finance Officer'
-     }
-    })
-   :await this.db.role.findUnique({
-     where:{code:role}
-    });
+  if(!allowedTypes.includes(location.type)){
+   throw new BadRequestException(
+    `${role} requires ${allowedTypes.join(' or ')} location`
+   );
+  }
+
+  const provisionedNames:Record<string,string>={
+   FINANCE_MANAGER:'Finance Manager',
+   FINANCE_OFFICER:'Finance Officer',
+   WHOLESALE_MANAGER:'Wholesale Manager',
+   WHOLESALE_OFFICER:'Wholesale Officer',
+   PROCUREMENT_MANAGER:'Procurement Manager',
+   PROCUREMENT_OFFICER:'Procurement Officer',
+   EXPENSE_OFFICER:'Expense Officer'
+  };
+
+  const dbRole=
+   this.isFinanceRole(role)||
+   this.isEnterpriseRole(role)
+    ?await this.db.role.upsert({
+      where:{code:role},
+      update:{},
+      create:{
+       code:role,
+       name:provisionedNames[role]
+      }
+     })
+    :await this.db.role.findUnique({
+      where:{code:role}
+     });
 
   if(!dbRole){
-   throw new BadRequestException('Role not configured');
+   throw new BadRequestException(
+    'Role not configured'
+   );
   }
 
   return dbRole;
  }
-
- private readonly select={
+private readonly select={
   id:true,
   email:true,
   name:true,

@@ -152,6 +152,30 @@ export class FinanceGuardrailsController {
           locationId:body.locationId,periodStart:{lt:end},periodEnd:{gt:start}
         }});
         if(overlap)throw new ConflictException('Period overlaps existing lock');
+
+        // R12_F5C_APPROVED_CLOSING_REVIEW
+
+        const approved=await tx.$queryRaw<Array<{id:string}>>`
+          SELECT c.id
+          FROM "R12FinanceCompletionCase" c
+          JOIN "R12FinanceCompletionDecision" d
+            ON d."caseId"=c.id
+            AND d.decision='ACCEPTED'
+          WHERE c.kind='CLOSING_REVIEW'
+            AND c."locationId"=${body.locationId}::uuid
+            AND c."periodStart"::timestamp=${start}
+            AND c."periodEnd"::timestamp=${end}
+            AND d."decidedById"=${user.id}::uuid
+            AND c."preparedById"<>${user.id}::uuid
+          LIMIT 1
+        `;
+
+        if(!approved.length){
+          throw new ConflictException(
+            'Independent accepted closing review required for this exact period'
+          );
+        }
+
         const record=await tx.financePeriodLock.create({data:{
           locationId:body.locationId,periodStart:start,periodEnd:end,
           reason:body.reason.trim(),lockedById:user.id

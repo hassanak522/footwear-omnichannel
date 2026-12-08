@@ -1,3 +1,8 @@
+import {
+ enrichRetailBalances
+} from './retail-availability';
+// R12_FINAL_HQ_AVAILABILITY
+
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { Controller, Get, Post, Query, UseGuards, BadRequestException } from '@nestjs/common';
@@ -28,15 +33,30 @@ export class HqController {
   const locationFilter=q.locationId?{locationId:q.locationId}:{};
   const [locations,balances,accepted,conflicts,openShifts,transfers,returns] = await Promise.all([
    this.db.location.findMany({where:q.locationId?{id:q.locationId}:{},select:{id:true,code:true,name:true,type:true,active:true}}),
-   this.db.stockBalance.findMany({where:locationFilter,select:{locationId:true,onHand:true,reservedOnline:true,reservedReplenish:true,reservedOffline:true,quarantined:true,safetyBuffer:true}}),
+   this.db.stockBalance.findMany({where:locationFilter,select:{locationId:true,variantId:true,onHand:true,reservedOnline:true,reservedReplenish:true,reservedOffline:true,quarantined:true,safetyBuffer:true}}),
    this.db.posSale.aggregate({where:{...locationFilter,status:'ACCEPTED',soldAt:{gte:from,lt:to}},_count:{_all:true},_sum:{total:true}}),
    this.db.posSale.count({where:{...locationFilter,status:'STOCK_CONFLICT',soldAt:{gte:from,lt:to}}}),
    this.db.posShift.count({where:{...locationFilter,status:'OPEN'}}),
    this.db.stockTransfer.count({where:{status:{in:['DISPATCHED','PARTIALLY_RECEIVED']},...(q.locationId?{OR:[{sourceId:q.locationId},{destinationId:q.locationId}]}:{})}}),
    this.db.posReturn.aggregate({where:{...(q.locationId?{locationId:q.locationId}:{}),createdAt:{gte:from,lt:to}},_count:{_all:true}}),
   ]);
+  const retailSummaryBalances=await enrichRetailBalances(
+   this.db,balances
+  );
+
   const stock=balances.reduce((a,b)=>{a.onHand+=b.onHand;a.reservedOnline+=b.reservedOnline;a.reservedReplenish+=b.reservedReplenish;a.reservedOffline+=b.reservedOffline;a.quarantined+=b.quarantined;a.safetyBuffer+=b.safetyBuffer;return a;},{onHand:0,reservedOnline:0,reservedReplenish:0,reservedOffline:0,quarantined:0,safetyBuffer:0});
-  return {period:{from,to,timezone:'UTC',toExclusive:true},locations,stock:{...stock,available:stock.onHand-stock.reservedOnline-stock.reservedReplenish-stock.reservedOffline-stock.quarantined-stock.safetyBuffer},pos:{acceptedSales:accepted._count._all,grossAcceptedSales:accepted._sum.total?.toString()??'0',stockConflicts:conflicts,openShifts,approvedReturnCount:returns._count._all},transfers:{inTransit:transfers},notes:['POS sales use soldAt, not sync time. Offline sales not yet synced are excluded.','Gross accepted sales are not net revenue: returns, refunds, taxes, and payment settlement are not deducted.','Stock is a current snapshot, not an as-of-period stock balance.']};
+  return {period:{from,to,timezone:'UTC',toExclusive:true},locations,stock:{...stock,available:retailSummaryBalances.reduce(
+    (n,b)=>n+(b.integrityValid?b.retailAvailable:0),0
+   ),
+   wholesaleOwned:retailSummaryBalances.reduce(
+    (n,b)=>n+b.wholesaleOwned,0
+   ),
+   wholesaleReserved:retailSummaryBalances.reduce(
+    (n,b)=>n+b.wholesaleReserved,0
+   ),
+   nonTradeOwned:retailSummaryBalances.reduce(
+    (n,b)=>n+b.nonTradeOwned,0
+   )},pos:{acceptedSales:accepted._count._all,grossAcceptedSales:accepted._sum.total?.toString()??'0',stockConflicts:conflicts,openShifts,approvedReturnCount:returns._count._all},transfers:{inTransit:transfers},notes:['POS sales use soldAt, not sync time. Offline sales not yet synced are excluded.','Gross accepted sales are not net revenue: returns, refunds, taxes, and payment settlement are not deducted.','Stock is a current snapshot, not an as-of-period stock balance.']};
  }
 
  @Post('stock-availability-snapshots')
@@ -278,16 +298,23 @@ export class HqController {
    }
   }
 
+  const retailAvailability=new Map(
+   (await enrichRetailBalances(this.db,balances))
+    .map(b=>[
+     b.locationId+':'+b.variantId,
+     b.integrityValid?b.retailAvailable:0
+    ])
+  );
+
   const rows=balances.map(b=>{
    const key=b.locationId+':'+b.variantId;
    const d=demand.get(key)||{
     train:0,test:0,recent:0,previous:0
    };
 
-   const available=Math.max(0,
-    b.onHand-b.quarantined-b.reservedOnline-
-    b.reservedReplenish-b.reservedOffline-b.safetyBuffer
-   );
+   const available=retailAvailability.get(
+     b.locationId+':'+b.variantId
+    )??0;
 
    const historicalDaily=d.train/trainDays;
    const predictedTest=historicalDaily*testDays;
@@ -411,6 +438,14 @@ export class HqController {
    demand.set(key,(demand.get(key)||0)+(g._sum.quantity||0));
   }
 
+  const retailAvailability=new Map(
+   (await enrichRetailBalances(this.db,balances))
+    .map(b=>[
+     b.locationId+':'+b.variantId,
+     b.integrityValid?b.retailAvailable:0
+    ])
+  );
+
   const stockKeys = new Set(
    balances.map(b=>b.locationId+':'+b.variantId)
   );
@@ -420,10 +455,9 @@ export class HqController {
    locations,
    rows:balances.map(b=>{
     const units=demand.get(b.locationId+':'+b.variantId)||0;
-    const available=Math.max(0,
-     b.onHand-b.quarantined-b.reservedOnline-
-     b.reservedReplenish-b.reservedOffline-b.safetyBuffer
-    );
+    const available=retailAvailability.get(
+     b.locationId+':'+b.variantId
+    )??0;
     return {
      locationId:b.locationId,
      variantId:b.variantId,
@@ -904,7 +938,17 @@ export class HqController {
  async stockByLocation(@Query('locationId') locationId?:string){
   if(locationId && !/^[0-9a-f-]{36}$/i.test(locationId))throw new BadRequestException('Invalid locationId');
   const balances=await this.db.stockBalance.findMany({where:locationId?{locationId}:{},include:{location:{select:{code:true,name:true,type:true}},variant:{select:{sku:true}}},orderBy:[{locationId:'asc'},{variantId:'asc'}]});
-  return balances.map(b=>({locationId:b.locationId,location:b.location.name,locationCode:b.location.code,locationType:b.location.type,variantId:b.variantId,sku:b.variant.sku,onHand:b.onHand,reservedOnline:b.reservedOnline,reservedReplenish:b.reservedReplenish,reservedOffline:b.reservedOffline,quarantined:b.quarantined,safetyBuffer:b.safetyBuffer,available:b.onHand-b.reservedOnline-b.reservedReplenish-b.reservedOffline-b.quarantined-b.safetyBuffer,version:b.version}));
+  const retailBalances=await enrichRetailBalances(
+   this.db,balances
+  );
+
+  return retailBalances.map(b=>({locationId:b.locationId,location:b.location.name,locationCode:b.location.code,locationType:b.location.type,variantId:b.variantId,sku:b.variant.sku,onHand:b.onHand,reservedOnline:b.reservedOnline,reservedReplenish:b.reservedReplenish,reservedOffline:b.reservedOffline,quarantined:b.quarantined,safetyBuffer:b.safetyBuffer,available:b.integrityValid?b.retailAvailable:0,
+   wholesaleOwned:b.wholesaleOwned,
+   wholesaleReserved:b.wholesaleReserved,
+   wholesaleAvailable:b.wholesaleAvailable,
+   nonTradeOwned:b.nonTradeOwned,
+   tradeEligible:b.tradeEligible,
+   integrityValid:b.integrityValid,version:b.version}));
  }
  // R10_3D36_OPERATIONAL_CONTROL_SUMMARY
  @Get('operational-control-summary')
@@ -1145,6 +1189,13 @@ export class HqController {
    this.db.posSale.findMany({where:{status:'STOCK_CONFLICT'},select:{id:true,locationId:true,deviceId:true,localSaleId:true,conflictReason:true,syncedAt:true},orderBy:{syncedAt:'desc'},take:100}),
    this.db.stockTransfer.findMany({where:{status:{in:['DISPATCHED','PARTIALLY_RECEIVED']}},select:{id:true,transferNumber:true,sourceId:true,destinationId:true,dispatchedAt:true,status:true},orderBy:{dispatchedAt:'asc'},take:100})
   ]);
-  return {lowAvailability:balances.filter(b=>b.onHand-b.reservedOnline-b.reservedReplenish-b.reservedOffline-b.quarantined-b.safetyBuffer<=b.safetyBuffer).map(b=>({locationId:b.locationId,locationCode:b.location.code,variantId:b.variantId,sku:b.variant.sku,onHand:b.onHand,available:b.onHand-b.reservedOnline-b.reservedReplenish-b.reservedOffline-b.quarantined-b.safetyBuffer,safetyBuffer:b.safetyBuffer})),openShifts:shifts,stockConflicts:conflicts,inTransitTransfers:transfers,limits:{openShifts:100,stockConflicts:100,inTransitTransfers:100},notes:'Attention lists are operational indicators; no automated correction or financial reconciliation is performed.'};
+  const retailBalances=await enrichRetailBalances(
+   this.db,balances
+  );
+
+  return {lowAvailability:retailBalances.filter(
+   b=>b.tradeEligible&&
+    (!b.integrityValid||b.retailAvailable<=b.safetyBuffer)
+  ).map(b=>({locationId:b.locationId,locationCode:b.location.code,variantId:b.variantId,sku:b.variant.sku,onHand:b.onHand,available:b.integrityValid?b.retailAvailable:0,safetyBuffer:b.safetyBuffer})),openShifts:shifts,stockConflicts:conflicts,inTransitTransfers:transfers,limits:{openShifts:100,stockConflicts:100,inTransitTransfers:100},notes:'Attention lists are operational indicators; no automated correction or financial reconciliation is performed.'};
  }
 }

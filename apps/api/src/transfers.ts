@@ -1,3 +1,4 @@
+import {inventoryPosition} from './retail-availability';
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Injectable, Param, Post, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
@@ -277,7 +278,16 @@ export class TransfersService {
    }
    for(const item of [...t.items].sort((a,b)=>a.variantId.localeCompare(b.variantId))){
     const b=await this.lockBalance(tx,t.sourceId,item.variantId);
-    if(b.onHand-b.reservedOnline-b.reservedReplenish-b.reservedOffline-b.quarantined-b.safetyBuffer<item.requestedQty)throw new ConflictException(`Insufficient stock for ${item.variantId}`);
+    const position=await inventoryPosition(tx,b);
+
+    if(
+     !position.integrityValid||
+     position.uncommittedAvailable<item.requestedQty
+    ){
+     throw new ConflictException(
+      `Insufficient uncommitted stock for ${item.variantId}`
+     );
+    }
     await tx.stockBalance.update({where:{id:b.id},data:{reservedReplenish:{increment:item.requestedQty},version:{increment:1}}});
    }
    const result=await tx.stockTransfer.update({where:{id},data:{status:'APPROVED'},include:{items:true}});
@@ -297,14 +307,14 @@ export class TransfersService {
    for(const item of [...t.items].sort((a,b)=>a.variantId.localeCompare(b.variantId))){
     const b=await this.lockBalance(tx,t.sourceId,item.variantId);
     // R10_3D29_PROTECTED_DISPATCH
+    const dispatchPosition=await inventoryPosition(
+     tx,b
+    );
+
     if(
-     b.onHand<item.requestedQty ||
-     b.reservedReplenish<item.requestedQty ||
-     b.onHand<
-      b.reservedOnline+
-      b.reservedReplenish+b.reservedOffline+
-      b.quarantined+
-      b.safetyBuffer
+     !dispatchPosition.integrityValid||
+     b.onHand<item.requestedQty||
+     b.reservedReplenish<item.requestedQty
     ){
      throw new ConflictException(
       'Reserved or protected stock mismatch; dispatch stopped'
@@ -440,6 +450,17 @@ export class TransfersService {
     if(missing<0)throw new ConflictException('Transfer quantities inconsistent');
     if(missing>0){
      outstanding+=missing;
+     await tx.$queryRaw`
+      SELECT r12_settle_transit_shortage(
+       ${id}::uuid,
+       ${item.variantId}::uuid,
+       ${missing}::integer,
+       ${u.id}::uuid,
+       ${reason}::text,
+       ${dto.idempotencyKey}::text
+      )
+     `;
+
      await tx.stockTransferItem.update({where:{id:item.id},data:{shortageQty:{increment:missing}}});
     }
    }

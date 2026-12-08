@@ -1,10 +1,43 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
-import { IsBoolean, IsNumber, IsOptional, IsString, IsUUID, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsNumber, IsOptional, IsString, IsUUID, Min, MinLength } from 'class-validator';
 import { Db } from './db';
 import { Prisma } from '@prisma/client';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { JwtAuthGuard, RolesGuard, Roles } from './auth';
-class ProductDto { @IsString() @MinLength(2) title!:string; @IsString() @MinLength(2) slug!:string; @IsUUID() categoryId!:string; @IsOptional() @IsUUID() brandId?:string; @IsOptional() @IsString() description?:string; }
+import { JwtAuthGuard, RolesGuard, Roles, CurrentUser, Principal } from './auth';
+const CATALOG_ITEM_CLASSES=[
+ 'FOOTWEAR',
+ 'ACCESSORY',
+ 'PACKAGING',
+ 'CONSUMABLE',
+ 'FIXED_ASSET',
+ 'SERVICE'
+] as const;
+
+class ProductDto {
+
+ @IsString()
+ @MinLength(2)
+ title!:string;
+
+ @IsString()
+ @MinLength(2)
+ slug!:string;
+
+ @IsUUID()
+ categoryId!:string;
+
+ @IsOptional()
+ @IsUUID()
+ brandId?:string;
+
+ @IsOptional()
+ @IsString()
+ description?:string;
+
+ @IsOptional()
+ @IsIn(CATALOG_ITEM_CLASSES)
+ enterpriseItemClass?:typeof CATALOG_ITEM_CLASSES[number];
+}
 class CategoryDto { @IsString() @MinLength(2) name!:string; @IsString() @MinLength(2) slug!:string; }
 class VariantDto { @IsUUID() productId!:string; @IsString() sku!:string; @IsString() barcode!:string; @IsString() size!:string; @IsString() color!:string; @IsNumber() @Min(0) price!:number; @IsOptional() @IsNumber() @Min(0) cost?:number; }
 class UpdateProductDto {
@@ -29,9 +62,93 @@ export class CatalogController {
  constructor(private db:Db){}
  @Post('categories') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER') createCategory(@Body() dto:CategoryDto){return this.db.category.create({data:dto});}
  @Get('categories') categories(){return this.db.category.findMany({orderBy:{name:'asc'}});}
- @Get('products') products(){return this.db.product.findMany({include:{variants:true,category:true,brand:true},orderBy:{createdAt:'desc'}});}
- @Get('products/:id') product(@Param('id') id:string){return this.db.product.findUniqueOrThrow({where:{id},include:{variants:true}});}
- @Post('products') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER') createProduct(@Body() dto:ProductDto){return this.db.product.create({data:dto});}
+ // R12_CATALOG_TRADE_SCOPE
+
+ private retailCatalogAccount(user:Principal):boolean{
+  return user.roles.some(role=>
+   role==='CASHIER'||role==='BRANCH_MANAGER'
+  );
+ }
+
+ @Get('products')
+ products(@CurrentUser() user:Principal){
+
+  const retail=this.retailCatalogAccount(user);
+
+  return this.db.product.findMany({
+   where:retail?{
+    active:true,
+    enterpriseItemClass:{
+     in:['FOOTWEAR','ACCESSORY']
+    }
+   }:undefined,
+
+   include:{
+    variants:retail?{
+     where:{active:true}
+    }:true,
+    category:true,
+    brand:true
+   },
+
+   orderBy:{createdAt:'desc'}
+  });
+ }
+ @Get('products/:id')
+ async product(
+  @Param('id') id:string,
+  @CurrentUser() user:Principal
+ ){
+
+  const retail=this.retailCatalogAccount(user);
+
+  const product=await this.db.product.findFirst({
+   where:{
+    id,
+    ...(retail?{
+     active:true,
+     enterpriseItemClass:{
+      in:['FOOTWEAR','ACCESSORY'] as
+       Array<'FOOTWEAR'|'ACCESSORY'>
+     }
+    }:{})
+   },
+   include:{
+    variants:retail?{
+     where:{active:true}
+    }:true
+   }
+  });
+
+  if(!product){
+   throw new NotFoundException(
+    'Product not found or unavailable'
+   );
+  }
+
+  return product;
+ }
+ @Post('products')
+ @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER')
+ createProduct(
+  @Body() dto:ProductDto,
+  @CurrentUser() user:Principal
+ ){
+
+  if(
+   dto.enterpriseItemClass&&
+   dto.enterpriseItemClass!=='FOOTWEAR'&&
+   !user.roles.includes('SUPER_ADMIN')
+  ){
+   throw new BadRequestException(
+    'HQ authorization required for enterprise item classification'
+   );
+  }
+
+  return this.db.product.create({
+   data:dto
+  });
+ }
  @Post('variants') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER') createVariant(@Body() dto:VariantDto){return this.db.productVariant.create({data:dto});}
  @Patch('products/:id')
  @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER')

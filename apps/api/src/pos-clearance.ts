@@ -156,7 +156,7 @@ export class PosClearanceController {
           sku:true,
           price:true,
           active:true,
-          product:{select:{active:true}}
+          product:{select:{active:true,enterpriseItemClass:true}}
         }
       }),
       this.db.stockBalance.findMany({
@@ -197,7 +197,7 @@ export class PosClearanceController {
     const lines=dto.lines.map(line=>{
       const variant=variantMap.get(line.variantId);
 
-      if(!variant||!variant.active||!variant.product.active){
+      if(!variant||!variant.active||!variant.product.active||!['FOOTWEAR','ACCESSORY'].includes(variant.product.enterpriseItemClass)){
         throw new BadRequestException(
           'Unknown or inactive footwear variant: '+line.variantId
         );

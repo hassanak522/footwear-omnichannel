@@ -1,3 +1,9 @@
+import {
+ channelOwnership,
+ enrichRetailBalances
+} from './retail-availability';
+// R12_FINAL_COUNT_PROTECTION
+
 import { randomUUID } from 'node:crypto';
 import { ForbiddenException, BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
@@ -21,6 +27,19 @@ class ReceiveDto { @IsOptional() @IsUUID() receiptId?:string; @IsArray() @ArrayM
 @Controller('purchasing') @UseGuards(...guards) @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER')
 export class PurchasingController {
  constructor(private db:Db){}
+ // R12_CONTROLLED_PURCHASE_ORDER_BOUNDARY
+ private async assertLegacyPurchaseOrder(id:string){
+  const controlled=await this.db.procurementOrderExecution.findUnique({
+   where:{orderId:id},
+   select:{id:true}
+  });
+
+  if(controlled){
+   throw new ConflictException(
+    'Controlled purchase order requires procurement execution workflow'
+   );
+  }
+ }
  @Get('suppliers') suppliers(){return this.db.supplier.findMany({orderBy:{name:'asc'}});}
  @Post('suppliers') supplier(@Body() dto:SupplierDto){return this.db.supplier.create({data:dto});}
  // R3-B1 SUPPLIER MANAGEMENT
@@ -317,6 +336,7 @@ export class PurchasingController {
    where:{id:dto.supplierId}
   });
   if(!supplier)throw new BadRequestException('Supplier not found');
+  if(supplier.procurementBlocked)throw new ConflictException('Supplier blocked by procurement');
   if(!supplier.active)
    throw new BadRequestException('Cannot order from inactive supplier');
   // R9_2_RETAIL_INTEGRITY
@@ -338,6 +358,8 @@ export class PurchasingController {
   @Param('id') id:string,
   @CurrentUser() u:Principal
  ){
+  await this.assertLegacyPurchaseOrder(id);
+
   return this.db.$transaction(async tx=>{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`purchase:${id}`}))`;
 
@@ -455,6 +477,8 @@ export class PurchasingController {
   };
  }
  @Post('orders/:id/receive') async receive(@Param('id') id:string,@Body() dto:ReceiveDto,@CurrentUser() u:Principal){
+  await this.assertLegacyPurchaseOrder(id);
+
   if(new Set(dto.lines.map(l=>l.variantId)).size!==dto.lines.length)throw new BadRequestException('Duplicate variants');
   return this.db.$transaction(async tx=>{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`purchase:${id}`}))`;
@@ -667,7 +691,24 @@ export class StockCountsController {
     }
 
     if(b.onHand!==line.expectedQty)throw new ConflictException('Stock changed since count was created; recount required');
-    if(line.countedQty<b.quarantined+b.reservedOnline+b.reservedReplenish+b.reservedOffline+b.safetyBuffer)throw new ConflictException('Count below protected inventory');
+    const ownership=await channelOwnership(
+     tx,count.locationId,line.variantId
+    );
+
+    if(
+     line.countedQty<
+      b.quarantined+
+      b.reservedOnline+
+      b.reservedReplenish+
+      b.reservedOffline+
+      b.safetyBuffer+
+      ownership.wholesaleOwned+
+      ownership.nonTradeOwned
+    ){
+     throw new ConflictException(
+      'Count below protected inventory; reconcile channel ownership first'
+     );
+    }
     const delta=line.countedQty-b.onHand;
     if(delta){
      await tx.stockBalance.update({where:{id:b.id},data:{onHand:line.countedQty,version:{increment:1}}});
@@ -889,7 +930,22 @@ export class GovernanceController {
  }
 
  @Get('branch-performance') @Roles('SUPER_ADMIN') async performance(){
-  const [locations,sales,balances]=await Promise.all([this.db.location.findMany({where:{type:'BRANCH'},select:{id:true,code:true,name:true}}),this.db.posSale.findMany({where:{status:'ACCEPTED'},select:{locationId:true,total:true,tenders:{select:{type:true,amount:true}}}}),this.db.stockBalance.findMany({select:{locationId:true,onHand:true,quarantined:true,reservedOnline:true,reservedReplenish:true,reservedOffline:true,safetyBuffer:true}})]);
-  return locations.map(l=>{const s=sales.filter(x=>x.locationId===l.id),b=balances.filter(x=>x.locationId===l.id);return {branch:l.code,name:l.name,acceptedSales:s.length,grossSales:s.reduce((n,x)=>n+x.total.toNumber(),0).toFixed(2),cash:s.flatMap(x=>x.tenders).filter(t=>t.type==='CASH').reduce((n,t)=>n+t.amount.toNumber(),0).toFixed(2),card:s.flatMap(x=>x.tenders).filter(t=>t.type==='CARD').reduce((n,t)=>n+t.amount.toNumber(),0).toFixed(2),sellableUnits:b.reduce((n,x)=>n+x.onHand-x.quarantined-x.reservedOnline-x.reservedReplenish-x.reservedOffline-x.safetyBuffer,0)};});
+  const [locations,sales,balances]=await Promise.all([this.db.location.findMany({where:{type:'BRANCH'},select:{id:true,code:true,name:true}}),this.db.posSale.findMany({where:{status:'ACCEPTED'},select:{locationId:true,total:true,tenders:{select:{type:true,amount:true}}}}),this.db.stockBalance.findMany({select:{locationId:true,variantId:true,onHand:true,quarantined:true,reservedOnline:true,reservedReplenish:true,reservedOffline:true,safetyBuffer:true}})]);
+  const retailBalances=await enrichRetailBalances(
+   this.db,balances
+  );
+
+  return locations.map(l=>{
+   const s=sales.filter(x=>x.locationId===l.id),
+    b=retailBalances.filter(x=>x.locationId===l.id);return {branch:l.code,name:l.name,acceptedSales:s.length,grossSales:s.reduce((n,x)=>n+x.total.toNumber(),0).toFixed(2),cash:s.flatMap(x=>x.tenders).filter(t=>t.type==='CASH').reduce((n,t)=>n+t.amount.toNumber(),0).toFixed(2),card:s.flatMap(x=>x.tenders).filter(t=>t.type==='CARD').reduce((n,t)=>n+t.amount.toNumber(),0).toFixed(2),sellableUnits:b.reduce(
+    (n,x)=>n+(x.integrityValid?x.retailAvailable:0),0
+   ),
+   physicalUnits:b.reduce((n,x)=>n+x.onHand,0),
+   wholesaleOwnedUnits:b.reduce(
+    (n,x)=>n+x.wholesaleOwned,0
+   ),
+   nonTradeOwnedUnits:b.reduce(
+    (n,x)=>n+x.nonTradeOwned,0
+   )};});
  }
 }

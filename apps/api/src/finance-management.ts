@@ -35,6 +35,29 @@ export class FinanceManagementController {
  @Post('journals')
  async post(@Body() d:JournalDto,@CurrentUser() u:Principal){
   assertLocation(u,d.locationId);
+
+  if(
+
+   d.sourceType.trim().toUpperCase()
+    .startsWith('R12_ACCOUNTING_')||
+
+   d.externalKey.trim().toUpperCase()
+    .startsWith('R12_ACCOUNTING:')||
+
+   d.sourceType.trim().toUpperCase()
+    ==='R12_LEDGER_COMPENSATION'||
+
+   d.externalKey.trim().toUpperCase()
+    .startsWith('R12_LEDGER_COMPENSATION:')
+
+  ){
+
+   throw new ConflictException(
+    'Dedicated R12 accounting workflow required'
+   );
+
+  }
+
   if(!d.externalKey.trim()||!d.description.trim()||!d.sourceType.trim())throw new BadRequestException('Journal identifiers and description required');
   // R10_3D24_48D3F_RESERVED_JOURNAL_NAMESPACE
 
@@ -63,6 +86,29 @@ export class FinanceManagementController {
  async reverse(@Param('id') id:string,@Body() d:ReverseDto,@CurrentUser() u:Principal){
   if(!d.reason.trim())throw new BadRequestException('Reason required');
   const j=await this.db.financeJournal.findUniqueOrThrow({where:{id}});assertLocation(u,j.locationId);
+
+  if(
+
+   j.sourceType.trim().toUpperCase()
+    .startsWith('R12_ACCOUNTING_')||
+
+   j.externalKey.trim().toUpperCase()
+    .startsWith('R12_ACCOUNTING:')||
+
+   j.sourceType.trim().toUpperCase()
+    ==='R12_LEDGER_COMPENSATION'||
+
+   j.externalKey.trim().toUpperCase()
+    .startsWith('R12_LEDGER_COMPENSATION:')
+
+  ){
+
+   throw new ConflictException(
+    'Authoritative R12 journals require a dedicated compensating accounting workflow'
+   );
+
+  }
+
   // R10_3D24_48D3G2_CORRECTION_REVERSAL_PROTECTION
 
   if(
