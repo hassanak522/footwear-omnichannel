@@ -2601,6 +2601,197 @@ export class ExpenseManagementController{
 
 
 
+
+ @Get('accounting/reconciliation/:id')
+ @Roles(...APPROVAL_ROLES)
+ async operationalReconciliationRegister(
+  @Param('id') rawId:string,
+  @CurrentUser() user:Principal
+ ){
+
+  requireRole(user,APPROVAL_ROLES);
+
+  const locationId=uuid(rawId);
+
+  assertLocation(user,locationId);
+
+  return this.transact(async tx=>{
+
+   const location=await activeLocation(
+    tx,user,locationId
+   );
+
+   const coverage=await tx.$queryRaw<Row[]>`
+
+    SELECT *
+    FROM "R12OpeningReconciliationCoverage"
+    WHERE "locationId"=${locationId}::uuid
+    ORDER BY "accountRole"
+
+   `;
+
+   const evidence=await tx.$queryRaw<Row[]>`
+
+    SELECT *
+    FROM "R12OperationalReconciliationRegister"
+    WHERE "locationId"=${locationId}::uuid
+    ORDER BY "createdAt" DESC
+    LIMIT 500
+
+   `;
+
+   const events=await tx.$queryRaw<Row[]>`
+
+    SELECT *
+    FROM "R12CutoverEconomicEventRegister"
+    WHERE "locationId"=${locationId}::uuid
+    ORDER BY "eventAt" DESC,"eventType","sourceId"
+    LIMIT 500
+
+   `;
+
+   const eventSummary=await tx.$queryRaw<Row[]>`
+
+    SELECT
+     "cutoverScope",
+     "eventType",
+     "authoritativelyPosted",
+     "verifiedHistoricalMatch",
+     COUNT(*)::integer AS "count",
+     COALESCE(SUM("amount"),0)::text AS "amount"
+
+    FROM "R12CutoverEconomicEventRegister"
+
+    WHERE "locationId"=${locationId}::uuid
+
+    GROUP BY
+     "cutoverScope",
+     "eventType",
+     "authoritativelyPosted",
+     "verifiedHistoricalMatch"
+
+    ORDER BY "cutoverScope","eventType"
+
+   `;
+
+   const unresolved=await tx.$queryRaw<Row[]>`
+
+    SELECT *
+    FROM "R12AccountingUnresolvedEvidence"
+    WHERE "locationId"=${locationId}::uuid
+    ORDER BY "eventAt" DESC
+    LIMIT 500
+
+   `;
+
+   const unresolvedCount=await tx.$queryRaw<Row[]>`
+
+    SELECT COUNT(*)::integer AS "count"
+    FROM "R12AccountingUnresolvedEvidence"
+    WHERE "locationId"=${locationId}::uuid
+
+   `;
+
+   const journals=await tx.$queryRaw<Row[]>`
+
+    SELECT
+     COUNT(DISTINCT j."id")::integer AS "journalCount",
+     COUNT(l."id")::integer AS "lineCount",
+     COALESCE(SUM(l."debit"),0)::text AS "debit",
+     COALESCE(SUM(l."credit"),0)::text AS "credit"
+
+    FROM "FinanceJournal" j
+
+    LEFT JOIN "FinanceJournalLine" l
+     ON l."journalId"=j."id"
+
+    WHERE j."locationId"=${locationId}::uuid
+     AND j."status"::text='POSTED'
+
+   `;
+
+   const ledger=await tx.$queryRaw<Row[]>`
+
+    SELECT
+     l."accountCode",
+     COALESCE(SUM(l."debit"),0)::text AS "debit",
+     COALESCE(SUM(l."credit"),0)::text AS "credit",
+     COALESCE(
+      SUM(l."debit"-l."credit"),0
+     )::text AS "balance"
+
+    FROM "FinanceJournal" j
+
+    JOIN "FinanceJournalLine" l
+     ON l."journalId"=j."id"
+
+    WHERE j."locationId"=${locationId}::uuid
+     AND j."status"::text='POSTED'
+
+    GROUP BY l."accountCode"
+
+    ORDER BY l."accountCode"
+
+   `;
+
+   const historicalDeclarations=await tx.$queryRaw<Row[]>`
+
+    SELECT *
+    FROM "R12HistoricalCutoverGovernanceRegister"
+    WHERE "locationId"=${locationId}::uuid
+    ORDER BY "createdAt" DESC
+    LIMIT 500
+
+   `;
+
+   const openingDeclarations=await tx.$queryRaw<Row[]>`
+
+    SELECT *
+    FROM "R12OpeningBalanceGovernanceRegister"
+    WHERE "locationId"=${locationId}::uuid
+    ORDER BY "createdAt" DESC
+    LIMIT 500
+
+   `;
+
+   return {
+
+    location,
+
+    cutoverAt:r12AccountingCutover(),
+
+    coverage,
+    evidence,
+    events,
+    eventSummary,
+    unresolved,
+    unresolvedCount:unresolvedCount[0]?.count??0,
+    journals:journals[0],
+    ledger,
+    historicalDeclarations,
+    openingDeclarations,
+
+    detailRowLimit:500,
+
+    operationalSourceCertified:false,
+    openingBalancesCertified:false,
+    historicalReconciliationCertified:false,
+    financialCompletionActivated:false,
+    automaticClosure:false,
+
+    limitations:[
+     'Operational source certification remains restricted.',
+     'Ledger balances do not establish operational balances.',
+     'Historical classification does not constitute accounting recognition.',
+     'No financial period closure is authorized by this register.'
+    ]
+
+   };
+
+  });
+
+ }
+
  @Get('accounting/completion/:id')
  @Roles('SUPER_ADMIN')
  async financeCompletionRegister(
