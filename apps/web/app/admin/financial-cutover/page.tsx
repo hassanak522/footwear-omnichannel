@@ -159,6 +159,13 @@ export default function FinancialCutover(){
  }}>
 
   <h1>Financial Cutover Governance</h1>
+        <a
+          href="/admin/financial-reconciliation"
+          className="block text-sm text-blue-600 underline"
+        >
+          Operational Financial Reconciliation
+        </a>
+
 
   <p>
    Opening balance declarations and historical
