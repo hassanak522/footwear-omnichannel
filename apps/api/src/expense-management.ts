@@ -1566,6 +1566,10 @@ export class ExpenseManagementController{
  ){
 
   requireRole(user,APPROVAL_ROLES);
+  throw new ConflictException(
+   'Cutover declaration execution is pending operational reconciliation controls'
+  );
+
 
   const id=uuid(body?.requestId);
   const locationId=uuid(body?.locationId);
@@ -1695,6 +1699,10 @@ export class ExpenseManagementController{
  ){
 
   requireRole(user,APPROVAL_ROLES);
+  throw new ConflictException(
+   'Cutover declaration execution is pending operational reconciliation controls'
+  );
+
 
   const id=uuid(rawId);
   const kind=field(body?.kind,3,20,'declaration type');
