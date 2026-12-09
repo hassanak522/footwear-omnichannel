@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const allowed = new Set([
+const allowed = new Set(['hr',
   'business-intelligence',
   'catalog',
   'drawer-movements',

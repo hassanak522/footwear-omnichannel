@@ -56,6 +56,7 @@ enum TransferStatus {
 }
 
 model Location {
+  hrEmployees HrEmployee[]
   r12CommercialDocuments R12CommercialDocument[]
   r12FinanceCompletionCases R12FinanceCompletionCase[]
   r12PettyCashAdjustments R12PettyCashAdjustment[]
@@ -97,6 +98,9 @@ model Location {
 }
 
 model User {
+  hrEmployee HrEmployee? @relation("HrEmployeeAccount")
+  hrEmployeesCreated HrEmployee[] @relation("HrEmployeeCreator")
+  hrEmployeeEvents HrEmployeeEvent[] @relation("HrEmployeeEventActor")
   r12CommercialRecorded R12CommercialDocument[] @relation("R12CommercialRecorder")
   r12CommercialVoided R12CommercialDocument[] @relation("R12CommercialVoider")
   r12FinanceCompletionPrepared R12FinanceCompletionCase[] @relation("R12CompletionPreparer")
@@ -3580,4 +3584,75 @@ model R12F5ECostAllocation {
 
   @@unique([sourceType,sourceId,locationId], map:"r12_f5e_source_unique")
   @@index([invoiceId])
+}
+
+
+// R13-A WORKFORCE MANAGEMENT FOUNDATION
+
+model HrDepartment {
+  id           String          @id @default(uuid()) @db.Uuid
+  code         String          @unique
+  name         String
+  active       Boolean         @default(true)
+  employees    HrEmployee[]
+  designations HrDesignation[]
+  createdAt    DateTime        @default(now())
+}
+
+model HrDesignation {
+  id           String       @id @default(uuid()) @db.Uuid
+  departmentId String       @db.Uuid
+  department   HrDepartment @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  name         String
+  active       Boolean      @default(true)
+  employees    HrEmployee[]
+  createdAt    DateTime     @default(now())
+
+  @@unique([departmentId, name])
+}
+
+model HrEmployee {
+  id              String        @id @default(uuid()) @db.Uuid
+  employeeNumber  String        @unique
+  fullName        String
+  email           String?
+  phone           String?
+  joiningDate     DateTime      @db.Date
+  employmentType  String
+  status          String        @default("PROBATION")
+  departmentId    String        @db.Uuid
+  designationId   String        @db.Uuid
+  locationId      String        @db.Uuid
+  userId          String?       @unique @db.Uuid
+  managerId       String?       @db.Uuid
+  createdById     String        @db.Uuid
+  department      HrDepartment  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  designation     HrDesignation @relation(fields: [designationId], references: [id], onDelete: Restrict)
+  location        Location      @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  user            User?         @relation("HrEmployeeAccount", fields: [userId], references: [id], onDelete: Restrict)
+  createdBy       User          @relation("HrEmployeeCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  manager         HrEmployee?   @relation("HrReportingHierarchy", fields: [managerId], references: [id], onDelete: Restrict)
+  directReports   HrEmployee[]  @relation("HrReportingHierarchy")
+  events          HrEmployeeEvent[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([locationId, status])
+  @@index([departmentId, status])
+  @@index([managerId])
+}
+
+model HrEmployeeEvent {
+  id          String     @id @default(uuid()) @db.Uuid
+  employeeId  String     @db.Uuid
+  actorId     String     @db.Uuid
+  eventType   String
+  before      Json?
+  after       Json
+  reason      String
+  employee    HrEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  actor       User       @relation("HrEmployeeEventActor", fields: [actorId], references: [id], onDelete: Restrict)
+  createdAt   DateTime   @default(now())
+
+  @@index([employeeId, createdAt])
 }
