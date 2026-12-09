@@ -2602,6 +2602,235 @@ export class ExpenseManagementController{
 
 
 
+
+ // R12_I_DOCUMENTARY_RECONCILIATION
+
+ @Post('accounting/reconciliation/evidence')
+ @Roles(...APPROVAL_ROLES)
+ async prepareReconciliationEvidence(
+  @Body() body:Record<string,unknown>,
+  @CurrentUser() user:Principal
+ ){
+
+  requireRole(user,APPROVAL_ROLES);
+
+  const locationId=uuid(String(body.locationId??''));
+  const requestId=uuid(String(body.requestId??''));
+
+  assertLocation(user,locationId);
+
+  const role=String(body.accountRole??'').trim();
+
+  const allowed=[
+   'RETAIL_CASH',
+   'RETAIL_CARD_CLEARING',
+   'RETAIL_OTHER_CLEARING',
+   'RETAIL_SETTLEMENT_BANK',
+   'ACCOUNTS_RECEIVABLE',
+   'PETTY_CASH',
+   'ACCOUNTS_PAYABLE',
+   'GOODS_RECEIVED_NOT_INVOICED',
+   'CUSTOMER_CREDIT_LIABILITY',
+   'RETAIL_REFUND_LIABILITY',
+   'LANDED_COST_PAYABLE'
+  ];
+
+  if(!allowed.includes(role)){
+   throw new ConflictException('Unsupported reconciliation role');
+  }
+
+  const reference=String(body.evidenceReference??'').trim();
+  const note=String(body.note??'').trim();
+  const amount=String(body.operationalBalance??'').trim();
+
+  if(
+   reference.length<3||
+   reference.length>200||
+   note.length<20||
+   note.length>2000||
+   !/^-?\d{1,12}(\.\d{1,2})?$/.test(amount)
+  ){
+   throw new ConflictException('Invalid reconciliation evidence');
+  }
+
+  const evidenceType=String(body.evidenceType??'');
+
+  if(![
+   'CASH_COUNT',
+   'BANK_STATEMENT',
+   'SETTLEMENT_STATEMENT',
+   'RECEIVABLE_REGISTER',
+   'PAYABLE_REGISTER',
+   'LIABILITY_REGISTER',
+   'DUMMY_RESET_DOCUMENT',
+   'OTHER_DOCUMENT'
+  ].includes(evidenceType)){
+   throw new ConflictException('Unsupported evidence type');
+  }
+
+  const cutover=r12AccountingCutover();
+
+  let configured:Record<string,Record<string,string>>;
+
+  try{
+   configured=JSON.parse(
+    process.env.R12_ACCOUNTING_ACCOUNT_MAP??'{}'
+   );
+  }catch{
+   throw new ConflictException('Invalid account mapping');
+  }
+
+  const accountCode=configured?.[locationId]?.[role];
+
+  if(
+   typeof accountCode!=='string'||
+   !/^[A-Za-z0-9_-]{2,32}$/.test(accountCode)
+  ){
+   throw new ConflictException('Account mapping unavailable');
+  }
+
+  return this.transact(async tx=>{
+
+   await activeLocation(tx,user,locationId);
+
+   const existing=await tx.$queryRaw<Row[]>`
+    SELECT "id"
+    FROM "R12OperationalReconciliationEvidence"
+    WHERE "id"=${requestId}::uuid
+   `;
+
+   if(existing.length){
+    throw new ConflictException('Evidence request already recorded');
+   }
+
+   const snapshot=JSON.stringify({
+    evidenceType,
+    documentReference:reference,
+    reportedOperationalBalance:amount,
+    evidenceOrigin:'USER_SUBMITTED_DOCUMENT',
+    authoritativeOperationalSource:false
+   });
+
+   await tx.$executeRaw`
+    INSERT INTO "R12OperationalReconciliationEvidence"(
+     "id",
+     "locationId",
+     "cutoverAt",
+     "accountRole",
+     "accountCode",
+     "ledgerBalance",
+     "operationalBalance",
+     "evidenceReference",
+     "evidenceSnapshot",
+     "note",
+     "preparedById"
+    )
+    VALUES(
+     ${requestId}::uuid,
+     ${locationId}::uuid,
+     ${cutover}::timestamp,
+     ${role},
+     ${accountCode},
+     r12_h_ledger_balance(
+      ${locationId}::uuid,
+      ${accountCode},
+      ${cutover}::timestamp
+     ),
+     ${amount}::numeric,
+     ${reference},
+     ${snapshot}::jsonb,
+     ${note},
+     ${user.id}::uuid
+    )
+   `;
+
+   return {
+    id:requestId,
+    documentReviewStatus:'PENDING',
+    operationalSourceCertified:false,
+    financialCompletionAuthorized:false
+   };
+
+  });
+
+ }
+
+ @Post('accounting/reconciliation/evidence/:id/review')
+ @Roles(...APPROVAL_ROLES)
+ async reviewReconciliationDocument(
+  @Param('id') rawId:string,
+  @Body() body:Record<string,unknown>,
+  @CurrentUser() user:Principal
+ ){
+
+  requireRole(user,APPROVAL_ROLES);
+
+  const evidenceId=uuid(rawId);
+  const decision=String(body.decision??'');
+  const reference=String(body.documentReference??'').trim();
+  const note=String(body.note??'').trim();
+
+  if(
+   !['REVIEWED','REJECTED'].includes(decision)||
+   reference.length<3||
+   reference.length>200||
+   note.length<20||
+   note.length>2000
+  ){
+   throw new ConflictException('Invalid documentary review');
+  }
+
+  return this.transact(async tx=>{
+
+   const rows=await tx.$queryRaw<Row[]>`
+    SELECT "locationId","preparedById"
+    FROM "R12OperationalReconciliationEvidence"
+    WHERE "id"=${evidenceId}::uuid
+    FOR UPDATE
+   `;
+
+   if(rows.length!==1){
+    throw new ConflictException('Evidence unavailable');
+   }
+
+   const locationId=String(rows[0].locationId);
+
+   assertLocation(user,locationId);
+
+   await activeLocation(tx,user,locationId);
+
+   if(String(rows[0].preparedById)===user.id){
+    throw new ConflictException('Independent reviewer required');
+   }
+
+   await tx.$executeRaw`
+    INSERT INTO "R12ReconciliationDocumentReview"(
+     "evidenceId",
+     "decision",
+     "documentReference",
+     "note",
+     "reviewedById"
+    )
+    VALUES(
+     ${evidenceId}::uuid,
+     ${decision},
+     ${reference},
+     ${note},
+     ${user.id}::uuid
+    )
+   `;
+
+   return {
+    evidenceId,
+    documentReviewStatus:decision,
+    operationalSourceCertified:false,
+    financialCompletionAuthorized:false
+   };
+
+  });
+
+ }
+
  @Get('accounting/reconciliation/:id')
  @Roles(...APPROVAL_ROLES)
  async operationalReconciliationRegister(
@@ -2633,7 +2862,7 @@ export class ExpenseManagementController{
    const evidence=await tx.$queryRaw<Row[]>`
 
     SELECT *
-    FROM "R12OperationalReconciliationRegister"
+    FROM "R12ReconciliationDocumentRegister"
     WHERE "locationId"=${locationId}::uuid
     ORDER BY "createdAt" DESC
     LIMIT 500
