@@ -1,7 +1,38 @@
 import { NextRequest, NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const allowed = new Set(['finance-reconciliation','finance-verification','finance-operations','finance-casework','finance-command-center','hq','orders','transfers','catalog','inventory','purchasing','stock-counts','governance','staff','staff-management','replenishment','retail','retail-ops','pos','payment-exceptions','payment-reports','finance-management','drawer-movements','settlements']);
+const allowed = new Set([
+  'business-intelligence',
+  'catalog',
+  'drawer-movements',
+  'enterprise-configuration',
+  'expenses',
+  'finance-casework',
+  'finance-command-center',
+  'finance-management',
+  'finance-operations',
+  'finance-reconciliation',
+  'finance-verification',
+  'governance',
+  'hq',
+  'inventory',
+  'inventory-costing',
+  'orders',
+  'payment-exceptions',
+  'payment-reports',
+  'pos',
+  'procurement',
+  'purchasing',
+  'replenishment',
+  'retail',
+  'retail-ops',
+  'settlements',
+  'staff',
+  'staff-management',
+  'stock-counts',
+  'transfers',
+  'wholesale',
+]);
 const methods = ['GET','POST','PATCH'];
 function upstreamOrigin() {
   // R10_3D39_UPSTREAM_CONFIGURATION

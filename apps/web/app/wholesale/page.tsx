@@ -1,6 +1,7 @@
 'use client';
 
 import {useEffect,useState} from 'react';
+import PortalSignIn from '../PortalSignIn';
 
 type Row=Record<string,any>;
 
@@ -2735,10 +2736,7 @@ export default function WholesalePage(){
    ...panel,color:'#15803d'
   }}>{message}</p>}
 
-  {!session?<section style={panel}>
-   <p>Wholesale authorization is required.</p>
-   <a href="/admin">Open administration sign-in</a>
-  </section>:<>
+  {!session?<PortalSignIn portal="wholesale"/>:<>
 
    <section style={panel}>
 

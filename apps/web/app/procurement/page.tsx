@@ -1,6 +1,7 @@
 'use client';
 
 import React,{useEffect,useState} from 'react';
+import PortalSignIn from '../PortalSignIn';
 import ExecutionWorkspace from './ExecutionWorkspace';
 import PurchaseConversion from './PurchaseConversion';
 
@@ -354,7 +355,7 @@ export default function ProcurementPage(){
     ...panel,color:'#15803d'
    }}>{notice}</div>}
 
-   {!session&&<p>Sign in with an authorized procurement account.</p>}
+   {!session&&<PortalSignIn portal="procurement"/>}
 
    {session&&<>
     <div style={{
