@@ -1454,6 +1454,385 @@ export class ExpenseManagementController{
 
 
 
+
+ // R12_G_CUTOVER_WORKSPACE
+
+ @Get('accounting/cutover/:id')
+ @Roles(...APPROVAL_ROLES)
+ async cutoverWorkspace(
+  @Param('id') rawId:string,
+  @CurrentUser() user:Principal
+ ){
+
+  requireRole(user,APPROVAL_ROLES);
+
+  const locationId=uuid(rawId);
+  const cutover=r12AccountingCutover();
+
+  return this.transact(async tx=>{
+
+   const location=await activeLocation(
+    tx,user,locationId
+   );
+
+   const opening=await tx.$queryRaw<Row[]>`
+    SELECT *
+    FROM "R12OpeningBalanceGovernanceRegister"
+    WHERE "locationId"=${locationId}::uuid
+      AND "cutoverAt"=${cutover}
+    ORDER BY "accountRole","createdAt" DESC
+   `;
+
+   const historical=await tx.$queryRaw<Row[]>`
+    SELECT *
+    FROM "R12HistoricalCutoverGovernanceRegister"
+    WHERE "locationId"=${locationId}::uuid
+      AND "cutoverAt"=${cutover}
+    ORDER BY "eventAt","eventType"
+   `;
+
+   const candidates=await tx.$queryRaw<Row[]>`
+    SELECT e.*
+    FROM "R12AccountingEventRegister" e
+    WHERE e."locationId"=${locationId}::uuid
+      AND e."eventAt"<${cutover}
+      AND e."eventType" IN (
+       'RETAIL_REVENUE',
+       'RETAIL_RETURN',
+       'RETAIL_REFUND_PAYMENT',
+       'RETAIL_COGS',
+       'RETAIL_RETURN_COST'
+      )
+      AND NOT EXISTS (
+       SELECT 1
+       FROM "R12AccountingPostedEvent" p
+       WHERE p."locationId"=e."locationId"
+         AND p."eventType"=e."eventType"
+         AND p."sourceId"=e."sourceId"
+      )
+      AND NOT EXISTS (
+       SELECT 1
+       FROM "R12VerifiedHistoricalMatch" h
+       WHERE h."locationId"=e."locationId"
+         AND h."eventType"=e."eventType"
+         AND h."sourceId"=e."sourceId"
+      )
+    ORDER BY e."eventAt",e."eventType"
+   `;
+
+   const roles=[
+    'RETAIL_CASH',
+    'RETAIL_CARD_CLEARING',
+    'RETAIL_OTHER_CLEARING',
+    'RETAIL_SETTLEMENT_BANK',
+    'ACCOUNTS_RECEIVABLE',
+    'PETTY_CASH',
+    'ACCOUNTS_PAYABLE',
+    'GOODS_RECEIVED_NOT_INVOICED',
+    'CUSTOMER_CREDIT_LIABILITY',
+    'RETAIL_REFUND_LIABILITY',
+    'LANDED_COST_PAYABLE'
+   ];
+
+   const mapping=r12AccountMap(
+    locationId,
+    roles.map(accountRole=>({accountRole}))
+   );
+
+   return jsonSafe({
+    location,
+    cutover,
+    actorId:user.id,
+    opening,
+    historical,
+    candidates,
+    accounts:roles.map(accountRole=>({
+     accountRole,
+     accountCode:mapping[accountRole]
+    })),
+    operationalBalancesCertified:false,
+    automaticClosure:false
+   });
+
+  });
+
+ }
+
+ @Post('accounting/cutover/prepare')
+ @Roles(...APPROVAL_ROLES)
+ async prepareCutover(
+  @Body() body:any,
+  @CurrentUser() user:Principal
+ ){
+
+  requireRole(user,APPROVAL_ROLES);
+
+  const id=uuid(body?.requestId);
+  const locationId=uuid(body?.locationId);
+  const kind=field(body?.kind,3,20,'declaration type');
+  const reference=field(
+   body?.documentReference,3,200,'evidence reference'
+  );
+  const note=field(
+   body?.note,20,1000,'declaration note'
+  );
+  const cutover=r12AccountingCutover();
+
+  return this.transact(async tx=>{
+
+   await activeLocation(tx,user,locationId);
+
+   let rows:Row[];
+
+   if(kind==='OPENING'){
+
+    const role=field(
+     body?.accountRole,3,100,'account role'
+    );
+
+    const roles=[
+     'RETAIL_CASH',
+     'RETAIL_CARD_CLEARING',
+     'RETAIL_OTHER_CLEARING',
+     'RETAIL_SETTLEMENT_BANK',
+     'ACCOUNTS_RECEIVABLE',
+     'PETTY_CASH',
+     'ACCOUNTS_PAYABLE',
+     'GOODS_RECEIVED_NOT_INVOICED',
+     'CUSTOMER_CREDIT_LIABILITY',
+     'RETAIL_REFUND_LIABILITY',
+     'LANDED_COST_PAYABLE'
+    ];
+
+    if(!roles.includes(role)){
+     throw new BadRequestException(
+      'Unsupported opening account'
+     );
+    }
+
+    const mapping=r12AccountMap(
+     locationId,
+     roles.map(accountRole=>({accountRole}))
+    );
+
+    rows=await tx.$queryRaw<Row[]>`
+     INSERT INTO "R12OpeningBalanceDeclaration"(
+      id,"locationId","cutoverAt",
+      "accountRole","accountCode",amount,
+      "documentReference",note,"preparedById"
+     )
+     VALUES(
+      ${id}::uuid,${locationId}::uuid,${cutover},
+      ${role},${mapping[role]},0,
+      ${reference},${note},${user.id}::uuid
+     )
+     RETURNING *
+    `;
+
+   }else if(kind==='HISTORICAL'){
+
+    const eventType=field(
+     body?.eventType,3,60,'economic event type'
+    );
+
+    const sourceId=uuid(body?.sourceId);
+
+    rows=await tx.$queryRaw<Row[]>`
+     INSERT INTO "R12HistoricalCutoverDeclaration"(
+      id,"locationId","eventType","sourceId",
+      "eventAt","cutoverAt",snapshot,
+      "documentReference",note,"preparedById"
+     )
+     SELECT
+      ${id}::uuid,e."locationId",e."eventType",
+      e."sourceId",e."eventAt",${cutover},
+      to_jsonb(e),${reference},${note},
+      ${user.id}::uuid
+     FROM "R12AccountingEventRegister" e
+     WHERE e."locationId"=${locationId}::uuid
+       AND e."eventType"=${eventType}
+       AND e."sourceId"=${sourceId}::uuid
+       AND e."eventAt"<${cutover}
+     RETURNING *
+    `;
+
+   }else{
+
+    throw new BadRequestException(
+     'OPENING or HISTORICAL required'
+    );
+
+   }
+
+   if(rows.length!==1){
+    throw new ConflictException(
+     'Unique declaration evidence required'
+    );
+   }
+
+   await audit(
+    tx,user,'R12_CUTOVER_DECLARATION_PREPARED',
+    'R12CutoverDeclaration',id,
+    {
+     kind,locationId,
+     documentReference:reference,
+     journalPosted:false
+    }
+   );
+
+   return jsonSafe(rows[0]);
+
+  });
+
+ }
+
+ @Post('accounting/cutover/:id/decision')
+ @Roles(...APPROVAL_ROLES)
+ async decideCutover(
+  @Param('id') rawId:string,
+  @Body() body:any,
+  @CurrentUser() user:Principal
+ ){
+
+  requireRole(user,APPROVAL_ROLES);
+
+  const id=uuid(rawId);
+  const kind=field(body?.kind,3,20,'declaration type');
+  const decision=field(body?.decision,3,20,'decision');
+  const reference=field(
+   body?.documentReference,3,200,'evidence reference'
+  );
+  const note=field(
+   body?.note,20,1000,'decision note'
+  );
+
+  if(!['APPROVED','REJECTED'].includes(decision)){
+   throw new BadRequestException('Invalid decision');
+  }
+
+  if(!['OPENING','HISTORICAL'].includes(kind)){
+   throw new BadRequestException('Invalid declaration type');
+  }
+
+  return this.transact(async tx=>{
+
+   const declarations=kind==='OPENING'
+    ?await tx.$queryRaw<Row[]>`
+      SELECT *
+      FROM "R12OpeningBalanceDeclaration"
+      WHERE id=${id}::uuid FOR UPDATE
+     `
+    :await tx.$queryRaw<Row[]>`
+      SELECT *
+      FROM "R12HistoricalCutoverDeclaration"
+      WHERE id=${id}::uuid FOR UPDATE
+     `;
+
+   if(declarations.length!==1){
+    throw new BadRequestException(
+     'Declaration not found'
+    );
+   }
+
+   const declaration=declarations[0];
+
+   await activeLocation(
+    tx,user,declaration.locationId
+   );
+
+   if(declaration.preparedById===user.id){
+    throw new ForbiddenException(
+     'Independent finance decision required'
+    );
+   }
+
+   if(decision==='APPROVED'){
+
+    if(
+     body?.operationalEvidenceReviewed!==true
+    ){
+     throw new BadRequestException(
+      'Operational reconciliation evidence must be reviewed'
+     );
+    }
+
+    if(kind==='OPENING'){
+
+     const roles=[
+      'RETAIL_CASH',
+      'RETAIL_CARD_CLEARING',
+      'RETAIL_OTHER_CLEARING',
+      'RETAIL_SETTLEMENT_BANK',
+      'ACCOUNTS_RECEIVABLE',
+      'PETTY_CASH',
+      'ACCOUNTS_PAYABLE',
+      'GOODS_RECEIVED_NOT_INVOICED',
+      'CUSTOMER_CREDIT_LIABILITY',
+      'RETAIL_REFUND_LIABILITY',
+      'LANDED_COST_PAYABLE'
+     ];
+
+     const mapping=r12AccountMap(
+      declaration.locationId,
+      roles.map(accountRole=>({accountRole}))
+     );
+
+     if(
+      mapping[declaration.accountRole]
+       !==declaration.accountCode
+     ){
+      throw new ConflictException(
+       'Approved account mapping changed'
+      );
+     }
+
+    }
+
+   }
+
+   const rows=kind==='OPENING'
+    ?await tx.$queryRaw<Row[]>`
+      INSERT INTO "R12OpeningBalanceDecision"(
+       "declarationId",decision,
+       "documentReference",note,"decidedById"
+      )
+      VALUES(
+       ${id}::uuid,${decision},${reference},
+       ${note},${user.id}::uuid
+      )
+      RETURNING *
+     `
+    :await tx.$queryRaw<Row[]>`
+      INSERT INTO "R12HistoricalCutoverDecision"(
+       "declarationId",decision,
+       "documentReference",note,"decidedById"
+      )
+      VALUES(
+       ${id}::uuid,${decision},${reference},
+       ${note},${user.id}::uuid
+      )
+      RETURNING *
+     `;
+
+   await audit(
+    tx,user,'R12_CUTOVER_'+decision,
+    'R12CutoverDeclaration',id,
+    {
+     kind,
+     locationId:declaration.locationId,
+     documentReference:reference,
+     operationalEvidenceReviewed:
+      body?.operationalEvidenceReviewed===true,
+     journalPosted:false
+    }
+   );
+
+   return jsonSafe(rows[0]);
+
+  });
+
+ }
+
  // R12_F5D_COMMERCIAL_SETTLEMENT_WORKSPACE
 
  @Get('commercial-settlements/:id')

@@ -1721,6 +1721,12 @@ export default function FinancialStatementsPage(){
     </div>
 
     <h1>Enterprise Financial Statements</h1>
+<p style={{marginBottom:16}}>
+ <a href="/admin/financial-cutover"
+    style={{color:'#2563eb',fontWeight:600}}>
+  Financial Cutover Governance
+ </a>
+</p>
 
     <p>
 
