@@ -1,3 +1,4 @@
+export const maxDuration = 180;
 import { NextRequest, NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest) {
   if (!token) return NextResponse.json({ sessionPresent: false }, { status: 200, headers });
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    const timeout = setTimeout(() => controller.abort(), 120000);
     let upstream: Response;
     try {
       upstream = await fetch(`${apiOrigin()}/api/v1/auth/session`, {

@@ -22,7 +22,7 @@ if (process.platform === 'win32' &&
   const walkifyStoragePath = require('node:path').join(
     app.getPath('appData'),
     '@footwear',
-    'pos-desktop'
+    'pos-desktop-neon'
   );
 
   require('node:fs').mkdirSync(
@@ -331,7 +331,7 @@ if (process.env.POS_QA_MODE === '1') {
     }
   );
 }
-session.defaultSession.webRequest.onHeadersReceived((details,callback)=>{if(details.resourceType==='mainFrame'){callback({responseHeaders:{...details.responseHeaders,'Content-Security-Policy':[`default-src 'self'; script-src 'self'${process.env.POS_QA_MODE === '1' ? " 'sha256-Z2/iFzh9VMlVkEOar1f/oSHWwQk3ve1qk/C2WdsC4Xk='" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://royal-step-api-production.up.railway.app${app.isPackaged ? '' : ' http://127.0.0.1:3001 http://localhost:3001'}${process.env.POS_QA_MODE === '1' ? ' http://127.0.0.1:3002 http://localhost:3002' : ''}; object-src 'none'; base-uri 'none'; form-action 'none'`]}});}else callback({responseHeaders:details.responseHeaders});});await init();ipcMain.handle('config:get',(_,k)=>readConfig(k));ipcMain.handle('config:set',(_,k,v)=>{if(!['apiUrl','deviceId','locationId','shiftId','session'].includes(k))throw Error('Invalid setting');if(
+session.defaultSession.webRequest.onHeadersReceived((details,callback)=>{if(details.resourceType==='mainFrame'){callback({responseHeaders:{...details.responseHeaders,'Content-Security-Policy':[`default-src 'self'; script-src 'self'${process.env.POS_QA_MODE === '1' ? " 'sha256-Z2/iFzh9VMlVkEOar1f/oSHWwQk3ve1qk/C2WdsC4Xk='" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://walkify-api.onrender.com${app.isPackaged ? '' : ' http://127.0.0.1:3001 http://localhost:3001'}${process.env.POS_QA_MODE === '1' ? ' http://127.0.0.1:3002 http://localhost:3002' : ''}; object-src 'none'; base-uri 'none'; form-action 'none'`]}});}else callback({responseHeaders:details.responseHeaders});});await init();ipcMain.handle('config:get',(_,k)=>readConfig(k));ipcMain.handle('config:set',(_,k,v)=>{if(!['apiUrl','deviceId','locationId','shiftId','session'].includes(k))throw Error('Invalid setting');if(
  ['deviceId','locationId','shiftId'].includes(k)&&
  offlineAuthority.snapshot()&&
  readConfig(k)!==v
@@ -360,7 +360,7 @@ async function offlineApi(path,token,body){
  const base=
   process.env.POS_QA_MODE==='1'
    ?'http://127.0.0.1:3002/api/v1'
-   :'https://royal-step-api-production.up.railway.app/api/v1';
+   :'https://walkify-api.onrender.com/api/v1';
 
  const permitted=new Set([
   '/pos/offline/authorizations',
@@ -393,7 +393,7 @@ async function offlineApi(path,token,body){
    Authorization:'Bearer '+token
   },
   body:JSON.stringify(body),
-  signal:AbortSignal.timeout(30000)
+  signal:AbortSignal.timeout(120000)
  });
 
  const result=await response.json().catch(()=>null);
@@ -636,7 +636,7 @@ async function verifyCashierSession(token){
  const base=
   process.env.POS_QA_MODE==='1'
    ?'http://127.0.0.1:3002/api/v1'
-   :'https://royal-step-api-production.up.railway.app/api/v1';
+   :'https://walkify-api.onrender.com/api/v1';
 
  const response=await fetch(base+'/auth/session',{
   method:'GET',
@@ -644,7 +644,7 @@ async function verifyCashierSession(token){
   headers:{
    Authorization:'Bearer '+token
   },
-  signal:AbortSignal.timeout(15000)
+  signal:AbortSignal.timeout(120000)
  });
 
  if(!response.ok){

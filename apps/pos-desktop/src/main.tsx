@@ -7,7 +7,7 @@ type Line={item:Variant;qty:number};const money=(n:number)=>'Rs. '+n.toLocaleStr
 const DEFAULT_API_URL =
   (import.meta.env.DEV && import.meta.env.VITE_POS_QA_MODE === 'true')
     ? 'http://127.0.0.1:3002/api/v1'
-    : 'https://royal-step-api-production.up.railway.app/api/v1';
+    : 'https://walkify-api.onrender.com/api/v1';
 
 // R11_D3B_MANAGER_OPERATIONS
 

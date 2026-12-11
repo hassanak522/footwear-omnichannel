@@ -1,3 +1,4 @@
+export const maxDuration = 180;
 import { NextRequest, NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -75,7 +76,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     const body = request.method === 'GET' ? undefined : await request.text();
     if (body && body.length > 65536) return NextResponse.json({ message: 'Payload too large' }, { status: 413 });
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 45000);
+    const timeout = setTimeout(() => controller.abort(), 120000);
     let upstream: Response;
     let text: string;
 

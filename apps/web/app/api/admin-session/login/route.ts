@@ -1,3 +1,4 @@
+export const maxDuration = 180;
 import { NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -35,7 +36,7 @@ export async function POST(request: NextRequest) {
   if (typeof credentials.email !== 'string' || typeof credentials.password !== 'string' || credentials.email.length > 320 || credentials.password.length > 1024) return NextResponse.json({ message: 'Invalid credentials' }, { status: 400 });
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
+    const timeout = setTimeout(() => controller.abort(), 120000);
     let upstream: Response;
     let data: { accessToken?: unknown } = {};
 
