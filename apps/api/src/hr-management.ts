@@ -1,5 +1,6 @@
 import {
  BadRequestException,
+ ForbiddenException,
  Body,
  ConflictException,
  Controller,
@@ -102,10 +103,51 @@ const include={
 
 @Controller('hr')
 @UseGuards(JwtAuthGuard,RolesGuard)
-@Roles('SUPER_ADMIN')
+@Roles('SUPER_ADMIN','HR_MANAGER','HR_OFFICER')
 export class HrManagementController{
 
  constructor(private db:Db){}
+
+ private isAdmin(actor:Principal){
+  return actor.roles.includes('SUPER_ADMIN');
+ }
+
+ private employeeScope(actor:Principal){
+  return this.isAdmin(actor)
+   ?{}
+   :{locationId:{in:actor.locations}};
+ }
+
+ private assertWorkplace(
+  actor:Principal,
+  locationId:string
+ ){
+  if(!this.isAdmin(actor)&&
+     !actor.locations.includes(locationId)){
+   throw new ForbiddenException(
+    'Employee workplace is not assigned'
+   );
+  }
+ }
+
+ private async assertManagerWorkplace(
+  tx:any,
+  actor:Principal,
+  managerId:string|null
+ ){
+  if(!managerId||this.isAdmin(actor))return;
+
+  const manager=await tx.hrEmployee.findUnique({
+   where:{id:managerId},
+   select:{locationId:true}
+  });
+
+  if(!manager){
+   throw new BadRequestException('Invalid manager');
+  }
+
+  this.assertWorkplace(actor,manager.locationId);
+ }
 
  private async execute<T>(operation:()=>Promise<T>):Promise<T>{
   try{
@@ -130,6 +172,17 @@ export class HrManagementController{
   return {
    actorId:actor.id,
    roles:actor.roles,
+   capabilities:{
+    canCreate:true,
+    canEdit:this.isAdmin(actor)||
+     actor.roles.includes('HR_MANAGER'),
+    canManageOrganization:this.isAdmin(actor)||
+     actor.roles.includes('HR_MANAGER'),
+    canLinkAccounts:this.isAdmin(actor),
+    canTransfer:this.isAdmin(actor),
+    canCloseEmployment:this.isAdmin(actor),
+    canViewHistory:this.isAdmin(actor)
+   },
    employmentTypes:TYPES,
    employmentStatuses:STATUSES,
    payrollEnabled:false,
@@ -138,7 +191,7 @@ export class HrManagementController{
  }
 
  @Get('organization')
- async organization(){
+ async organization(@CurrentUser() actor:Principal){
 
   const [departments,designations,locations,users,managers]=
    await Promise.all([
@@ -151,11 +204,16 @@ export class HrManagementController{
      orderBy:{name:'asc'}
     }),
     this.db.location.findMany({
-     where:{active:true},
+     where:{
+      active:true,
+      ...(this.isAdmin(actor)
+       ?{}
+       :{id:{in:actor.locations}})
+     },
      select:{id:true,code:true,name:true},
      orderBy:{code:'asc'}
     }),
-    this.db.user.findMany({
+    this.isAdmin(actor)?this.db.user.findMany({
      where:{status:'ACTIVE'},
      select:{
       id:true,name:true,email:true,
@@ -164,9 +222,12 @@ export class HrManagementController{
       }
      },
      orderBy:{name:'asc'}
-    }),
+    }):Promise.resolve([]),
     this.db.hrEmployee.findMany({
-     where:{status:{in:['ACTIVE','PROBATION']}},
+     where:{
+      status:{in:['ACTIVE','PROBATION']},
+      ...this.employeeScope(actor)
+     },
      select:{
       id:true,employeeNumber:true,fullName:true
      },
@@ -181,6 +242,7 @@ export class HrManagementController{
  }
 
  @Post('departments')
+ @Roles('SUPER_ADMIN','HR_MANAGER')
  async department(
   @Body() body:Row,
   @CurrentUser() actor:Principal
@@ -216,6 +278,7 @@ export class HrManagementController{
  }
 
  @Post('designations')
+ @Roles('SUPER_ADMIN','HR_MANAGER')
  async designation(
   @Body() body:Row,
   @CurrentUser() actor:Principal
@@ -255,25 +318,34 @@ export class HrManagementController{
  }
 
  @Get('employees')
- async employees(){
+ async employees(@CurrentUser() actor:Principal){
 
   const [rows,total]=await Promise.all([
    this.db.hrEmployee.findMany({
+    where:this.employeeScope(actor),
     include,
     orderBy:{employeeNumber:'asc'},
     take:1000
    }),
-   this.db.hrEmployee.count()
+   this.db.hrEmployee.count({where:this.employeeScope(actor)})
   ]);
 
   return {
-   rows,total,
+   rows:this.isAdmin(actor)?rows:rows.map(row=>({
+    ...row,
+    user:null,
+    userId:null,
+    manager:null,
+    managerId:null
+   })),
+   total,
    truncated:total>rows.length
   };
 
  }
 
  @Get('employees/:id/history')
+ @Roles('SUPER_ADMIN')
  async history(@Param('id') id:string){
 
   return this.db.hrEmployeeEvent.findMany({
@@ -421,9 +493,21 @@ export class HrManagementController{
   const data=this.fields(body);
   const reason=text(body.reason,5,1000);
 
+  this.assertWorkplace(actor,data.locationId);
+
+  if(!this.isAdmin(actor)&&data.userId){
+   throw new ForbiddenException(
+    'Application account linking requires Super Admin'
+   );
+  }
+
   return this.execute(()=>this.db.$transaction(async tx=>{
 
    await this.validateAssignment(tx,data);
+
+   await this.assertManagerWorkplace(
+    tx,actor,data.managerId
+   );
 
    const employee=await tx.hrEmployee.create({
     data:{
@@ -451,6 +535,7 @@ export class HrManagementController{
  }
 
  @Patch('employees/:id')
+ @Roles('SUPER_ADMIN','HR_MANAGER')
  async update(
   @Param('id') rawId:string,
   @Body() body:Row,
@@ -476,9 +561,61 @@ export class HrManagementController{
     throw new BadRequestException('Employee not found');
    }
 
+   this.assertWorkplace(actor,previous.locationId);
+   this.assertWorkplace(actor,data.locationId);
+
+   if(!this.isAdmin(actor)){
+
+    if(data.userId!==null){
+     throw new ForbiddenException(
+      'Application account changes require Super Admin'
+     );
+    }
+
+    if(data.locationId!==previous.locationId){
+     throw new ForbiddenException(
+      'Workplace transfers require Super Admin'
+     );
+    }
+
+    if(['RESIGNED','TERMINATED'].includes(status)){
+     throw new ForbiddenException(
+      'Employment closure requires Super Admin'
+     );
+    }
+
+    if(data.managerId!==null){
+     throw new ForbiddenException(
+      'Reporting hierarchy changes require Super Admin'
+     );
+    }
+
+    data.userId=previous.userId;
+    data.managerId=previous.managerId;
+   }
+
    if(['RESIGNED','TERMINATED'].includes(previous.status)){
     throw new ConflictException(
      'Closed employment record cannot be edited'
+    );
+   }
+
+   if(previous.status==='PROBATION'&&status==='ACTIVE'){
+    throw new ConflictException(
+     'Use the formal probation review workflow'
+    );
+   }
+
+   if(previous.locationId!==data.locationId){
+    throw new ConflictException(
+     'Use the workforce administration transfer workflow'
+    );
+   }
+
+   if(previous.designationId!==data.designationId||
+      previous.departmentId!==data.departmentId){
+    throw new ConflictException(
+     'Use the workforce administration employment change workflow'
     );
    }
 
@@ -489,6 +626,20 @@ export class HrManagementController{
    }
 
    if(['RESIGNED','TERMINATED'].includes(status)){
+
+    const pendingClearance=await tx.hrLifecycleTask.count({
+     where:{
+      employeeId:id,
+      phase:'OFFBOARDING',
+      status:'PENDING'
+     }
+    });
+
+    if(pendingClearance>0){
+     throw new ConflictException(
+      'Complete outstanding offboarding tasks first'
+     );
+    }
 
     const reports=await tx.hrEmployee.count({
      where:{
@@ -550,7 +701,11 @@ export class HrManagementController{
     }
    });
 
-   return updated;
+   return this.isAdmin(actor)?updated:{
+    ...updated,
+    userId:null,
+    managerId:null
+   };
 
   },{isolationLevel:'Serializable'}));
 

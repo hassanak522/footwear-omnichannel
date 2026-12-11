@@ -56,6 +56,7 @@ enum TransferStatus {
 }
 
 model Location {
+  hrVacancies HrVacancy[]
   hrEmployees HrEmployee[]
   r12CommercialDocuments R12CommercialDocument[]
   r12FinanceCompletionCases R12FinanceCompletionCase[]
@@ -98,6 +99,10 @@ model Location {
 }
 
 model User {
+  hrProbationReviews HrProbationReview[]
+  hrSecureDocuments HrSecureDocument[]
+  hrEmploymentChanges HrEmploymentChange[]
+  hrLifecycleEvents HrLifecycleEvent[]
   hrEmployee HrEmployee? @relation("HrEmployeeAccount")
   hrEmployeesCreated HrEmployee[] @relation("HrEmployeeCreator")
   hrEmployeeEvents HrEmployeeEvent[] @relation("HrEmployeeEventActor")
@@ -3612,6 +3617,13 @@ model HrDesignation {
 }
 
 model HrEmployee {
+  probationReviews HrProbationReview[]
+  secureDocuments HrSecureDocument[]
+  employmentChanges HrEmploymentChange[]
+  confidentialProfile HrConfidentialProfile?
+  lifecycleTasks HrLifecycleTask[]
+  documents HrDocumentReference[]
+  hiredCandidates HrCandidate[]
   id              String        @id @default(uuid()) @db.Uuid
   employeeNumber  String        @unique
   fullName        String
@@ -3655,4 +3667,127 @@ model HrEmployeeEvent {
   createdAt   DateTime   @default(now())
 
   @@index([employeeId, createdAt])
+}
+
+
+// R13-A.3 EMPLOYEE LIFECYCLE
+
+model HrConfidentialProfile {
+  employeeId String @id @db.Uuid
+  employee HrEmployee @relation(fields:[employeeId], references:[id], onDelete:Restrict)
+  encryptedData String
+  updatedAt DateTime @updatedAt
+}
+
+model HrVacancy {
+  id String @id @default(uuid()) @db.Uuid
+  locationId String @db.Uuid
+  location Location @relation(fields:[locationId], references:[id], onDelete:Restrict)
+  title String
+  openings Int
+  status String @default("OPEN")
+  candidates HrCandidate[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([locationId,status])
+}
+
+model HrCandidate {
+  id String @id @default(uuid()) @db.Uuid
+  vacancyId String @db.Uuid
+  vacancy HrVacancy @relation(fields:[vacancyId], references:[id], onDelete:Restrict)
+  fullName String
+  email String?
+  phone String?
+  status String @default("APPLIED")
+  interviewAt DateTime?
+  employeeId String? @unique @db.Uuid
+  employee HrEmployee? @relation(fields:[employeeId], references:[id], onDelete:Restrict)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([vacancyId,status])
+}
+
+model HrLifecycleTask {
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  employee HrEmployee @relation(fields:[employeeId], references:[id], onDelete:Restrict)
+  phase String
+  title String
+  status String @default("PENDING")
+  dueDate DateTime? @db.Date
+  completedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([employeeId,phase,status])
+}
+
+model HrDocumentReference {
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  employee HrEmployee @relation(fields:[employeeId], references:[id], onDelete:Restrict)
+  documentType String
+  encryptedReference String
+  createdAt DateTime @default(now())
+
+  @@index([employeeId,documentType])
+}
+
+model HrLifecycleEvent {
+  id String @id @default(uuid()) @db.Uuid
+  actorId String @db.Uuid
+  actor User @relation(fields:[actorId], references:[id], onDelete:Restrict)
+  entityType String
+  entityId String @db.Uuid
+  action String
+  createdAt DateTime @default(now())
+
+  @@index([entityType,entityId,createdAt])
+}
+
+// R13-A.FINAL WORKFORCE ADMINISTRATION
+
+model HrProbationReview {
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  employee HrEmployee @relation(fields:[employeeId], references:[id], onDelete:Restrict)
+  reviewedById String @db.Uuid
+  reviewedBy User @relation(fields:[reviewedById], references:[id], onDelete:Restrict)
+  decision String
+  extensionUntil DateTime? @db.Date
+  reason String
+  createdAt DateTime @default(now())
+
+  @@index([employeeId,createdAt])
+}
+
+model HrSecureDocument {
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  employee HrEmployee @relation(fields:[employeeId], references:[id], onDelete:Restrict)
+  uploadedById String @db.Uuid
+  uploadedBy User @relation(fields:[uploadedById], references:[id], onDelete:Restrict)
+  documentType String
+  encryptedContent String
+  byteLength Int
+  createdAt DateTime @default(now())
+
+  @@index([employeeId,createdAt])
+}
+
+model HrEmploymentChange {
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  employee HrEmployee @relation(fields:[employeeId], references:[id], onDelete:Restrict)
+  actorId String @db.Uuid
+  actor User @relation(fields:[actorId], references:[id], onDelete:Restrict)
+  changeType String
+  before Json
+  after Json
+  reason String
+  createdAt DateTime @default(now())
+
+  @@index([employeeId,createdAt])
 }

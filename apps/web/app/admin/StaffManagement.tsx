@@ -29,7 +29,9 @@ const roleOptions = [
  {code:'WHOLESALE_OFFICER',name:'Wholesale Officer'},
  {code:'PROCUREMENT_MANAGER',name:'Procurement Manager'},
  {code:'PROCUREMENT_OFFICER',name:'Procurement Officer'},
- {code:'EXPENSE_OFFICER',name:'Expense Officer'}
+ {code:'EXPENSE_OFFICER',name:'Expense Officer'},
+ {code:'HR_MANAGER',name:'HR Manager'},
+ {code:'HR_OFFICER',name:'HR Officer'}
 ];
 
 const emptyForm = {
@@ -106,13 +108,15 @@ export default function StaffManagement(){
   'WHOLESALE_OFFICER',
   'PROCUREMENT_MANAGER',
   'PROCUREMENT_OFFICER',
-  'EXPENSE_OFFICER'
+  'EXPENSE_OFFICER',
+  'HR_MANAGER',
+  'HR_OFFICER'
  ].includes(form.role);
 
  const availableLocations=locations.filter(l=>
   l.active!==false &&
   (
-   form.role==='EXPENSE_OFFICER'
+   ['EXPENSE_OFFICER','HR_MANAGER','HR_OFFICER'].includes(form.role)
     ?['BRANCH','WAREHOUSE'].includes(l.type)
     :l.type===(
      form.role==='WAREHOUSE_MANAGER'||
@@ -413,7 +417,7 @@ export default function StaffManagement(){
      }}>
       <strong>Dedicated enterprise account</strong>
       <p>
-       {form.role==='EXPENSE_OFFICER'
+       {['EXPENSE_OFFICER','HR_MANAGER','HR_OFFICER'].includes(form.role)
         ?'Expense accounts are assigned to a branch or warehouse.'
         :'Wholesale and procurement accounts require a warehouse assignment.'}
       </p>

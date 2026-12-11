@@ -108,6 +108,18 @@ function Field({
 export default function HrWorkspace(){
 
  const [session,setSession]=useState<Row|null>(null);
+
+ const canEdit=session?.capabilities?.canEdit===true;
+ const canManageOrganization=
+  session?.capabilities?.canManageOrganization===true;
+ const canLinkAccounts=
+  session?.capabilities?.canLinkAccounts===true;
+ const canTransfer=
+  session?.capabilities?.canTransfer===true;
+ const canCloseEmployment=
+  session?.capabilities?.canCloseEmployment===true;
+ const canViewHistory=
+  session?.capabilities?.canViewHistory===true;
  const [organization,setOrganization]=useState<Row>({});
  const [employees,setEmployees]=useState<Row[]>([]);
  const [total,setTotal]=useState(0);
@@ -274,6 +286,18 @@ export default function HrWorkspace(){
     Walkify workforce management and employee administration
    </p>
 
+   <p style={{display:'flex',gap:18,flexWrap:'wrap'}}>
+    <a style={{color:'#99f6e4'}} href="/admin/hr/lifecycle">
+     Recruitment and lifecycle
+    </a>
+    <a style={{color:'#99f6e4'}} href="/admin/hr/administration">
+     Workforce administration
+    </a>
+    <a style={{color:'#99f6e4'}} href="/admin/hr/login">
+     HR sign-in
+    </a>
+   </p>
+
   </header>
 
   {error&&<section role="alert" style={{
@@ -296,9 +320,9 @@ export default function HrWorkspace(){
 
    <h2>HR authorization required</h2>
 
-   <p>Sign in using an authorized Super Administrator account.</p>
+   <p>Sign in using an authorized HR or Super Administrator account.</p>
 
-   <a href="/admin">Open staff sign-in</a>
+   <a href="/admin/hr/login">Open HR sign-in</a>
 
    <button style={{...button,marginLeft:12}}
     disabled={busy}
@@ -464,13 +488,13 @@ export default function HrWorkspace(){
          <td style={{padding:10}}>
 
           <button
-           disabled={['RESIGNED','TERMINATED'].includes(employee.status)}
+           disabled={!canEdit||['RESIGNED','TERMINATED'].includes(employee.status)}
            onClick={()=>edit(employee)}>
            Edit
           </button>
 
           <button
-           disabled={busy}
+           disabled={busy||!canViewHistory}
            onClick={()=>execute(async()=>{
 
             setHistory(await api(
@@ -561,7 +585,10 @@ export default function HrWorkspace(){
         disabled={!editing}
         value={form.status}
         onChange={e=>field('status',e.target.value)}>
-        {session.employmentStatuses.map((status:string)=>
+        {session.employmentStatuses.filter((status:string)=>
+         canCloseEmployment||
+         !['RESIGNED','TERMINATED'].includes(status)
+        ).map((status:string)=>
          <option key={status}>{status}</option>
         )}
        </select>
@@ -597,6 +624,7 @@ export default function HrWorkspace(){
 
       <Field label="Workplace">
        <select required style={input}
+        disabled={!!editing&&!canTransfer}
         value={form.locationId}
         onChange={e=>field('locationId',e.target.value)}>
         <option value="">Select workplace</option>
@@ -610,6 +638,7 @@ export default function HrWorkspace(){
 
       <Field label="Reporting manager">
        <select style={input}
+        disabled={!!editing&&!canLinkAccounts}
         value={form.managerId}
         onChange={e=>field('managerId',e.target.value)}>
         <option value="">No reporting manager</option>
@@ -625,6 +654,7 @@ export default function HrWorkspace(){
 
       <Field label="Linked Walkify account">
        <select style={input}
+        disabled={!canLinkAccounts}
         value={form.userId}
         onChange={e=>field('userId',e.target.value)}>
         <option value="">No login account</option>
@@ -665,7 +695,8 @@ export default function HrWorkspace(){
       Manage system access through the existing Staff Management module.
      </p>
 
-     <button style={button} disabled={busy}>
+     <button style={button}
+      disabled={busy||(!!editing&&!canEdit)}>
       {busy?'Saving...':'Save employee'}
      </button>
 
@@ -712,7 +743,7 @@ export default function HrWorkspace(){
       </div>
 
       <button style={{...button,marginTop:15}}
-       disabled={busy}>
+       disabled={busy||!canManageOrganization}>
        Create department
       </button>
 
@@ -766,7 +797,7 @@ export default function HrWorkspace(){
       </div>
 
       <button style={{...button,marginTop:15}}
-       disabled={busy}>
+       disabled={busy||!canManageOrganization}>
        Create designation
       </button>
 
@@ -784,7 +815,7 @@ export default function HrWorkspace(){
 
    </>}
 
-   {tab==='Employment history'&&<section style={panel}>
+   {tab==='Employment history'&&canViewHistory&&<section style={panel}>
 
     <h2>Employment history {historyName&&'- '+historyName}</h2>
 
@@ -825,6 +856,7 @@ export default function HrWorkspace(){
 
   </>}
 
+  <p style={{padding:12}}><a href="/admin/hr/login">HR account sign-in</a></p>
   <footer style={{
    color:'#64748b',
    fontSize:13,

@@ -121,7 +121,9 @@ class CreateManagedStaffDto {
   'WHOLESALE_OFFICER',
   'PROCUREMENT_MANAGER',
   'PROCUREMENT_OFFICER',
-  'EXPENSE_OFFICER'
+  'EXPENSE_OFFICER',
+   'HR_MANAGER',
+   'HR_OFFICER'
  ]) role!:string;
  @IsUUID() locationId!:string;
 }
@@ -138,7 +140,9 @@ class UpdateManagedStaffDto {
   'WHOLESALE_OFFICER',
   'PROCUREMENT_MANAGER',
   'PROCUREMENT_OFFICER',
-  'EXPENSE_OFFICER'
+  'EXPENSE_OFFICER',
+   'HR_MANAGER',
+   'HR_OFFICER'
  ]) role?:string;
  @IsOptional() @IsUUID() locationId?:string;
  @IsOptional() @IsIn(['ACTIVE','DISABLED']) status?:'ACTIVE'|'DISABLED';
@@ -164,7 +168,9 @@ export class StaffManagementController {
   'WHOLESALE_OFFICER',
   'PROCUREMENT_MANAGER',
   'PROCUREMENT_OFFICER',
-  'EXPENSE_OFFICER'
+  'EXPENSE_OFFICER',
+   'HR_MANAGER',
+   'HR_OFFICER'
  ];
 
  private isFinanceRole(role:string){
@@ -180,7 +186,9 @@ export class StaffManagementController {
    'WHOLESALE_OFFICER',
    'PROCUREMENT_MANAGER',
    'PROCUREMENT_OFFICER',
-   'EXPENSE_OFFICER'
+   'EXPENSE_OFFICER',
+   'HR_MANAGER',
+   'HR_OFFICER'
   ].includes(role);
  }
 
@@ -206,7 +214,7 @@ export class StaffManagementController {
   }
 
   const allowedTypes=
-   role==='EXPENSE_OFFICER'
+   ['EXPENSE_OFFICER','HR_MANAGER','HR_OFFICER'].includes(role)
     ?['BRANCH','WAREHOUSE']
     :(
      role==='WAREHOUSE_MANAGER'||
@@ -229,7 +237,9 @@ export class StaffManagementController {
    WHOLESALE_OFFICER:'Wholesale Officer',
    PROCUREMENT_MANAGER:'Procurement Manager',
    PROCUREMENT_OFFICER:'Procurement Officer',
-   EXPENSE_OFFICER:'Expense Officer'
+   EXPENSE_OFFICER:'Expense Officer',
+   HR_MANAGER:'HR Manager',
+   HR_OFFICER:'HR Officer'
   };
 
   const dbRole=

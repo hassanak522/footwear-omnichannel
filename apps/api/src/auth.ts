@@ -172,7 +172,9 @@ export class JwtAuthGuard extends AuthGuard('jwt'){
    'WHOLESALE_OFFICER',
    'PROCUREMENT_MANAGER',
    'PROCUREMENT_OFFICER',
-   'EXPENSE_OFFICER'
+   'EXPENSE_OFFICER',
+   'HR_MANAGER',
+   'HR_OFFICER'
   ];
 
   const enterpriseAccount=user?.roles.some(
