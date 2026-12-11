@@ -290,7 +290,10 @@ export default function HrWorkspace(){
     <a style={{color:'#99f6e4'}} href="/admin/hr/lifecycle">
      Recruitment and lifecycle
     </a>
-    <a style={{color:'#99f6e4'}} href="/admin/hr/administration">
+    <a style={{color:'#99f6e4',marginRight:16}} href="/admin/hr/workforce">
+ Workforce Management
+</a>
+<a style={{color:'#99f6e4'}} href="/admin/hr/administration">
      Workforce administration
     </a>
     <a style={{color:'#99f6e4'}} href="/admin/hr/login">

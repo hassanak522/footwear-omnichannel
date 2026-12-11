@@ -56,6 +56,13 @@ enum TransferStatus {
 }
 
 model Location {
+  workforceAssignmentEvents HrWorkforceAssignmentEvent[] @relation("HrWorkforceAssignmentLocation")
+  hrWeeklyRestPolicies HrWeeklyRestPolicy[] @relation("R13BWeeklyRestLocation")
+  r13b_LeaveApplication_locationId HrLeaveApplication[] @relation("R13B_HrLeaveApplication_locationId")
+  r13b_WorkPeriodLock_locationId HrWorkPeriodLock[] @relation("R13B_HrWorkPeriodLock_locationId")
+  r13b_WorkHoliday_locationId HrWorkHoliday[] @relation("R13B_HrWorkHoliday_locationId")
+  r13b_WorkRoster_locationId HrWorkRoster[] @relation("R13B_HrWorkRoster_locationId")
+  r13b_WorkShift_locationId HrWorkShift[] @relation("R13B_HrWorkShift_locationId")
   hrVacancies HrVacancy[]
   hrEmployees HrEmployee[]
   r12CommercialDocuments R12CommercialDocument[]
@@ -99,6 +106,23 @@ model Location {
 }
 
 model User {
+  hrLeaveCancellationRequests HrLeaveCancellation[] @relation("HrLeaveCancellationRequester")
+  hrLeaveCancellationDecisions HrLeaveCancellationDecision[] @relation("HrLeaveCancellationReviewer")
+  hrRosterRevisions HrRosterRevision[] @relation("HrRosterRevisionActor")
+  hrEntitlementRevisions HrLeaveEntitlementRevision[] @relation("HrEntitlementRevisionActor")
+  hrWeeklyRestPoliciesCreated HrWeeklyRestPolicy[] @relation("R13BWeeklyRestCreator")
+  r13b_AttendanceResolutionDecision_decidedById HrAttendanceResolutionDecision[] @relation("R13B_HrAttendanceResolutionDecision_decidedById")
+  r13b_AttendanceResolution_requestedById HrAttendanceResolution[] @relation("R13B_HrAttendanceResolution_requestedById")
+  r13b_LeaveDecision_decidedById HrLeaveDecision[] @relation("R13B_HrLeaveDecision_decidedById")
+  r13b_LeaveApplication_requestedById HrLeaveApplication[] @relation("R13B_HrLeaveApplication_requestedById")
+  r13b_LeaveEntitlement_createdById HrLeaveEntitlement[] @relation("R13B_HrLeaveEntitlement_createdById")
+  r13b_LeaveType_createdById HrLeaveType[] @relation("R13B_HrLeaveType_createdById")
+  r13b_WorkPeriodLock_lockedById HrWorkPeriodLock[] @relation("R13B_HrWorkPeriodLock_lockedById")
+  r13b_WorkHoliday_createdById HrWorkHoliday[] @relation("R13B_HrWorkHoliday_createdById")
+  r13b_AttendanceReview_reviewedById HrAttendanceReview[] @relation("R13B_HrAttendanceReview_reviewedById")
+  r13b_AttendancePunch_recordedById HrAttendancePunch[] @relation("R13B_HrAttendancePunch_recordedById")
+  r13b_WorkRoster_createdById HrWorkRoster[] @relation("R13B_HrWorkRoster_createdById")
+  r13b_WorkShift_createdById HrWorkShift[] @relation("R13B_HrWorkShift_createdById")
   hrProbationReviews HrProbationReview[]
   hrSecureDocuments HrSecureDocument[]
   hrEmploymentChanges HrEmploymentChange[]
@@ -3617,6 +3641,10 @@ model HrDesignation {
 }
 
 model HrEmployee {
+  workforceAssignmentEvents HrWorkforceAssignmentEvent[]
+  r13b_LeaveApplication_employeeId HrLeaveApplication[] @relation("R13B_HrLeaveApplication_employeeId")
+  r13b_LeaveEntitlement_employeeId HrLeaveEntitlement[] @relation("R13B_HrLeaveEntitlement_employeeId")
+  r13b_WorkRoster_employeeId HrWorkRoster[] @relation("R13B_HrWorkRoster_employeeId")
   probationReviews HrProbationReview[]
   secureDocuments HrSecureDocument[]
   employmentChanges HrEmploymentChange[]
@@ -3790,4 +3818,293 @@ model HrEmploymentChange {
   createdAt DateTime @default(now())
 
   @@index([employeeId,createdAt])
+}
+
+model HrWorkShift {
+  r13b_WorkRoster_shiftId HrWorkRoster[] @relation("R13B_HrWorkRoster_shiftId")
+  rel_createdById User @relation("R13B_HrWorkShift_createdById", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_locationId Location @relation("R13B_HrWorkShift_locationId", fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id String @id @default(uuid()) @db.Uuid
+  locationId String @db.Uuid
+  name String
+  startMinute Int
+  durationMinutes Int
+  breakMinutes Int
+  graceMinutes Int @default(0)
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@unique([locationId, name])
+}
+
+model HrWorkRoster {
+  revisions HrRosterRevision[]
+  r13b_AttendanceResolution_rosterId HrAttendanceResolution[] @relation("R13B_HrAttendanceResolution_rosterId")
+  r13b_AttendanceReview_rosterId HrAttendanceReview? @relation("R13B_HrAttendanceReview_rosterId")
+  r13b_AttendancePunch_rosterId HrAttendancePunch[] @relation("R13B_HrAttendancePunch_rosterId")
+  rel_createdById User @relation("R13B_HrWorkRoster_createdById", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_shiftId HrWorkShift @relation("R13B_HrWorkRoster_shiftId", fields: [shiftId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_locationId Location @relation("R13B_HrWorkRoster_locationId", fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_employeeId HrEmployee @relation("R13B_HrWorkRoster_employeeId", fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  locationId String @db.Uuid
+  shiftId String @db.Uuid
+  workDate DateTime @db.Date
+  scheduledStart DateTime
+  scheduledEnd DateTime
+  breakMinutes Int
+  graceMinutes Int
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@unique([employeeId, workDate])
+  @@index([locationId, workDate])
+}
+
+model HrAttendancePunch {
+  rel_recordedById User @relation("R13B_HrAttendancePunch_recordedById", fields: [recordedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_rosterId HrWorkRoster @relation("R13B_HrAttendancePunch_rosterId", fields: [rosterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id String @id @default(uuid()) @db.Uuid
+  rosterId String @db.Uuid
+  kind String
+  occurredAt DateTime
+  recordedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@unique([rosterId, kind])
+}
+
+model HrAttendanceReview {
+  rel_reviewedById User @relation("R13B_HrAttendanceReview_reviewedById", fields: [reviewedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_rosterId HrWorkRoster @relation("R13B_HrAttendanceReview_rosterId", fields: [rosterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id String @id @default(uuid()) @db.Uuid
+  rosterId String @unique @db.Uuid
+  checkIn DateTime
+  checkOut DateTime
+  workedMinutes Int
+  lateMinutes Int
+  earlyMinutes Int
+  overtimeMinutes Int
+  approvedOvertimeMinutes Int
+  reason String
+  reviewedById String @db.Uuid
+  createdAt DateTime @default(now())
+}
+
+model HrWorkHoliday {
+  rel_createdById User @relation("R13B_HrWorkHoliday_createdById", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_locationId Location @relation("R13B_HrWorkHoliday_locationId", fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id String @id @default(uuid()) @db.Uuid
+  locationId String @db.Uuid
+  workDate DateTime @db.Date
+  name String
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@unique([locationId, workDate])
+}
+
+model HrWorkPeriodLock {
+  rel_lockedById User @relation("R13B_HrWorkPeriodLock_lockedById", fields: [lockedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_locationId Location @relation("R13B_HrWorkPeriodLock_locationId", fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id String @id @default(uuid()) @db.Uuid
+  locationId String @db.Uuid
+  workDate DateTime @db.Date
+  reason String
+  lockedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@unique([locationId, workDate])
+}
+
+model HrLeaveType {
+  r13b_LeaveApplication_leaveTypeId HrLeaveApplication[] @relation("R13B_HrLeaveApplication_leaveTypeId")
+  r13b_LeaveEntitlement_leaveTypeId HrLeaveEntitlement[] @relation("R13B_HrLeaveEntitlement_leaveTypeId")
+  rel_createdById User @relation("R13B_HrLeaveType_createdById", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id String @id @default(uuid()) @db.Uuid
+  code String @unique
+  name String
+  paid Boolean
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+}
+
+model HrLeaveEntitlement {
+  revisions HrLeaveEntitlementRevision[]
+  rel_createdById User @relation("R13B_HrLeaveEntitlement_createdById", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_leaveTypeId HrLeaveType @relation("R13B_HrLeaveEntitlement_leaveTypeId", fields: [leaveTypeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_employeeId HrEmployee @relation("R13B_HrLeaveEntitlement_employeeId", fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  leaveTypeId String @db.Uuid
+  year Int
+  days Int
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@unique([employeeId, leaveTypeId, year])
+}
+
+model HrLeaveApplication {
+  cancellations HrLeaveCancellation[]
+  r13b_AttendanceResolution_leaveApplicationId HrAttendanceResolution[] @relation("R13B_HrAttendanceResolution_leaveApplicationId")
+  r13b_LeaveDecision_applicationId HrLeaveDecision? @relation("R13B_HrLeaveDecision_applicationId")
+  rel_requestedById User @relation("R13B_HrLeaveApplication_requestedById", fields: [requestedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_leaveTypeId HrLeaveType @relation("R13B_HrLeaveApplication_leaveTypeId", fields: [leaveTypeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_locationId Location @relation("R13B_HrLeaveApplication_locationId", fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_employeeId HrEmployee @relation("R13B_HrLeaveApplication_employeeId", fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  locationId String @db.Uuid
+  leaveTypeId String @db.Uuid
+  startDate DateTime @db.Date
+  endDate DateTime @db.Date
+  days Int
+  reason String
+  requestedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@index([employeeId, startDate, endDate])
+  @@index([locationId, startDate])
+}
+
+model HrLeaveDecision {
+  rel_decidedById User @relation("R13B_HrLeaveDecision_decidedById", fields: [decidedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_applicationId HrLeaveApplication @relation("R13B_HrLeaveDecision_applicationId", fields: [applicationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id String @id @default(uuid()) @db.Uuid
+  applicationId String @unique @db.Uuid
+  decision String
+  reason String
+  decidedById String @db.Uuid
+  createdAt DateTime @default(now())
+}
+
+model HrAttendanceResolution {
+  r13b_AttendanceResolutionDecision_resolutionId HrAttendanceResolutionDecision? @relation("R13B_HrAttendanceResolutionDecision_resolutionId")
+  rel_requestedById User @relation("R13B_HrAttendanceResolution_requestedById", fields: [requestedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_leaveApplicationId HrLeaveApplication? @relation("R13B_HrAttendanceResolution_leaveApplicationId", fields: [leaveApplicationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_rosterId HrWorkRoster @relation("R13B_HrAttendanceResolution_rosterId", fields: [rosterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id String @id @default(uuid()) @db.Uuid
+  rosterId String @db.Uuid
+  outcome String
+  checkIn DateTime?
+  checkOut DateTime?
+  workedMinutes Int @default(0)
+  approvedOvertimeMinutes Int @default(0)
+  leaveApplicationId String? @db.Uuid
+  reason String
+  requestedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@index([rosterId])
+}
+
+model HrAttendanceResolutionDecision {
+  rel_decidedById User @relation("R13B_HrAttendanceResolutionDecision_decidedById", fields: [decidedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_resolutionId HrAttendanceResolution @relation("R13B_HrAttendanceResolutionDecision_resolutionId", fields: [resolutionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id String @id @default(uuid()) @db.Uuid
+  resolutionId String @unique @db.Uuid
+  decision String
+  reason String
+  decidedById String @db.Uuid
+  createdAt DateTime @default(now())
+}
+
+model HrWeeklyRestPolicy {
+  id String @id @default(uuid()) @db.Uuid
+  locationId String @db.Uuid
+  effectiveFrom DateTime @db.Date
+  restDays Int[]
+  reason String
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  location Location @relation("R13BWeeklyRestLocation", fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  creator User @relation("R13BWeeklyRestCreator", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([locationId, effectiveFrom])
+}
+
+model HrRosterRevision {
+  id String @id @default(uuid()) @db.Uuid
+  rosterId String @db.Uuid
+  previousSchedule Json
+  replacementSchedule Json
+  reason String
+  actorId String @db.Uuid
+  createdAt DateTime @default(now())
+
+  roster HrWorkRoster @relation(fields: [rosterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  actor User @relation("HrRosterRevisionActor", fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([rosterId, createdAt])
+}
+
+model HrLeaveEntitlementRevision {
+  id String @id @default(uuid()) @db.Uuid
+  entitlementId String @db.Uuid
+  previousDays Int
+  replacementDays Int
+  reason String
+  actorId String @db.Uuid
+  createdAt DateTime @default(now())
+
+  entitlement HrLeaveEntitlement @relation(fields: [entitlementId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  actor User @relation("HrEntitlementRevisionActor", fields: [actorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([entitlementId, createdAt])
+}
+
+model HrWorkforceWriteGuard {
+  id Int @id
+  version BigInt @default(0)
+}
+
+model HrLeaveCancellation {
+  id String @id @default(uuid()) @db.Uuid
+  applicationId String @db.Uuid
+  reason String
+  requestedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  application HrLeaveApplication @relation(fields: [applicationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  requester User @relation("HrLeaveCancellationRequester", fields: [requestedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  decision HrLeaveCancellationDecision?
+
+  @@index([applicationId, createdAt])
+}
+
+model HrLeaveCancellationDecision {
+  id String @id @default(uuid()) @db.Uuid
+  cancellationId String @unique @db.Uuid
+  decision String
+  reason String
+  decidedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  cancellation HrLeaveCancellation @relation(fields: [cancellationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reviewer User @relation("HrLeaveCancellationReviewer", fields: [decidedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model HrWorkforceAssignmentEvent {
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  locationId String @db.Uuid
+  employmentStatus String
+  joiningDate DateTime @db.Date
+  effectiveAt DateTime
+  source String
+  createdAt DateTime @default(now())
+
+  employee HrEmployee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  location Location @relation("HrWorkforceAssignmentLocation", fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([employeeId, effectiveAt])
+  @@index([locationId, effectiveAt])
+}
+
+model HrWorkforceHistoryControl {
+  id Int @id
+  establishedAt DateTime
 }

@@ -1,0 +1,412 @@
+'use client';
+
+import {useEffect,useState} from 'react';
+
+type Row=Record<string,any>;
+
+const panel:React.CSSProperties={
+ background:'#fff',color:'#172b3a',padding:22,
+ border:'1px solid #e2e8f0',borderRadius:12,marginBottom:18
+};
+
+const grid:React.CSSProperties={
+ display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',
+ gap:12,alignItems:'end'
+};
+
+const input:React.CSSProperties={
+ width:'100%',padding:10,boxSizing:'border-box',
+ border:'1px solid #cbd5e1',borderRadius:7,
+ color:'#172b3a',background:'#fff'
+};
+
+const button:React.CSSProperties={
+ padding:'10px 15px',background:'#0f766e',
+ color:'#fff',border:0,borderRadius:7,cursor:'pointer'
+};
+
+function today(){
+ return new Date(Date.now()+5*3600000).toISOString().slice(0,10);
+}
+
+function time(v:string){
+ return new Date(v).toLocaleString('en-PK',{
+  timeZone:'Asia/Karachi'
+ });
+}
+
+function Field({label,children}:{
+ label:string;children:React.ReactNode
+}){
+ return <label style={{display:'grid',gap:6,fontSize:13}}>
+  {label}{children}
+ </label>;
+}
+
+export default function Workforce(){
+ const [effectiveRows,setEffectiveRows]=useState<Row[]>([]);
+ const [effectiveError,setEffectiveError]=useState('');
+
+
+ const [date,setDate]=useState(today());
+ const [data,setData]=useState<Row>({});
+ const [tab,setTab]=useState('Attendance');
+ const [error,setError]=useState('');
+ const [notice,setNotice]=useState('');
+ const [busy,setBusy]=useState(false);
+
+ const [locationId,setLocationId]=useState('');
+ const [employeeId,setEmployeeId]=useState('');
+ const [shiftId,setShiftId]=useState('');
+ const [name,setName]=useState('');
+ const [start,setStart]=useState('09:00');
+ const [duration,setDuration]=useState(540);
+ const [breakMinutes,setBreakMinutes]=useState(60);
+ const [grace,setGrace]=useState(0);
+ const [reason,setReason]=useState('');
+ const [overtime,setOvertime]=useState(0);
+
+ async function api(path:string,body?:Row){
+  const response=await fetch('/api/v1/hr/workforce/'+path,{
+   credentials:'same-origin',cache:'no-store',
+   ...(body===undefined?{}:{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body)
+   })
+  });
+
+  const result=await response.json().catch(()=>null);
+
+  if(!response.ok)
+   throw new Error(result?.message||'Workforce request failed');
+
+  return result;
+ }
+
+ async function load(){
+  setError('');
+  try{
+   setData(await api('workspace?date='+encodeURIComponent(date)));
+  }catch(e:any){
+   setData({});
+   setError(e.message);
+  }
+ }
+
+ useEffect(()=>{void load();},[date]);
+
+ async function submit(path:string,body:Row){
+  if(busy)return;
+  setBusy(true);
+  setError('');
+  setNotice('');
+  try{
+   await api(path,body);
+   setNotice('Operation recorded successfully.');
+   await load();
+  }catch(e:any){
+   setError(e.message);
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ const locations:Row[]=data.locations||[];
+ const employees:Row[]=data.employees||[];
+ const shifts:Row[]=data.shifts||[];
+ const rosters:Row[]=data.rosters||[];
+
+ useEffect(()=>{
+  let active=true;
+
+  setEffectiveRows([]);
+  setEffectiveError('');
+
+  fetch(
+   '/api/v1/hr/workforce/effective-attendance?date='+
+   encodeURIComponent(date),
+   {credentials:'same-origin',cache:'no-store'}
+  )
+   .then(async response=>{
+    if(!response.ok)
+     throw new Error('Effective attendance unavailable');
+
+    return response.json();
+   })
+   .then(result=>{
+    if(active)setEffectiveRows(result.rows||[]);
+   })
+   .catch(e=>{
+    if(active)setEffectiveError(e.message);
+   });
+
+  return ()=>{active=false;};
+ },[date,data]);
+
+ const punches:Row[]=data.punches||[];
+ const reviews:Row[]=data.reviews||[];
+ const holidays:Row[]=data.holidays||[];
+ const locks:Row[]=data.locks||[];
+
+ const locationName=(id:string)=>
+  locations.find(l=>l.id===id)?.name||id;
+
+ const employeeName=(id:string)=>
+  employees.find(e=>e.id===id)?.fullName||id;
+
+ const locationSelect=<select style={input}
+  value={locationId} onChange={e=>{
+   setLocationId(e.target.value);
+   setEmployeeId('');
+   setShiftId('');
+  }}>
+  <option value="">Select workplace</option>
+  {locations.map(l=><option key={l.id} value={l.id}>
+   {l.name}
+  </option>)}
+ </select>;
+
+ return <main style={{
+  padding:24,background:'#f1f5f9',
+  minHeight:'100vh',color:'#172b3a'
+ }}>
+  <section style={{...panel,background:'#123344',color:'#fff'}}>
+   <a href="/admin/hr" style={{color:'#99f6e4'}}>
+    HR management
+   </a>
+   <h1>Workforce Management</h1>
+<div style={{marginBottom:12}}>
+ <a href="/admin/hr/workforce/amendments"
+  style={{color:'#99f6e4'}}>
+  Workforce Amendments
+ </a>
+</div>
+<div style={{marginBottom:12}}>
+ <a href="/admin/hr/workforce/calendar"
+  style={{color:'#99f6e4'}}>
+  Workforce Calendar and Employee Coverage
+ </a>
+</div>
+<div style={{marginBottom:12}}>
+ <a href="/admin/hr/workforce/reporting"
+  style={{color:'#99f6e4'}}>
+  Attendance Reports and Payroll Preparation
+ </a>
+</div>
+<a href="/admin/hr/workforce/resolution"
+ style={{color:'#99f6e4'}}>
+ Leave Management and Attendance Resolution
+</a>
+   <p>Attendance, scheduling and authorized overtime</p>
+   <p>Business timezone: Asia/Karachi</p>
+  </section>
+
+  <section style={panel}>
+   <div style={grid}>
+    {[
+     ['Scheduled',rosters.length],
+     ['Checked in',punches.filter(p=>p.kind==='IN').length],
+     ['Reviewed',reviews.length],
+     ['Approved overtime (min)',reviews.reduce(
+      (n,r)=>n+r.approvedOvertimeMinutes,0
+     )]
+    ].map(([label,value])=>
+     <div key={String(label)}>
+      <small>{label}</small>
+      <h2>{value}</h2>
+     </div>
+    )}
+   </div>
+  </section>
+
+  <section style={panel}>
+   <Field label="Working date">
+    <input type="date" style={input}
+     value={date} onChange={e=>setDate(e.target.value)}/>
+   </Field>
+   <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:16}}>
+    {['Attendance','Scheduling','Shifts','Holidays','Day closure'].map(t=>
+     <button key={t} style={{
+      ...button,background:tab===t?'#0f766e':'#475569'
+     }} onClick={()=>setTab(t)}>{t}</button>
+    )}
+   </div>
+   {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
+   {notice&&<p role="status" style={{color:'#166534'}}>{notice}</p>}
+  </section>
+
+  {tab==='Shifts'&&<section style={panel}>
+   <h2>Shift templates</h2>
+   {data.canManage&&<div style={grid}>
+    <Field label="Workplace">{locationSelect}</Field>
+    <Field label="Shift name">
+     <input style={input} value={name}
+      onChange={e=>setName(e.target.value)}/>
+    </Field>
+    <Field label="Start time">
+     <input type="time" style={input} value={start}
+      onChange={e=>setStart(e.target.value)}/>
+    </Field>
+    <Field label="Duration (minutes)">
+     <input type="number" style={input} value={duration}
+      onChange={e=>setDuration(Number(e.target.value))}/>
+    </Field>
+    <Field label="Break (minutes)">
+     <input type="number" style={input} value={breakMinutes}
+      onChange={e=>setBreakMinutes(Number(e.target.value))}/>
+    </Field>
+    <Field label="Grace (minutes)">
+     <input type="number" style={input} value={grace}
+      onChange={e=>setGrace(Number(e.target.value))}/>
+    </Field>
+    <button style={button} disabled={busy}
+     onClick={()=>submit('shifts',{
+      locationId,name,
+      startMinute:Number(start.split(':')[0])*60+
+       Number(start.split(':')[1]),
+      durationMinutes:duration,breakMinutes,graceMinutes:grace
+     })}>Create shift</button>
+   </div>}
+   {shifts.map(s=><p key={s.id}>
+    {s.name} - {locationName(s.locationId)} -
+    {s.durationMinutes} minutes
+   </p>)}
+  </section>}
+
+  {tab==='Scheduling'&&<section style={panel}>
+   <h2>Assign employee roster</h2>
+   <div style={grid}>
+    <Field label="Workplace">{locationSelect}</Field>
+    <Field label="Employee">
+     <select style={input} value={employeeId}
+      onChange={e=>setEmployeeId(e.target.value)}>
+      <option value="">Select employee</option>
+      {employees.filter(e=>e.locationId===locationId).map(e=>
+       <option key={e.id} value={e.id}>{e.fullName}</option>
+      )}
+     </select>
+    </Field>
+    <Field label="Shift">
+     <select style={input} value={shiftId}
+      onChange={e=>setShiftId(e.target.value)}>
+      <option value="">Select shift</option>
+      {shifts.filter(s=>s.locationId===locationId).map(s=>
+       <option key={s.id} value={s.id}>{s.name}</option>
+      )}
+     </select>
+    </Field>
+    <button style={button} disabled={busy}
+     onClick={()=>submit('rosters',{
+      employeeId,shiftId,workDate:date
+     })}>Assign roster</button>
+   </div>
+  </section>}
+
+  {tab==='Attendance'&&<section style={panel}>
+   <h2>Daily attendance</h2>
+
+   {data.canManage&&<div style={grid}>
+    <Field label="Approval reason">
+     <input style={input} value={reason}
+      onChange={e=>setReason(e.target.value)}/>
+    </Field>
+    <Field label="Approve overtime minutes">
+     <input type="number" min={0} style={input}
+      value={overtime}
+      onChange={e=>setOvertime(Number(e.target.value))}/>
+    </Field>
+   </div>}
+
+   {effectiveError&&<p role="alert" style={{color:'#b91c1c'}}>{effectiveError}</p>}
+   {rosters.length===0&&<p>No scheduled employees for this date.</p>}
+
+   {rosters.map(r=>{
+    const first=punches.find(p=>p.rosterId===r.id&&p.kind==='IN');
+    const last=punches.find(p=>p.rosterId===r.id&&p.kind==='OUT');
+    const review=reviews.find(p=>p.rosterId===r.id);
+    const effective=(effectiveRows||[]).find(
+     p=>p.rosterId===r.id
+    );
+    const locked=locks.some(l=>l.locationId===r.locationId);
+
+    return <article key={r.id} style={{
+     ...panel,marginTop:12,padding:16
+    }}>
+     <h3>{employeeName(r.employeeId)}</h3>
+     <p>{locationName(r.locationId)}</p>
+     <p>{time(r.scheduledStart)} - {time(r.scheduledEnd)}</p>
+     <p><strong>Effective attendance:</strong> {effective?.outcome||'Unavailable'}</p>
+     {effective&&<p>
+      Effective worked minutes: {effective.workedMinutes} |
+      Approved overtime: {effective.approvedOvertimeMinutes} |
+      Locked and resolved: {effective.payrollReady?'Yes':'No'}
+     </p>}
+     <p><small>Original attendance evidence:</small></p>
+     <p>Check-in: {first?time(first.occurredAt):'Pending'}</p>
+     <p>Check-out: {last?time(last.occurredAt):'Pending'}</p>
+     {review&&<p>
+      Worked: {review.workedMinutes} min |
+      Late: {review.lateMinutes} min |
+      Early: {review.earlyMinutes} min |
+      Approved overtime: {review.approvedOvertimeMinutes} min
+     </p>}
+     <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+      {!first&&!locked&&<button style={button} disabled={busy}
+       onClick={()=>submit('punches',{rosterId:r.id,kind:'IN'})}>
+       Check in
+      </button>}
+      {first&&!last&&!locked&&<button style={button} disabled={busy}
+       onClick={()=>submit('punches',{rosterId:r.id,kind:'OUT'})}>
+       Check out
+      </button>}
+      {data.canManage&&first&&last&&!review&&!locked&&
+       <button style={button} disabled={busy}
+        onClick={()=>submit('reviews',{
+         rosterId:r.id,reason,approvedOvertimeMinutes:overtime
+        })}>Approve attendance</button>}
+     </div>
+     {locked&&<strong>Day locked</strong>}
+    </article>;
+   })}
+  </section>}
+
+  {tab==='Holidays'&&<section style={panel}>
+   <h2>Workplace holidays</h2>
+   {data.canManage&&<div style={grid}>
+    <Field label="Workplace">{locationSelect}</Field>
+    <Field label="Holiday name">
+     <input style={input} value={name}
+      onChange={e=>setName(e.target.value)}/>
+    </Field>
+    <button style={button} disabled={busy}
+     onClick={()=>submit('holidays',{
+      locationId,workDate:date,name
+     })}>Register holiday</button>
+   </div>}
+   {holidays.map(h=><p key={h.id}>
+    {h.name} - {locationName(h.locationId)}
+   </p>)}
+  </section>}
+
+  {tab==='Day closure'&&<section style={panel}>
+   <h2>Attendance day closure</h2>
+   <p>Closure is permanent and requires all scheduled attendance to be reviewed.</p>
+   {data.canManage&&<div style={grid}>
+    <Field label="Workplace">{locationSelect}</Field>
+    <Field label="Closure reason">
+     <input style={input} value={reason}
+      onChange={e=>setReason(e.target.value)}/>
+    </Field>
+    <button style={button} disabled={busy}
+     onClick={()=>{
+      if(window.confirm('Permanently lock this attendance day?'))
+       void submit('locks',{locationId,workDate:date,reason});
+     }}>Lock attendance day</button>
+   </div>}
+   {locks.map(l=><p key={l.id}>
+    {locationName(l.locationId)} - Locked
+   </p>)}
+  </section>}
+ </main>;
+}
