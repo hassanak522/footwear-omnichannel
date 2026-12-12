@@ -56,6 +56,9 @@ enum TransferStatus {
 }
 
 model Location {
+  payrollCommissionAssignments HrPayrollCommissionAssignment[]
+
+  payrollEmployeeSnapshots HrPayrollEmployee[] @relation("R13CPayrollLocation")
   workforceAssignmentEvents HrWorkforceAssignmentEvent[] @relation("HrWorkforceAssignmentLocation")
   hrWeeklyRestPolicies HrWeeklyRestPolicy[] @relation("R13BWeeklyRestLocation")
   r13b_LeaveApplication_locationId HrLeaveApplication[] @relation("R13B_HrLeaveApplication_locationId")
@@ -106,6 +109,20 @@ model Location {
 }
 
 model User {
+  payrollAdjustmentRequests HrPayrollAdjustmentRequest[] @relation("R13CRequestActor")
+  payrollAdjustmentDecisions HrPayrollAdjustmentDecision[] @relation("R13CDecisionActor")
+  payrollPoliciesCreated HrPayrollPolicy[] @relation("R13CPolicyCreator")
+  payrollPoliciesReviewed HrPayrollPolicyDecision[] @relation("R13CPolicyReviewer")
+  payrollCreditsCreated HrPayrollCreditAgreement[] @relation("R13CCreditCreator")
+  payrollCreditsReviewed HrPayrollCreditDecision[] @relation("R13CCreditReviewer")
+  payrollCommissionAssignments HrPayrollCommissionAssignment[] @relation("R13CCommissionActor")
+  payrollSettlementsCreated HrPayrollSettlementCase[] @relation("R13CSettlementCreator")
+
+  hrSalaryStructuresCreated HrSalaryStructure[] @relation("R13CSalaryCreator")
+  hrPayrollAdjustmentsRequested HrPayrollAdjustment[] @relation("R13CAdjustmentRequester")
+  hrPayrollAdjustmentsApproved HrPayrollAdjustment[] @relation("R13CAdjustmentApprover")
+  hrPayrollPeriodsCreated HrPayrollPeriod[] @relation("R13CPeriodCreator")
+  hrPayrollRunsCalculated HrPayrollRun[] @relation("R13CRunCalculator")
   hrLeaveCancellationRequests HrLeaveCancellation[] @relation("HrLeaveCancellationRequester")
   hrLeaveCancellationDecisions HrLeaveCancellationDecision[] @relation("HrLeaveCancellationReviewer")
   hrRosterRevisions HrRosterRevision[] @relation("HrRosterRevisionActor")
@@ -464,6 +481,8 @@ model PosShift {
 }
 
 model PosSale {
+  payrollCommissionAssignment HrPayrollCommissionAssignment?
+
   manualDiscountApproval PosManualDiscountApproval? @relation("ManualApprovalSale")
   manualDiscountAllocations PosManualDiscountAllocation[] @relation("ManualAllocationSale")
 
@@ -3641,6 +3660,14 @@ model HrDesignation {
 }
 
 model HrEmployee {
+  payrollAdjustmentRequests HrPayrollAdjustmentRequest[] @relation("R13CRequestEmployee")
+  payrollCreditAgreements HrPayrollCreditAgreement[]
+  payrollCommissionAssignments HrPayrollCommissionAssignment[]
+  payrollSettlementCases HrPayrollSettlementCase[]
+
+  salaryStructures HrSalaryStructure[] @relation("R13CSalaryEmployee")
+  payrollAdjustments HrPayrollAdjustment[] @relation("R13CAdjustmentEmployee")
+  payrollSnapshots HrPayrollEmployee[] @relation("R13CPayrollEmployee")
   workforceAssignmentEvents HrWorkforceAssignmentEvent[]
   r13b_LeaveApplication_employeeId HrLeaveApplication[] @relation("R13B_HrLeaveApplication_employeeId")
   r13b_LeaveEntitlement_employeeId HrLeaveEntitlement[] @relation("R13B_HrLeaveEntitlement_employeeId")
@@ -3806,6 +3833,8 @@ model HrSecureDocument {
 }
 
 model HrEmploymentChange {
+  payrollSettlementCase HrPayrollSettlementCase?
+
   id String @id @default(uuid()) @db.Uuid
   employeeId String @db.Uuid
   employee HrEmployee @relation(fields:[employeeId], references:[id], onDelete:Restrict)
@@ -4107,4 +4136,298 @@ model HrWorkforceAssignmentEvent {
 model HrWorkforceHistoryControl {
   id Int @id
   establishedAt DateTime
+}
+
+model HrSalaryStructure {
+  seal HrSalaryStructureSeal?
+
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  effectiveFrom DateTime @db.Date
+  currency String @default("PKR")
+  basicPaisa BigInt
+  overtimeRatePaisa BigInt @default(0)
+  reason String
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  employee HrEmployee @relation("R13CSalaryEmployee", fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  creator User @relation("R13CSalaryCreator", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  components HrSalaryComponent[]
+  payrollEmployees HrPayrollEmployee[]
+
+  @@unique([employeeId, effectiveFrom])
+}
+
+model HrSalaryComponent {
+  id String @id @default(uuid()) @db.Uuid
+  structureId String @db.Uuid
+  code String
+  name String
+  amountPaisa BigInt
+  createdAt DateTime @default(now())
+
+  structure HrSalaryStructure @relation(fields: [structureId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([structureId, code])
+}
+
+model HrPayrollAdjustment {
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  periodId String @db.Uuid
+  kind String
+  code String
+  description String
+  amountPaisa BigInt
+  sourceReference String
+  requestedById String @db.Uuid
+  approvedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  employee HrEmployee @relation("R13CAdjustmentEmployee", fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  period HrPayrollPeriod @relation(fields: [periodId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  requester User @relation("R13CAdjustmentRequester", fields: [requestedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  approver User @relation("R13CAdjustmentApprover", fields: [approvedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([employeeId, periodId, sourceReference])
+}
+
+model HrPayrollPeriod {
+  adjustmentRequests HrPayrollAdjustmentRequest[]
+  creditInstallments HrPayrollCreditInstallment[]
+
+  id String @id @default(uuid()) @db.Uuid
+  year Int
+  month Int
+  startsOn DateTime @db.Date
+  endsOn DateTime @db.Date
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  creator User @relation("R13CPeriodCreator", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  adjustments HrPayrollAdjustment[]
+  runs HrPayrollRun[]
+
+  @@unique([year, month])
+}
+
+model HrPayrollRun {
+  seal HrPayrollRunSeal?
+
+  id String @id @default(uuid()) @db.Uuid
+  periodId String @db.Uuid
+  version Int
+  status String @default("DRAFT")
+  calculationPolicy Json
+  calculatedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  period HrPayrollPeriod @relation(fields: [periodId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  calculator User @relation("R13CRunCalculator", fields: [calculatedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employees HrPayrollEmployee[]
+
+  @@unique([periodId, version])
+}
+
+model HrPayrollEmployee {
+  id String @id @default(uuid()) @db.Uuid
+  runId String @db.Uuid
+  employeeId String @db.Uuid
+  structureId String @db.Uuid
+  locationId String @db.Uuid
+  employeeNumber String
+  employeeName String
+  currency String @default("PKR")
+  basicPaisa BigInt
+  grossPaisa BigInt
+  deductionPaisa BigInt
+  netPaisa BigInt
+  attendanceSnapshot Json
+  calculationSnapshot Json
+  createdAt DateTime @default(now())
+
+  run HrPayrollRun @relation(fields: [runId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee HrEmployee @relation("R13CPayrollEmployee", fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  structure HrSalaryStructure @relation(fields: [structureId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  location Location @relation("R13CPayrollLocation", fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  lines HrPayrollLine[]
+
+  @@unique([runId, employeeId])
+  @@index([locationId, runId])
+}
+
+model HrPayrollLine {
+  id String @id @default(uuid()) @db.Uuid
+  payrollEmployeeId String @db.Uuid
+  kind String
+  code String
+  description String
+  amountPaisa BigInt
+  sourceReference String
+  createdAt DateTime @default(now())
+
+  payrollEmployee HrPayrollEmployee @relation(fields: [payrollEmployeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([payrollEmployeeId, sourceReference])
+}
+
+model HrPayrollAdjustmentRequest {
+  employee HrEmployee @relation("R13CRequestEmployee", fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  period HrPayrollPeriod @relation(fields: [periodId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  requester User @relation("R13CRequestActor", fields: [requestedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  decision HrPayrollAdjustmentDecision?
+
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  periodId String @db.Uuid
+  kind String
+  code String
+  description String
+  amountPaisa BigInt
+  sourceReference String
+  requestedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@index([periodId, employeeId])
+}
+
+model HrPayrollAdjustmentDecision {
+  request HrPayrollAdjustmentRequest @relation(fields: [requestId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reviewer User @relation("R13CDecisionActor", fields: [decidedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  id String @id @default(uuid()) @db.Uuid
+  requestId String @unique @db.Uuid
+  decision String
+  reason String
+  decidedById String @db.Uuid
+  createdAt DateTime @default(now())
+}
+
+model HrSalaryStructureSeal {
+  structure HrSalaryStructure @relation(fields: [structureId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  structureId String @id @db.Uuid
+  sealedAt DateTime @default(now())
+}
+
+model HrPayrollRunSeal {
+  run HrPayrollRun @relation(fields: [runId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  runId String @id @db.Uuid
+  sealedAt DateTime @default(now())
+}
+
+model HrPayrollPolicy {
+  id String @id @default(uuid()) @db.Uuid
+  code String
+  name String
+  category String
+  effectiveFrom DateTime @db.Date
+  configuration Json
+  authorityReference String
+  reason String
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  creator User @relation("R13CPolicyCreator", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  decision HrPayrollPolicyDecision?
+
+  @@index([code, effectiveFrom])
+}
+
+model HrPayrollPolicyDecision {
+  id String @id @default(uuid()) @db.Uuid
+  policyId String @unique @db.Uuid
+  decision String
+  reason String
+  decidedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  policy HrPayrollPolicy @relation(fields: [policyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reviewer User @relation("R13CPolicyReviewer", fields: [decidedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model HrPayrollCreditAgreement {
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  kind String
+  principalPaisa BigInt
+  installments Int
+  firstRecoveryMonth DateTime @db.Date
+  reason String
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  employee HrEmployee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  creator User @relation("R13CCreditCreator", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  decision HrPayrollCreditDecision?
+  schedule HrPayrollCreditInstallment[]
+
+  @@index([employeeId, createdAt])
+}
+
+model HrPayrollCreditDecision {
+  id String @id @default(uuid()) @db.Uuid
+  agreementId String @unique @db.Uuid
+  decision String
+  reason String
+  decidedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  agreement HrPayrollCreditAgreement @relation(fields: [agreementId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reviewer User @relation("R13CCreditReviewer", fields: [decidedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model HrPayrollCreditInstallment {
+  id String @id @default(uuid()) @db.Uuid
+  agreementId String @db.Uuid
+  periodId String @db.Uuid
+  sequence Int
+  amountPaisa BigInt
+  createdAt DateTime @default(now())
+
+  agreement HrPayrollCreditAgreement @relation(fields: [agreementId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  period HrPayrollPeriod @relation(fields: [periodId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([agreementId, sequence])
+  @@unique([agreementId, periodId])
+}
+
+model HrPayrollCommissionAssignment {
+  id String @id @default(uuid()) @db.Uuid
+  saleId String @unique @db.Uuid
+  employeeId String @db.Uuid
+  locationId String @db.Uuid
+  reason String
+  recordedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  sale PosSale @relation(fields: [saleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee HrEmployee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  location Location @relation(fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  recorder User @relation("R13CCommissionActor", fields: [recordedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([employeeId, locationId])
+}
+
+model HrPayrollSettlementCase {
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @db.Uuid
+  employmentChangeId String @unique @db.Uuid
+  effectiveDate DateTime @db.Date
+  reason String
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  employee HrEmployee @relation(fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employmentChange HrEmploymentChange @relation(fields: [employmentChangeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  creator User @relation("R13CSettlementCreator", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([employeeId, effectiveDate])
+}
+
+model HrPayrollWriteGuard {
+  id Int @id
+  version BigInt @default(0)
 }

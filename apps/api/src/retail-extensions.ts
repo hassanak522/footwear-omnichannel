@@ -123,7 +123,9 @@ class CreateManagedStaffDto {
   'PROCUREMENT_OFFICER',
   'EXPENSE_OFFICER',
    'HR_MANAGER',
-   'HR_OFFICER'
+   'HR_OFFICER',
+   'PAYROLL_MANAGER',
+   'PAYROLL_OFFICER'
  ]) role!:string;
  @IsUUID() locationId!:string;
 }
@@ -142,7 +144,9 @@ class UpdateManagedStaffDto {
   'PROCUREMENT_OFFICER',
   'EXPENSE_OFFICER',
    'HR_MANAGER',
-   'HR_OFFICER'
+   'HR_OFFICER',
+   'PAYROLL_MANAGER',
+   'PAYROLL_OFFICER'
  ]) role?:string;
  @IsOptional() @IsUUID() locationId?:string;
  @IsOptional() @IsIn(['ACTIVE','DISABLED']) status?:'ACTIVE'|'DISABLED';
@@ -170,7 +174,9 @@ export class StaffManagementController {
   'PROCUREMENT_OFFICER',
   'EXPENSE_OFFICER',
    'HR_MANAGER',
-   'HR_OFFICER'
+   'HR_OFFICER',
+   'PAYROLL_MANAGER',
+   'PAYROLL_OFFICER'
  ];
 
  private isFinanceRole(role:string){
@@ -188,7 +194,9 @@ export class StaffManagementController {
    'PROCUREMENT_OFFICER',
    'EXPENSE_OFFICER',
    'HR_MANAGER',
-   'HR_OFFICER'
+   'HR_OFFICER',
+   'PAYROLL_MANAGER',
+   'PAYROLL_OFFICER'
   ].includes(role);
  }
 
@@ -239,7 +247,9 @@ export class StaffManagementController {
    PROCUREMENT_OFFICER:'Procurement Officer',
    EXPENSE_OFFICER:'Expense Officer',
    HR_MANAGER:'HR Manager',
-   HR_OFFICER:'HR Officer'
+   HR_OFFICER:'HR Officer',
+   PAYROLL_MANAGER:'Payroll Manager',
+   PAYROLL_OFFICER:'Payroll Officer'
   };
 
   const dbRole=

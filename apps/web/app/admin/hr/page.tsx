@@ -293,6 +293,9 @@ export default function HrWorkspace(){
     <a style={{color:'#99f6e4',marginRight:16}} href="/admin/hr/workforce">
  Workforce Management
 </a>
+<a href="/admin/hr/payroll" style={{color:'#99f6e4',marginRight:16}}>
+ Salary &amp; Payroll
+</a>
 <a style={{color:'#99f6e4'}} href="/admin/hr/administration">
      Workforce administration
     </a>
