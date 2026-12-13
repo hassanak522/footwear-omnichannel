@@ -1,4 +1,8 @@
 import {
+ assertPayrollPostingBlocked
+} from './hr-payroll-accounting-mapping';
+
+import {
  BadRequestException,
  Body,
  ConflictException,
@@ -2214,6 +2218,8 @@ export class ExpenseManagementController{
    body?.eventType,3,60,'economic event type'
   );
 
+  assertPayrollPostingBlocked(eventType);
+
   const note=field(
    body?.note,20,1000,'accounting review note'
   );
@@ -2455,6 +2461,11 @@ export class ExpenseManagementController{
    }
 
    const review=reviews[0];
+
+   if(decision==='POSTED'){
+    assertPayrollPostingBlocked(review.eventType);
+   }
+
 
    await activeLocation(
     tx,user,review.locationId

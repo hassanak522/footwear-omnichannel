@@ -56,6 +56,12 @@ enum TransferStatus {
 }
 
 model Location {
+  payrollSettlementReceivableCollections HrPayrollSettlementReceivableCollection[]
+
+  payrollFundingProposals HrPayrollFundingProposal[]
+
+  payrollFundingAllocations HrPayrollFundingAllocation[]
+
   payrollCommissionAssignments HrPayrollCommissionAssignment[]
 
   payrollEmployeeSnapshots HrPayrollEmployee[] @relation("R13CPayrollLocation")
@@ -109,6 +115,42 @@ model Location {
 }
 
 model User {
+  executedSettlementCreditRecoveries HrPayrollSettlementCreditRecovery[]
+
+  settlementProposalVerificationLinks HrPayrollSettlementProposalVerification[]
+
+  settlementCreditAllocationsPrepared HrPayrollSettlementCreditAllocation[] @relation("R13DFCreditAllocationPreparer")
+  settlementCreditAllocationsDecided HrPayrollSettlementCreditAllocationDecision[] @relation("R13DFCreditAllocationDecider")
+
+  payrollSettlementCollections HrPayrollSettlementReceivableCollection[] @relation("R13DFReceivableCollector")
+  payrollSettlementCollectionsVerified HrPayrollSettlementReceivableCollection[] @relation("R13DFReceivableVerifier")
+
+  payrollSettlementVerificationsPrepared HrPayrollSettlementVerification[] @relation("R13DFVerificationPreparer")
+  payrollSettlementVerificationDecisions HrPayrollSettlementVerificationDecision[] @relation("R13DFVerificationReviewer")
+
+
+  payrollSettlementPoliciesPrepared HrPayrollSettlementPolicy[] @relation("R13DFSettlementPolicyPreparer")
+  payrollSettlementPolicyDecisions HrPayrollSettlementPolicyDecision[] @relation("R13DFSettlementPolicyDecider")
+
+  payrollFundingProposals HrPayrollFundingProposal[] @relation("R13D4FFundingProposer")
+  payrollFundingDecisions HrPayrollFundingDecision[] @relation("R13D4FFundingDecider")
+
+  payrollFundingAllocations HrPayrollFundingAllocation[] @relation("R13D4EFundingRecorder")
+  payrollFundingVerifications HrPayrollFundingAllocation[] @relation("R13D4EFundingVerifier")
+
+  payrollStatutoryRemittances HrPayrollStatutoryRemittance[] @relation("R13D3CRemitter")
+  payrollSettlementProposals HrPayrollSettlementProposal[] @relation("R13D3CProposer")
+  payrollSettlementApprovals HrPayrollSettlementApproval[] @relation("R13D3CApprover")
+  payrollSettlementPayments HrPayrollSettlementPayment[] @relation("R13D3CSettlementPayer")
+
+  payrollPaymentsExecuted HrPayrollSalaryPayment[] @relation("R13D2SalaryExecutor")
+  payrollCreditsDisbursed HrPayrollCreditDisbursement[] @relation("R13D2CreditExecutor")
+  payrollRecoveriesRecorded HrPayrollCreditRecovery[] @relation("R13D2RecoveryExecutor")
+
+  payrollSubmissions HrPayrollSubmission[] @relation("R13DPayrollSubmitter")
+  payrollReviews HrPayrollReview[] @relation("R13DPayrollReviewer")
+  payrollAuthorizations HrPayrollAuthorization[] @relation("R13DPayrollAuthorizer")
+
   payrollAdjustmentRequests HrPayrollAdjustmentRequest[] @relation("R13CRequestActor")
   payrollAdjustmentDecisions HrPayrollAdjustmentDecision[] @relation("R13CDecisionActor")
   payrollPoliciesCreated HrPayrollPolicy[] @relation("R13CPolicyCreator")
@@ -4194,6 +4236,8 @@ model HrPayrollAdjustment {
 }
 
 model HrPayrollPeriod {
+  financialAuthorization HrPayrollAuthorization?
+
   adjustmentRequests HrPayrollAdjustmentRequest[]
   creditInstallments HrPayrollCreditInstallment[]
 
@@ -4213,6 +4257,8 @@ model HrPayrollPeriod {
 }
 
 model HrPayrollRun {
+  financialSubmission HrPayrollSubmission?
+
   seal HrPayrollRunSeal?
 
   id String @id @default(uuid()) @db.Uuid
@@ -4231,6 +4277,10 @@ model HrPayrollRun {
 }
 
 model HrPayrollEmployee {
+  statutoryLiabilities HrPayrollStatutoryLiability[]
+
+  salaryPayments HrPayrollSalaryPayment[]
+
   id String @id @default(uuid()) @db.Uuid
   runId String @db.Uuid
   employeeId String @db.Uuid
@@ -4258,6 +4308,8 @@ model HrPayrollEmployee {
 }
 
 model HrPayrollLine {
+  financialRecovery HrPayrollCreditRecovery?
+
   id String @id @default(uuid()) @db.Uuid
   payrollEmployeeId String @db.Uuid
   kind String
@@ -4349,6 +4401,8 @@ model HrPayrollPolicyDecision {
 }
 
 model HrPayrollCreditAgreement {
+  disbursement HrPayrollCreditDisbursement?
+
   id String @id @default(uuid()) @db.Uuid
   employeeId String @db.Uuid
   kind String
@@ -4380,6 +4434,8 @@ model HrPayrollCreditDecision {
 }
 
 model HrPayrollCreditInstallment {
+  financialRecovery HrPayrollCreditRecovery?
+
   id String @id @default(uuid()) @db.Uuid
   agreementId String @db.Uuid
   periodId String @db.Uuid
@@ -4412,6 +4468,10 @@ model HrPayrollCommissionAssignment {
 }
 
 model HrPayrollSettlementCase {
+  entitlementVerifications HrPayrollSettlementVerification[]
+
+  financialProposals HrPayrollSettlementProposal[]
+
   id String @id @default(uuid()) @db.Uuid
   employeeId String @db.Uuid
   employmentChangeId String @unique @db.Uuid
@@ -4430,4 +4490,501 @@ model HrPayrollSettlementCase {
 model HrPayrollWriteGuard {
   id Int @id
   version BigInt @default(0)
+}
+
+model HrPayrollSubmission {
+  id            String   @id @default(uuid()) @db.Uuid
+  runId         String   @unique @db.Uuid
+  submittedById String   @db.Uuid
+  reason        String
+  createdAt     DateTime @default(now())
+
+  run         HrPayrollRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+  submittedBy User @relation("R13DPayrollSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  review      HrPayrollReview?
+}
+
+model HrPayrollReview {
+  id           String   @id @default(uuid()) @db.Uuid
+  submissionId String   @unique @db.Uuid
+  reviewedById String   @db.Uuid
+  decision     String
+  reason       String
+  createdAt    DateTime @default(now())
+
+  submission HrPayrollSubmission @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  reviewedBy User @relation("R13DPayrollReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  authorization HrPayrollAuthorization?
+}
+
+model HrPayrollAuthorization {
+  statutoryLiabilities HrPayrollStatutoryLiability[]
+
+  salaryPayments HrPayrollSalaryPayment[]
+  creditRecoveries HrPayrollCreditRecovery[]
+
+  id             String   @id @default(uuid()) @db.Uuid
+  reviewId       String   @unique @db.Uuid
+  periodId       String   @unique @db.Uuid
+  authorizedById String   @db.Uuid
+  grossPaisa     BigInt
+  deductionPaisa BigInt
+  netPaisa       BigInt
+  reason         String
+  createdAt      DateTime @default(now())
+
+  review HrPayrollReview @relation(fields: [reviewId], references: [id], onDelete: Restrict)
+  period HrPayrollPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  authorizedBy User @relation("R13DPayrollAuthorizer", fields: [authorizedById], references: [id], onDelete: Restrict)
+}
+
+model HrPayrollSalaryPayment {
+  fundingAllocation HrPayrollFundingAllocation?
+
+  id String @id @default(uuid()) @db.Uuid
+  authorizationId String @db.Uuid
+  payrollEmployeeId String @db.Uuid
+  amountPaisa BigInt
+  currency String @default("PKR")
+  method String
+  paymentReference String @unique
+  evidence String
+  executedById String @db.Uuid
+  paidAt DateTime
+  createdAt DateTime @default(now())
+
+  authorization HrPayrollAuthorization @relation(fields: [authorizationId], references: [id], onDelete: Restrict)
+  payrollEmployee HrPayrollEmployee @relation(fields: [payrollEmployeeId], references: [id], onDelete: Restrict)
+  executedBy User @relation("R13D2SalaryExecutor", fields: [executedById], references: [id], onDelete: Restrict)
+
+  @@index([authorizationId, payrollEmployeeId])
+}
+
+model HrPayrollCreditDisbursement {
+  settlementRecoveries HrPayrollSettlementCreditRecovery[]
+
+  fundingAllocation HrPayrollFundingAllocation?
+
+  id String @id @default(uuid()) @db.Uuid
+  agreementId String @unique @db.Uuid
+  amountPaisa BigInt
+  currency String @default("PKR")
+  method String
+  paymentReference String @unique
+  evidence String
+  executedById String @db.Uuid
+  disbursedAt DateTime
+  createdAt DateTime @default(now())
+
+  agreement HrPayrollCreditAgreement @relation(fields: [agreementId], references: [id], onDelete: Restrict)
+  executedBy User @relation("R13D2CreditExecutor", fields: [executedById], references: [id], onDelete: Restrict)
+  recoveries HrPayrollCreditRecovery[]
+}
+
+model HrPayrollCreditRecovery {
+  id String @id @default(uuid()) @db.Uuid
+  disbursementId String @db.Uuid
+  authorizationId String @db.Uuid
+  installmentId String @unique @db.Uuid
+  payrollLineId String @unique @db.Uuid
+  amountPaisa BigInt
+  currency String @default("PKR")
+  evidence String
+  recordedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  disbursement HrPayrollCreditDisbursement @relation(fields: [disbursementId], references: [id], onDelete: Restrict)
+  authorization HrPayrollAuthorization @relation(fields: [authorizationId], references: [id], onDelete: Restrict)
+  installment HrPayrollCreditInstallment @relation(fields: [installmentId], references: [id], onDelete: Restrict)
+  payrollLine HrPayrollLine @relation(fields: [payrollLineId], references: [id], onDelete: Restrict)
+  recordedBy User @relation("R13D2RecoveryExecutor", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([disbursementId])
+  @@index([authorizationId])
+}
+
+model HrPayrollStatutoryLiability {
+  id String @id @default(uuid()) @db.Uuid
+  authorizationId String @db.Uuid
+  payrollEmployeeId String @db.Uuid
+  category String
+  contributionKind String
+  amountPaisa BigInt
+  currency String @default("PKR")
+  sourceReference String
+  evidence Json
+  createdAt DateTime @default(now())
+
+  authorization HrPayrollAuthorization @relation(fields: [authorizationId], references: [id], onDelete: Restrict)
+  payrollEmployee HrPayrollEmployee @relation(fields: [payrollEmployeeId], references: [id], onDelete: Restrict)
+  remittances HrPayrollStatutoryRemittance[]
+
+  @@unique([payrollEmployeeId, sourceReference])
+  @@index([authorizationId, category])
+}
+
+model HrPayrollStatutoryRemittance {
+  fundingAllocation HrPayrollFundingAllocation?
+
+  id String @id @default(uuid()) @db.Uuid
+  liabilityId String @db.Uuid
+  amountPaisa BigInt
+  currency String @default("PKR")
+  paymentReference String @unique
+  evidence String
+  remittedById String @db.Uuid
+  remittedAt DateTime
+  createdAt DateTime @default(now())
+
+  liability HrPayrollStatutoryLiability @relation(fields: [liabilityId], references: [id], onDelete: Restrict)
+  remittedBy User @relation("R13D3CRemitter", fields: [remittedById], references: [id], onDelete: Restrict)
+
+  @@index([liabilityId])
+}
+
+model HrPayrollSettlementProposal {
+  verificationLink HrPayrollSettlementProposalVerification?
+
+  id String @id @default(uuid()) @db.Uuid
+  settlementCaseId String @db.Uuid
+  version Int
+  currency String @default("PKR")
+  grossPaisa BigInt
+  deductionPaisa BigInt
+  netPaisa BigInt
+  calculationEvidence Json
+  supportingReference String
+  reason String
+  proposedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  settlementCase HrPayrollSettlementCase @relation(fields: [settlementCaseId], references: [id], onDelete: Restrict)
+  proposedBy User @relation("R13D3CProposer", fields: [proposedById], references: [id], onDelete: Restrict)
+  approval HrPayrollSettlementApproval?
+
+  @@unique([settlementCaseId, version])
+}
+
+model HrPayrollSettlementApproval {
+  executedCreditRecoveries HrPayrollSettlementCreditRecovery[]
+
+  receivableCollections HrPayrollSettlementReceivableCollection[]
+
+  id String @id @default(uuid()) @db.Uuid
+  proposalId String @unique @db.Uuid
+  decision String
+  reason String
+  approvedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  proposal HrPayrollSettlementProposal @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+  approvedBy User @relation("R13D3CApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  payments HrPayrollSettlementPayment[]
+}
+
+model HrPayrollSettlementPayment {
+  fundingAllocation HrPayrollFundingAllocation?
+
+  id String @id @default(uuid()) @db.Uuid
+  approvalId String @db.Uuid
+  amountPaisa BigInt
+  currency String @default("PKR")
+  paymentReference String @unique
+  evidence String
+  paidById String @db.Uuid
+  paidAt DateTime
+  createdAt DateTime @default(now())
+
+  approval HrPayrollSettlementApproval @relation(fields: [approvalId], references: [id], onDelete: Restrict)
+  paidBy User @relation("R13D3CSettlementPayer", fields: [paidById], references: [id], onDelete: Restrict)
+
+  @@index([approvalId])
+}
+
+model HrPayrollFundingAllocation {
+  verificationDecision HrPayrollFundingDecision?
+
+  id String @id @default(uuid()) @db.Uuid
+
+  salaryPaymentId String? @unique @db.Uuid
+  creditDisbursementId String? @unique @db.Uuid
+  statutoryRemittanceId String? @unique @db.Uuid
+  settlementPaymentId String? @unique @db.Uuid
+
+  locationId String @db.Uuid
+  fundingMethod String
+  fundingAccountCode String @db.VarChar(32)
+
+  amountPaisa BigInt
+  currency String @default("PKR")
+
+  fundingReference String
+  evidence String
+
+  recordedById String @db.Uuid
+  verifiedById String @db.Uuid
+
+  fundedAt DateTime
+  createdAt DateTime @default(now())
+
+  salaryPayment HrPayrollSalaryPayment? @relation(fields: [salaryPaymentId], references: [id], onDelete: Restrict)
+
+  creditDisbursement HrPayrollCreditDisbursement? @relation(fields: [creditDisbursementId], references: [id], onDelete: Restrict)
+
+  statutoryRemittance HrPayrollStatutoryRemittance? @relation(fields: [statutoryRemittanceId], references: [id], onDelete: Restrict)
+
+  settlementPayment HrPayrollSettlementPayment? @relation(fields: [settlementPaymentId], references: [id], onDelete: Restrict)
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  recordedBy User @relation("R13D4EFundingRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  verifiedBy User @relation("R13D4EFundingVerifier", fields: [verifiedById], references: [id], onDelete: Restrict)
+
+  @@index([locationId, fundedAt])
+  @@index([fundingMethod, fundedAt])
+}
+
+model HrPayrollFundingProposal {
+  id String @id @default(uuid()) @db.Uuid
+  eventType String
+  sourceId String @db.Uuid
+  version Int
+  locationId String @db.Uuid
+  fundingMethod String
+  fundingAccountCode String @db.VarChar(32)
+  amountPaisa BigInt
+  currency String @default("PKR")
+  fundingReference String
+  evidence String
+  fundedAt DateTime
+  proposedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  proposedBy User @relation("R13D4FFundingProposer", fields: [proposedById], references: [id], onDelete: Restrict)
+  decision HrPayrollFundingDecision?
+
+  @@unique([eventType, sourceId, version])
+  @@index([locationId, createdAt])
+}
+
+model HrPayrollFundingDecision {
+  id String @id @default(uuid()) @db.Uuid
+  proposalId String @unique @db.Uuid
+  allocationId String? @unique @db.Uuid
+  decision String
+  reason String
+  decidedById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  proposal HrPayrollFundingProposal @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+  allocation HrPayrollFundingAllocation? @relation(fields: [allocationId], references: [id], onDelete: Restrict)
+  decidedBy User @relation("R13D4FFundingDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+}
+
+
+model HrPayrollSettlementPolicy {
+  settlementVerifications HrPayrollSettlementVerification[]
+
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  version Int @unique
+  effectiveFrom DateTime @db.Date
+
+  salaryDivisor Int
+  salaryBasis String
+
+  leaveEncashmentEnabled Boolean
+  leaveEncashmentMaximumDays Int
+
+  gratuityEnabled Boolean
+  gratuityMinimumServiceMonths Int
+  gratuityDaysPerServiceYear Int
+
+  noticePeriodDays Int
+
+  creditRecoveryEnabled Boolean
+  commissionSettlementEnabled Boolean
+  bonusSettlementEnabled Boolean
+  incomeTaxEnabled Boolean
+
+  policyReference String
+  reason String
+
+  preparedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  preparedBy User @relation("R13DFSettlementPolicyPreparer", fields: [preparedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  decision HrPayrollSettlementPolicyDecision?
+}
+
+model HrPayrollSettlementPolicyDecision {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  policyId String @unique @db.Uuid
+  decision String
+  reason String
+
+  decidedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  policy HrPayrollSettlementPolicy @relation(fields: [policyId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  decidedBy User @relation("R13DFSettlementPolicyDecider", fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+}
+
+
+model HrPayrollSettlementVerification {
+  financialProposalLink HrPayrollSettlementProposalVerification?
+
+  creditAllocations HrPayrollSettlementCreditAllocation[]
+
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  settlementCaseId String @db.Uuid
+  policyId String @db.Uuid
+  version Int
+  currency String @default("PKR")
+  grossPaisa BigInt
+  deductionPaisa BigInt
+  netPaisa BigInt
+  calculationInput Json
+  calculationSnapshot Json
+  calculationDigest String
+  supportingReference String
+  preparedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  settlementCase HrPayrollSettlementCase @relation(fields:[settlementCaseId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  policy HrPayrollSettlementPolicy @relation(fields:[policyId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  preparedBy User @relation("R13DFVerificationPreparer", fields:[preparedById], references:[id], onDelete:Restrict, onUpdate:NoAction)
+
+  decision HrPayrollSettlementVerificationDecision?
+
+  @@unique([settlementCaseId,version])
+}
+
+model HrPayrollSettlementVerificationDecision {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  verificationId String @unique @db.Uuid
+  decision String
+  reviewEvidence Json
+  reason String
+  reviewedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  verification HrPayrollSettlementVerification @relation(fields:[verificationId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  reviewedBy User @relation("R13DFVerificationReviewer", fields:[reviewedById], references:[id], onDelete:Restrict, onUpdate:NoAction)
+}
+
+
+model HrPayrollSettlementReceivableCollection {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  approvalId String @db.Uuid
+  locationId String @db.Uuid
+  amountPaisa BigInt
+  currency String @default("PKR")
+  method String
+  receiptReference String @unique
+  evidence String
+  collectedById String @db.Uuid
+  verifiedById String @db.Uuid
+  collectedAt DateTime @db.Timestamp(3)
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  approval HrPayrollSettlementApproval @relation(fields:[approvalId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  location Location @relation(fields:[locationId], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  collectedBy User @relation("R13DFReceivableCollector", fields:[collectedById], references:[id], onDelete:Restrict, onUpdate:NoAction)
+  verifiedBy User @relation("R13DFReceivableVerifier", fields:[verifiedById], references:[id], onDelete:Restrict, onUpdate:NoAction)
+
+  @@index([approvalId])
+  @@index([locationId])
+}
+
+
+model HrPayrollSettlementCreditAllocation {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  verificationId String @db.Uuid
+  version Int
+  calculationDigest String
+  amountPaisa BigInt
+  allocations Json
+  reason String
+  preparedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  verification HrPayrollSettlementVerification @relation(fields: [verificationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  preparedBy User @relation("R13DFCreditAllocationPreparer", fields: [preparedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  decision HrPayrollSettlementCreditAllocationDecision?
+
+  @@unique([verificationId, version])
+}
+
+model HrPayrollSettlementCreditAllocationDecision {
+  executedRecoveries HrPayrollSettlementCreditRecovery[]
+
+  settlementProposalLink HrPayrollSettlementProposalVerification?
+
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  allocationId String @unique @db.Uuid
+  decision String
+  reason String
+  decidedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  allocation HrPayrollSettlementCreditAllocation @relation(fields: [allocationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  decidedBy User @relation("R13DFCreditAllocationDecider", fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+}
+
+
+model HrPayrollSettlementProposalVerification {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  proposalId String @unique @db.Uuid
+  verificationId String @unique @db.Uuid
+  allocationDecisionId String? @unique @db.Uuid
+
+  calculationDigest String
+  linkedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  proposal HrPayrollSettlementProposal @relation(fields: [proposalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  verification HrPayrollSettlementVerification @relation(fields: [verificationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  allocationDecision HrPayrollSettlementCreditAllocationDecision? @relation(fields: [allocationDecisionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  linkedBy User @relation(fields: [linkedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+}
+
+
+model HrPayrollSettlementCreditRecovery {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  approvalId String @db.Uuid
+  allocationDecisionId String @db.Uuid
+  disbursementId String @db.Uuid
+
+  amountPaisa BigInt
+  currency String @default("PKR")
+  evidence String
+
+  recordedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+
+  approval HrPayrollSettlementApproval @relation(fields: [approvalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  allocationDecision HrPayrollSettlementCreditAllocationDecision @relation(fields: [allocationDecisionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  disbursement HrPayrollCreditDisbursement @relation(fields: [disbursementId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  recordedBy User @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([approvalId, disbursementId])
+  @@unique([allocationDecisionId, disbursementId])
+  @@index([disbursementId])
 }

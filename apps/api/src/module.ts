@@ -1,3 +1,4 @@
+import { HrPayrollExecutionController } from './hr-payroll-execution';
 import {HrPayrollSettlementController} from './hr-payroll-settlement';
 import {HrPayrollReportingController} from './hr-payroll-reporting';
 import { HrPayrollAdvancedController } from './hr-payroll-advanced';
@@ -64,15 +65,6 @@ import { StaffController, StaffManagementController, ReplenishmentController } f
 import { StoreController, OrdersController, OnlineService } from './online';
 @Controller() class HealthController { @Get('health') health(){return {status:'ok'};} }
 @Module({imports:[ConfigModule.forRoot({isGlobal:true,envFilePath:['apps/api/.env','.env']}),PassportModule,JwtModule.register({secret:process.env.JWT_SECRET,signOptions:{expiresIn:'1h'}})],controllers: [
+    HrPayrollExecutionController,
     HrManagementController,HrLifecycleController,HrAdministrationController,HrWorkforceController,HrWorkforceResolutionController,HrWorkforceReportingController,HrWorkforceCalendarController,HrWorkforceAmendmentsController,HrLeaveCancellationController,HrPayrollController,HrPayrollAdvancedController,HrPayrollReportingController,HrPayrollSettlementController,ExpenseManagementController,InventoryCostingController,ProcurementController, ProcurementExecutionController,EnterpriseChannelsController,EnterpriseConfigurationController,WholesaleExecutionController,WholesaleController,BusinessIntelligenceController,PosFinancialCorrectionController,PosClearanceController,ClearanceCampaignController,RetailFinanceCaseworkController,FinanceCommandCenterController,FinanceCaseworkController,FinanceOperationsController,FinanceVerificationController,FinanceReconciliationController,FinanceAuditReadController,FinanceGuardrailsController,FinanceAuditController,FinanceControlsV2Controller,FinanceExtensionController,RetailFinanceController,FinanceManagementController,DrawerMovementController,SettlementController,CashReconciliationController,PaymentReportsController,PaymentExceptionsController,CheckoutFoundationController,CustomerFinanceController,RetailOpsController,HealthController,PosReviewController,AuthController,StaffController,StaffManagementController,ReplenishmentController,CatalogController,InventoryController,TransfersController,PosController,HqController,AgingInventoryController,StockoutIntelligenceController,AvailabilityAdjustedDemandController,OperationsController,PurchasingController,StockCountsController,RetailController,GovernanceController,StoreController,OrdersController],providers:[Db,AuthService,JwtStrategy,RolesGuard,InventoryService,TransfersService,PosService,OnlineService]})
 export class AppModule {}
-
-
-
-
-
-
-
-
-
-

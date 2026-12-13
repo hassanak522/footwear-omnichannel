@@ -1,3 +1,4 @@
+import { calculateFundedCreditRecoveries } from './hr-payroll-credit-execution';
 import {calculateEmployerContributions} from './hr-payroll-statutory';
 import {loadCommissionInputs,calculateEmployeeCommission} from './hr-payroll-commission';
 import {loadPayrollPolicies,calculatePolicyDeductions} from './hr-payroll-rules';
@@ -855,6 +856,49 @@ export class HrPayrollController{
      );
     }
 
+    // R13-D.3B: recover only actually funded credit.
+
+    const reservedCreditCodes=new Set([
+     'LOAN_RECOVERY',
+     'SALARY_ADVANCE_RECOVERY',
+     'CREDIT_RECOVERY'
+    ]);
+
+    if(lines.some(l=>
+     reservedCreditCodes.has(
+      String(l.code).trim().toUpperCase()
+     )||
+     String(l.sourceReference).startsWith(
+      'CREDIT_INSTALLMENT:'
+     )
+    ))
+     throw new ConflictException(
+      'Manual credit recovery overlaps the authoritative recovery engine'
+     );
+
+    const preCreditDeductions=lines
+     .filter(l=>l.kind==='DEDUCTION')
+     .reduce((n,l)=>n+l.amountPaisa,0n);
+
+    const fundedCreditEvidence=
+     await calculateFundedCreditRecoveries(
+      tx,
+      employeeId,
+      period.id,
+      gross-preCreditDeductions
+     );
+
+    for(const recovery of fundedCreditEvidence){
+
+     line(
+      'DEDUCTION',
+      recovery.code,
+      recovery.description,
+      recovery.amountPaisa,
+      recovery.sourceReference
+     );
+    }
+
     const deduction=lines
      .filter(l=>l.kind==='DEDUCTION')
      .reduce((n,l)=>n+l.amountPaisa,0n);
@@ -890,6 +934,8 @@ export class HrPayrollController{
        statutoryPolicyEvidence:policyEvidence,
        commissionEvidence,
        employerContributionEvidence,
+       fundedCreditEvidence,
+       creditRecoveryFinanciallyExecuted:false,
        paymentAuthorized:false
       }),
       lines:{create:lines}
