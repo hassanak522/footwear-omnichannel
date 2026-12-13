@@ -1,4 +1,8 @@
 import {
+ assertPayrollFundingIntegrity
+} from './hr-payroll-funding-integrity';
+
+import {
  BadRequestException,
  ConflictException,
  ForbiddenException,
@@ -195,6 +199,23 @@ export async function proposePayrollFunding(
 
  validateSource(source,fundingMethod);
 
+ const fundingIntegrity=
+  await assertPayrollFundingIntegrity(
+
+   tx,
+
+   eventType,
+
+   sourceId,
+
+   locationId,
+
+   fundingReference,
+
+   source.fundedAt
+
+  );
+
  const fundingAccountCode=accountCode(
   locationId,fundingMethod
  );
@@ -248,7 +269,13 @@ export async function proposePayrollFunding(
     sourceId,
     locationId,
     fundingAccountCode,
-    amountPaisa:source.amountPaisa.toString()
+    amountPaisa:source.amountPaisa.toString(),
+
+    authoritativeLocationMatched:
+     fundingIntegrity.authoritativeLocationMatched,
+
+    fundingReferenceAvailable:
+     fundingIntegrity.fundingReferenceAvailable
    }
   }
  });
@@ -305,6 +332,24 @@ export async function decidePayrollFunding(
  if(decision==='APPROVED'){
 
   validateSource(source,proposal.fundingMethod);
+
+  await assertPayrollFundingIntegrity(
+
+   tx,
+
+   proposal.eventType,
+
+   proposal.sourceId,
+
+   proposal.locationId,
+
+   proposal.fundingReference,
+
+   proposal.fundedAt,
+
+   proposal.id
+
+  );
 
   if(
    source.amountPaisa!==proposal.amountPaisa||

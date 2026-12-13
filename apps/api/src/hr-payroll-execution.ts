@@ -1,4 +1,23 @@
 import {
+ reviewPayrollPaymentEvidence,
+ payrollPaymentEvidenceRegister
+} from './hr-payroll-payment-evidence';
+
+import {
+ executeWithFundingInstruction
+} from './hr-payroll-atomic-funding';
+
+import {
+ requestFundingInstruction,
+ decideFundingInstruction,
+ fundingInstructionRegister
+} from './hr-payroll-funding-instructions';
+
+import {
+ persistAtomicPayrollRecoveries
+} from './hr-payroll-atomic-recovery';
+
+import {
  submitCollectionEvidence,
  decideCollectionEvidence,
  collectionEvidenceRegister
@@ -632,6 +651,13 @@ export class HrPayrollExecutionController {
      tx,actor.id,body
     );
 
+   const atomicRecoveries=
+    await persistAtomicPayrollRecoveries(
+     tx,
+     actor.id,
+     authorization.id
+    );
+
    const statutory=
     await prepareStatutoryRecognitionWrites(
      tx,authorization.id
@@ -664,6 +690,10 @@ export class HrPayrollExecutionController {
 
    return serialize({
     authorization,
+    creditRecoveriesCreated:
+     atomicRecoveries.created,
+    creditRecoveredPaisa:
+     atomicRecoveries.recoveredPaisa,
     statutoryLiabilitiesCreated:
      statutory.pending.length,
     statutoryLiabilitiesExisting:
@@ -690,8 +720,14 @@ export class HrPayrollExecutionController {
    await assertPayrollOperationEnabled(tx,'SALARY_PAYMENT');
 
    return serialize(
-    await prepareSalaryPayment(
-     tx,actor.id,body
+    await executeWithFundingInstruction(
+     tx,
+     actor.id,
+     'PAYROLL_SALARY_PAYMENT',
+     body,
+     payload=>prepareSalaryPayment(
+      tx,actor.id,payload
+     )
     )
    );
 
@@ -714,8 +750,14 @@ export class HrPayrollExecutionController {
    await assertPayrollOperationEnabled(tx,'CREDIT_DISBURSEMENT');
 
    return serialize(
-    await prepareCreditDisbursement(
-     tx,actor.id,body
+    await executeWithFundingInstruction(
+     tx,
+     actor.id,
+     'PAYROLL_CREDIT_DISBURSEMENT',
+     body,
+     payload=>prepareCreditDisbursement(
+      tx,actor.id,payload
+     )
     )
    );
 
@@ -810,8 +852,14 @@ export class HrPayrollExecutionController {
    await assertPayrollOperationEnabled(tx,'STATUTORY_REMITTANCE');
 
    return serialize(
-    await recordStatutoryRemittance(
-     tx,actor.id,body
+    await executeWithFundingInstruction(
+     tx,
+     actor.id,
+     'PAYROLL_STATUTORY_REMITTANCE',
+     body,
+     payload=>recordStatutoryRemittance(
+      tx,actor.id,payload
+     )
     )
    );
 
@@ -913,6 +961,236 @@ export class HrPayrollExecutionController {
    rows,
    financialActivation:false
   });
+
+ }
+
+ @Header('Cache-Control','private, no-store')
+ @Get('journal-reconciliation')
+ @Roles('SUPER_ADMIN')
+ async journalReconciliation(
+  @Query('locationId') rawLocationId:string
+ ){
+
+  const locationId=uuid(rawLocationId);
+
+  const rows=await this.db.$queryRaw`
+   SELECT *
+   FROM "R13PayrollJournalReconciliation"
+   WHERE "locationId"=${locationId}::uuid
+   ORDER BY "postedAt" DESC,"reviewId"
+   LIMIT 5001
+  ` as any[];
+
+  if(rows.length>5000){
+   throw new ConflictException(
+    'Payroll journal register capacity exceeded'
+   );
+  }
+
+  const reconciled=rows.filter(
+   row=>row.reconciliationStatus==='JOURNAL_RECONCILED'
+  ).length;
+
+  return serialize({
+   locationId,
+   currency:'PKR',
+   journalCount:rows.length,
+   reconciledCount:reconciled,
+   exceptionCount:rows.length-reconciled,
+   rows,
+   journalPostingAuthorized:false,
+   financialActivation:false
+  });
+
+ }
+
+ @Header('Cache-Control','private, no-store')
+ @Get('monetary-accounting')
+ @Roles('SUPER_ADMIN')
+ async monetaryAccounting(
+  @Query('locationId') rawLocationId:string
+ ){
+
+  const locationId=uuid(rawLocationId);
+
+  const rows=await this.db.$queryRaw`
+   SELECT *
+   FROM "HrPayrollMonetaryAccountingRegister"
+   WHERE "locationId"=${locationId}::uuid
+   ORDER BY "eventType","sourceId"
+   LIMIT 5001
+  ` as any[];
+
+  if(rows.length>5000){
+   throw new ConflictException(
+    'Payroll monetary register capacity exceeded'
+   );
+  }
+
+  const groups=new Map<string,{
+   eventType:string;
+   transactionCount:number;
+   amountPaisa:bigint;
+   reconciledPaisa:bigint;
+   pendingEvidencePaisa:bigint;
+   unreconciledPaisa:bigint;
+  }>();
+
+  for(const row of rows){
+
+   if(row.currency!=='PKR'){
+    throw new ConflictException(
+     'Unsupported payroll accounting currency'
+    );
+   }
+
+   const amount=BigInt(String(row.amountPaisa));
+
+   if(amount<=BigInt(0)){
+    throw new ConflictException(
+     'Invalid payroll monetary accounting amount'
+    );
+   }
+
+   const eventType=String(row.eventType);
+
+   let group=groups.get(eventType);
+
+   if(!group){
+
+    group={
+     eventType,
+     transactionCount:0,
+     amountPaisa:BigInt(0),
+     reconciledPaisa:BigInt(0),
+     pendingEvidencePaisa:BigInt(0),
+     unreconciledPaisa:BigInt(0)
+    };
+
+    groups.set(eventType,group);
+
+   }
+
+   group.transactionCount++;
+   group.amountPaisa+=amount;
+
+   if(
+    row.accountingStatus===
+    'MONETARY_ACCOUNTING_RECONCILED'
+   ){
+
+    group.reconciledPaisa+=amount;
+
+   }else{
+
+    group.unreconciledPaisa+=amount;
+
+    if(row.paymentEvidenceVerified!==true){
+     group.pendingEvidencePaisa+=amount;
+    }
+
+   }
+
+  }
+
+  return serialize({
+   locationId,
+   currency:'PKR',
+   transactionCount:rows.length,
+   summaries:Array.from(groups.values()),
+   rows,
+   journalPostingAuthorized:false,
+   financialActivation:false
+  });
+
+ }
+
+ @Header('Cache-Control','private, no-store')
+ @Get('accounting-release-readiness')
+ @Roles('SUPER_ADMIN')
+ async accountingReleaseReadiness(
+  @Query('locationId') rawLocationId:string
+ ){
+
+  const locationId=uuid(rawLocationId);
+
+  const result=await this.db.$transaction(
+   async tx=>{
+
+    const locations=await tx.$queryRaw`
+     SELECT id,active
+     FROM "Location"
+     WHERE id=${locationId}::uuid
+    ` as any[];
+
+    if(locations.length!==1){
+     throw new ConflictException(
+      'Accounting location unavailable'
+     );
+    }
+
+    const candidates=await tx.$queryRaw`
+     SELECT
+      "eventType",
+      "bridgeStatus",
+      COUNT(*) AS "eventCount"
+     FROM "R13PayrollAccountingBridgeReadiness"
+     WHERE "locationId"=${locationId}::uuid
+     GROUP BY "eventType","bridgeStatus"
+     ORDER BY "eventType","bridgeStatus"
+    ` as any[];
+
+    const monetary=await tx.$queryRaw`
+     SELECT
+      "eventType",
+      "accountingStatus",
+      COUNT(*) AS "eventCount",
+      COALESCE(
+       SUM("amountPaisa"),0
+      )::TEXT AS "amountPaisa"
+     FROM "HrPayrollMonetaryAccountingRegister"
+     WHERE "locationId"=${locationId}::uuid
+     GROUP BY "eventType","accountingStatus"
+     ORDER BY "eventType","accountingStatus"
+    ` as any[];
+
+    const journals=await tx.$queryRaw`
+     SELECT
+      "eventType",
+      "reconciliationStatus",
+      COUNT(*) AS "journalCount"
+     FROM "R13PayrollJournalReconciliation"
+     WHERE "locationId"=${locationId}::uuid
+     GROUP BY "eventType","reconciliationStatus"
+     ORDER BY "eventType","reconciliationStatus"
+    ` as any[];
+
+    const operations=await tx.$queryRaw`
+     SELECT *
+     FROM "HrPayrollFinancialReleaseRegister"
+     ORDER BY operation
+    ` as any[];
+
+    return {
+     locationId,
+     locationActive:locations[0].active===true,
+     currency:'PKR',
+     candidates,
+     monetary,
+     journals,
+     operations,
+     journalPostingAuthorized:false,
+     financialActivation:false,
+     releaseStatus:'CONTROLLED_ACTIVATION_REQUIRED'
+    };
+
+   },
+   {
+    isolationLevel:'RepeatableRead'
+   }
+  );
+
+  return serialize(result);
 
  }
 
@@ -1124,7 +1402,15 @@ export class HrPayrollExecutionController {
    await assertPayrollOperationEnabled(tx,'SETTLEMENT_PAYMENT');
 
    return serialize(
-    await recordSettlementPayment(tx,actor.id,body)
+    await executeWithFundingInstruction(
+     tx,
+     actor.id,
+     'PAYROLL_SETTLEMENT_PAYMENT',
+     body,
+     payload=>recordSettlementPayment(
+      tx,actor.id,payload
+     )
+    )
    );
 
   });
@@ -2255,6 +2541,95 @@ export class HrPayrollExecutionController {
    rows,
    financialActivation:false
   });
+
+ }
+
+
+
+ @Get('funding-instructions')
+ @Roles('SUPER_ADMIN','FINANCE_MANAGER')
+ async fundingInstructions(
+  @Query('targetId') targetId?:string
+ ){
+
+  return this.execute(
+   tx=>fundingInstructionRegister(tx,targetId)
+  );
+
+ }
+
+ @Post('funding-instructions')
+ @Roles('SUPER_ADMIN','FINANCE_MANAGER')
+ async createFundingInstruction(
+  @CurrentUser() user:Principal,
+  @Body() body:any
+ ){
+
+  return this.execute(
+   tx=>requestFundingInstruction(
+    tx,user.id,body
+   )
+  );
+
+ }
+
+ @Post('funding-instruction-decisions')
+ @Roles('SUPER_ADMIN','FINANCE_MANAGER')
+ async fundingInstructionDecision(
+  @CurrentUser() user:Principal,
+  @Body() body:any
+ ){
+
+  return this.execute(
+   tx=>decideFundingInstruction(
+    tx,user.id,body
+   )
+  );
+
+ }
+
+
+
+ @Header('Cache-Control','private, no-store')
+ @Get('payment-evidence')
+ @Roles('SUPER_ADMIN','FINANCE_MANAGER')
+ async paymentEvidenceRegister(
+  @Query('sourceId') sourceId?:string
+ ){
+
+  return serialize(
+
+   await this.execute(
+
+    tx=>payrollPaymentEvidenceRegister(
+     tx,sourceId
+    )
+
+   )
+
+  );
+
+ }
+
+ @Header('Cache-Control','private, no-store')
+ @Post('payment-evidence-reviews')
+ @Roles('SUPER_ADMIN','FINANCE_MANAGER')
+ async paymentEvidenceReview(
+  @CurrentUser() actor:Principal,
+  @Body() body:any
+ ){
+
+  return serialize(
+
+   await this.execute(
+
+    tx=>reviewPayrollPaymentEvidence(
+     tx,actor.id,body
+    )
+
+   )
+
+  );
 
  }
 

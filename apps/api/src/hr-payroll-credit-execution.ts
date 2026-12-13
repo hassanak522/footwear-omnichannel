@@ -1,5 +1,97 @@
 import {ConflictException} from '@nestjs/common';
 
+import {Prisma} from '@prisma/client';
+
+export async function loadUnifiedCreditBalance(
+ tx:Prisma.TransactionClient,
+ disbursementId:string
+){
+
+ if(
+  !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+   .test(disbursementId)
+ ){
+  throw new ConflictException(
+   'Invalid funded credit identifier'
+  );
+ }
+
+ const rows=await tx.$queryRaw<{
+  disbursementId:string;
+  agreementId:string;
+  currency:string;
+  principalPaisa:bigint;
+  payrollRecoveredPaisa:bigint;
+  settlementRecoveredPaisa:bigint;
+ }[]>`
+  SELECT
+   d.id AS "disbursementId",
+   d."agreementId",
+   d.currency,
+   d."amountPaisa" AS "principalPaisa",
+
+   COALESCE((
+    SELECT SUM(r."amountPaisa")
+    FROM "HrPayrollCreditRecovery" r
+    WHERE r."disbursementId"=d.id
+   ),0)::bigint AS "payrollRecoveredPaisa",
+
+   COALESCE((
+    SELECT SUM(r."amountPaisa")
+    FROM "HrPayrollSettlementCreditRecovery" r
+    WHERE r."disbursementId"=d.id
+   ),0)::bigint AS "settlementRecoveredPaisa"
+
+  FROM "HrPayrollCreditDisbursement" d
+
+  WHERE d.id=${disbursementId}::uuid
+
+  FOR UPDATE OF d
+ `;
+
+ if(rows.length!==1){
+
+  throw new ConflictException(
+   'Funded credit balance unavailable'
+  );
+
+ }
+
+ const row=rows[0];
+
+ const recoveredPaisa=
+  row.payrollRecoveredPaisa+
+  row.settlementRecoveredPaisa;
+
+ const outstandingPaisa=
+  row.principalPaisa-recoveredPaisa;
+
+ if(
+  row.currency!=='PKR'||
+  row.principalPaisa<=0n||
+  row.payrollRecoveredPaisa<0n||
+  row.settlementRecoveredPaisa<0n||
+  outstandingPaisa<0n
+ ){
+
+  throw new ConflictException(
+   'Unified employee credit balance is invalid'
+  );
+
+ }
+
+ return {
+
+  ...row,
+
+  recoveredPaisa,
+
+  outstandingPaisa
+
+ };
+
+}
+
 export interface FundedCreditRecoveryEvidence {
  agreementId:string;
  disbursementId:string;
@@ -102,14 +194,24 @@ export async function calculateFundedCreditRecoveries(
     'Scheduled installment already financially recovered'
    );
 
-  const recovered:bigint=funded.recoveries.reduce(
-   (sum:bigint,row:any)=>
-    sum+BigInt(row.amountPaisa),
-   0n
+  const balance=await loadUnifiedCreditBalance(
+   tx,funded.id
   );
 
-  const principal=BigInt(funded.amountPaisa);
-  const outstanding=principal-recovered;
+  if(
+   balance.agreementId!==agreement.id||
+   balance.principalPaisa!==BigInt(funded.amountPaisa)
+  ){
+   throw new ConflictException(
+    'Unified funded credit identity mismatch'
+   );
+  }
+
+  const recovered=balance.recoveredPaisa;
+
+  const principal=balance.principalPaisa;
+
+  const outstanding=balance.outstandingPaisa;
   const amount=BigInt(installment.amountPaisa);
 
   if(outstanding<0n)

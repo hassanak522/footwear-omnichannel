@@ -178,6 +178,7 @@ const buttonStyle={
 type CategoryEvidence={
  reference:string;
  assessment:string;
+ determination:string;
 };
 
 type Allocation={
@@ -259,7 +260,7 @@ export default function PayrollOperationalForms({
 
  function changeCategory(
   category:string,
-  field:'reference'|'assessment',
+  field:'reference'|'assessment'|'determination',
   value:string
  ){
 
@@ -270,6 +271,8 @@ export default function PayrollOperationalForms({
    [category]:{
     reference:previous[category]?.reference||'',
     assessment:previous[category]?.assessment||'',
+    determination:
+     previous[category]?.determination||'',
     [field]:value
    }
 
@@ -392,7 +395,37 @@ export default function PayrollOperationalForms({
 
      }
 
-     evidence[category]={reference,assessment};
+     const determination=
+      categoryEvidence[category]?.determination||'';
+
+     if(![
+      'CONFIRMED',
+      'NOT_APPLICABLE',
+      'REJECTED'
+     ].includes(determination)){
+
+      throw new Error(
+       category+': select an entitlement determination.'
+      );
+
+     }
+
+     if(
+      ['EMPLOYMENT','COMPENSATION'].includes(category)&&
+      determination==='NOT_APPLICABLE'
+     ){
+
+      throw new Error(
+       category+': cannot be marked not applicable.'
+      );
+
+     }
+
+     evidence[category]={
+      reference,
+      assessment,
+      determination
+     };
 
     }
 
@@ -715,6 +748,63 @@ export default function PayrollOperationalForms({
       <legend>
        {category.replace(/_/g,' ')}
       </legend>
+
+      <label>
+
+       Entitlement determination
+
+       <select
+        required
+        disabled={busy||success}
+        style={inputStyle}
+        value={
+         categoryEvidence[category]?.determination||''
+        }
+        onChange={event=>changeCategory(
+         category,
+         'determination',
+         event.target.value
+        )}
+       >
+
+        <option value="">
+         Select determination
+        </option>
+
+        <option value="CONFIRMED">
+         Confirmed
+        </option>
+
+        {![
+         'EMPLOYMENT',
+         'COMPENSATION'
+        ].includes(category)&&
+
+         <option value="NOT_APPLICABLE">
+          Not applicable
+         </option>
+
+        }
+
+        <option value="REJECTED">
+         Rejected / unsupported
+        </option>
+
+       </select>
+
+      </label>
+
+      <p style={{
+       color:'#64748b',
+       fontSize:13
+      }}>
+
+       Confirm only after checking the relevant
+       employment, contractual, financial or
+       statutory evidence. Rejected claims
+       cannot qualify for financial approval.
+
+      </p>
 
       <label>
 

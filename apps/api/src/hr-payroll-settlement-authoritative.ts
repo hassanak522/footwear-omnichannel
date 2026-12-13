@@ -137,6 +137,57 @@ export async function reconcileAuthoritativeSettlementEvidence(
 
  const blockers:string[]=[];
 
+ const employmentChange=
+  await tx.hrEmploymentChange.findUnique({
+   where:{
+    id:settlementCase.employmentChangeId
+   }
+  });
+
+ const employmentChangeEvidence=
+  employmentChange as any;
+
+ const employmentChangeMatched=
+  !!employmentChangeEvidence&&
+  employmentChangeEvidence.employeeId===employee.id;
+
+ if(!employmentChangeMatched){
+
+  blockers.push(
+   'SETTLEMENT_EMPLOYMENT_CHANGE_MISMATCH'
+  );
+
+ }
+
+ const localToday=new Date(
+  Date.now()+5*3600000
+ ).toISOString().slice(0,10);
+
+ const settlementDateReached=
+  effectiveDate.toISOString().slice(0,10)<=
+  localToday;
+
+ if(!settlementDateReached){
+
+  blockers.push(
+   'FUTURE_SETTLEMENT_EFFECTIVE_DATE'
+  );
+
+ }
+
+ const employmentInactive=
+  !['ACTIVE','PROBATION'].includes(
+   employee.status
+  );
+
+ if(!employmentInactive){
+
+  blockers.push(
+   'EMPLOYMENT_TERMINATION_NOT_EFFECTIVE'
+  );
+
+ }
+
  const effectiveDateMatched=
   effectiveDate.toISOString().slice(0,10)===
   settlementCase.effectiveDate.toISOString().slice(0,10);
@@ -191,6 +242,43 @@ export async function reconcileAuthoritativeSettlementEvidence(
  `;
 
  const structure=structures[0];
+
+ const ambiguousEffectiveStructure=
+
+  structures.length>1&&
+
+  new Date(structures[0].effectiveFrom)
+   .getTime()===
+
+  new Date(structures[1].effectiveFrom)
+   .getTime();
+
+ if(ambiguousEffectiveStructure){
+
+  blockers.push(
+   'AMBIGUOUS_EFFECTIVE_SALARY_STRUCTURE'
+  );
+
+ }
+
+ const structureSeal=structure
+  ?await tx.hrSalaryStructureSeal.findUnique({
+    where:{
+     structureId:structure.id
+    }
+   })
+  :null;
+
+ const salaryStructureSealed=
+  !!structureSeal;
+
+ if(!salaryStructureSealed){
+
+  blockers.push(
+   'SEALED_SALARY_STRUCTURE_REQUIRED'
+  );
+
+ }
 
  let compensationMatched=false;
 
@@ -367,6 +455,14 @@ export async function reconcileAuthoritativeSettlementEvidence(
 
  const serviceDurationMatched=
   employmentDatesConsistent&&
+  Number.isSafeInteger(
+   snapshot.completedServiceMonths
+  )&&
+  Number.isSafeInteger(
+   snapshot.completedServiceYears
+  )&&
+  snapshot.completedServiceMonths>=0&&
+  snapshot.completedServiceYears>=0&&
   serviceMonths===snapshot.completedServiceMonths&&
   serviceYears===snapshot.completedServiceYears;
 
@@ -388,7 +484,33 @@ export async function reconcileAuthoritativeSettlementEvidence(
 
  const compensationEvidenceReconciled=
   compensationMatched&&
-  salaryIntervalConsistent;
+  salaryStructureSealed&&
+  salaryIntervalConsistent&&
+  !ambiguousEffectiveStructure;
+
+ const documentaryRequirements=new Set([
+
+  'INDEPENDENT_LAST_WORKING_DATE_CERTIFICATION_REQUIRED',
+
+  'PAYABLE_SALARY_DAY_CERTIFICATION_REQUIRED',
+
+  'LEAVE_CATEGORY_ENCASHMENT_POLICY_REQUIRED',
+
+  'HISTORICAL_LEAVE_BALANCE_CERTIFICATION_REQUIRED'
+
+ ]);
+
+ const pendingCertificationRequirements=
+
+  blockers.filter(
+   blocker=>documentaryRequirements.has(blocker)
+  );
+
+ const recordedEvidenceBlockers=
+
+  blockers.filter(
+   blocker=>!documentaryRequirements.has(blocker)
+  );
 
  return {
 
@@ -403,6 +525,15 @@ export async function reconcileAuthoritativeSettlementEvidence(
   employment:{
 
    currentEmployeeStatus:employee.status,
+
+   employmentChangeId:
+    settlementCase.employmentChangeId,
+
+   employmentChangeMatched,
+
+   employmentInactive,
+
+   settlementDateReached,
 
    joiningDate:
     employee.joiningDate.toISOString().slice(0,10),
@@ -447,6 +578,10 @@ export async function reconcileAuthoritativeSettlementEvidence(
 
    compensationMatched,
 
+   salaryStructureSealed,
+
+   ambiguousEffectiveStructure,
+
    salaryIntervalConsistent,
 
    intervalStructures,
@@ -459,10 +594,18 @@ export async function reconcileAuthoritativeSettlementEvidence(
 
   blockers,
 
+  recordedEvidenceBlockers,
+
+  pendingCertificationRequirements,
+
   recordedEvidenceReconciled:
+   employmentChangeMatched&&
+   employmentInactive&&
+   settlementDateReached&&
    compensationEvidenceReconciled&&
    serviceDurationMatched&&
-   employmentEvidence.recordedEvidenceReconciled,
+   employmentEvidence.recordedEvidenceReconciled&&
+   recordedEvidenceBlockers.length===0,
 
   attendanceEntitlementCertified:false,
 

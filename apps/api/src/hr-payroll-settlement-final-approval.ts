@@ -1,4 +1,12 @@
 import {
+ reconcileSettlementPolicy
+} from './hr-payroll-settlement-policy-reconciliation';
+
+import {
+ reconcileAuthoritativeSettlementEvidence
+} from './hr-payroll-settlement-authoritative';
+
+import {
  assertPayrollAccountingPeriod
 } from './hr-payroll-accounting-period';
 import {
@@ -39,6 +47,176 @@ function identifier(value:unknown):string{
  }
 
  return value.toLowerCase();
+
+}
+
+function assertEntitlementDeterminations(
+ certification:any,
+ proposal:any
+){
+
+ const categories=certification.categoryEvidence;
+
+ if(
+  !categories||
+  typeof categories!=='object'||
+  Array.isArray(categories)
+ ){
+
+  throw new ConflictException(
+   'Structured entitlement evidence required'
+  );
+
+ }
+
+ const requiredCategories=[
+  'EMPLOYMENT',
+  'COMPENSATION',
+  'OUTSTANDING_SALARY',
+  'LEAVE_ENCASHMENT',
+  'GRATUITY',
+  'NOTICE',
+  'COMMISSION',
+  'BONUS',
+  'CREDIT_RECOVERY',
+  'INCOME_TAX'
+ ];
+
+ const evidence=proposal.calculationEvidence as any;
+
+ if(!Array.isArray(evidence?.lines)){
+
+  throw new ConflictException(
+   'Settlement entitlement lines unavailable'
+  );
+
+ }
+
+ const codeCategories:Record<string,string>={
+
+  OUTSTANDING_SALARY:'OUTSTANDING_SALARY',
+
+  LEAVE_ENCASHMENT:'LEAVE_ENCASHMENT',
+
+  GRATUITY:'GRATUITY',
+
+  NOTICE_PAY:'NOTICE',
+
+  NOTICE_RECOVERY:'NOTICE',
+
+  COMMISSION:'COMMISSION',
+
+  BONUS:'BONUS',
+
+  CREDIT_RECOVERY:'CREDIT_RECOVERY',
+
+  INCOME_TAX:'INCOME_TAX'
+
+ };
+
+ const applicable=new Set<string>([
+  'EMPLOYMENT',
+  'COMPENSATION'
+ ]);
+
+ const amounts:Record<string,bigint>={};
+
+ for(const line of evidence.lines){
+
+  const category=codeCategories[
+   String(line?.code??'')
+  ];
+
+  const raw=String(line?.amountPaisa??'');
+
+  if(!/^\d+$/.test(raw)){
+
+   throw new ConflictException(
+    'Invalid settlement entitlement amount'
+   );
+
+  }
+
+  const amount=BigInt(raw);
+
+  if(amount===0n){
+   continue;
+  }
+
+  if(!category){
+
+   throw new ConflictException(
+    'Unsupported entitlement classification: '+
+    String(line?.code??'')
+   );
+
+  }
+
+  applicable.add(category);
+
+  amounts[category]=
+   (amounts[category]??0n)+amount;
+
+ }
+
+ const determinations:Record<string,any>={};
+
+ for(const category of requiredCategories){
+
+  const item=categories[category];
+
+  const determination=item?.determination;
+
+  if(
+   determination!=='CONFIRMED'&&
+   determination!=='NOT_APPLICABLE'
+  ){
+
+   throw new ConflictException(
+    'Unresolved entitlement determination: '+category
+   );
+
+  }
+
+  if(
+   applicable.has(category)&&
+   determination!=='CONFIRMED'
+  ){
+
+   throw new ConflictException(
+    'Applicable entitlement must be confirmed: '+category
+   );
+
+  }
+
+  determinations[category]={
+
+   determination,
+
+   applicable:applicable.has(category),
+
+   amountPaisa:
+    (amounts[category]??0n).toString(),
+
+   reference:item.reference
+
+  };
+
+ }
+
+ return {
+
+  determinations,
+
+  allApplicableEntitlementsConfirmed:true,
+
+  allCategoriesResolved:true,
+
+  independentDocumentaryReview:true,
+
+  policyEligibilityIndependentlyVerified:false
+
+ };
 
 }
 
@@ -99,7 +277,10 @@ export async function prepareCertifiedSettlementApproval(
  if(
   !certification||
   certification.status!=='REVIEWED'||
-  !certificationStatus.evidenceFresh
+  !certificationStatus.evidenceFresh||
+  certificationStatus.categoryEvidenceBound!==true||
+  certificationStatus.certificationEvidenceVersion!==
+   'R13D_CERTIFICATION_V2'
  ){
   throw new ConflictException(
    'Current independently reviewed certification required'
@@ -168,6 +349,54 @@ export async function prepareCertifiedSettlementApproval(
    'Settlement accounting mapping is incomplete'
   );
  }
+
+ const authoritativeEligibility=
+  await reconcileAuthoritativeSettlementEvidence(
+   tx,
+   link.verificationId
+  );
+
+ if(
+  authoritativeEligibility.recordedEvidenceReconciled
+   !==true||
+  authoritativeEligibility.recordedEvidenceBlockers
+   .length!==0||
+  authoritativeEligibility.employment
+   .employmentChangeMatched!==true||
+  authoritativeEligibility.employment
+   .employmentInactive!==true||
+  authoritativeEligibility.employment
+   .settlementDateReached!==true||
+  authoritativeEligibility.compensation
+   .salaryStructureSealed!==true
+ ){
+
+  throw new ConflictException(
+   'Current authoritative settlement eligibility is not reconciled'
+  );
+
+ }
+
+ const entitlementDeterminations=
+  assertEntitlementDeterminations(
+   certification,
+   proposal
+  );
+
+ const policyReconciliation=
+  await reconcileSettlementPolicy(
+
+   tx,
+
+   actorId,
+
+   link.verificationId,
+
+   proposal,
+
+   authoritativeEligibility
+
+  );
 
  const recoveryPlan=
   await prepareAtomicSettlementRecovery(
@@ -242,6 +471,12 @@ export async function prepareCertifiedSettlementApproval(
   accounting:readiness.accounting,
 
   recoveryPlan,
+
+  authoritativeEligibility,
+
+  entitlementDeterminations,
+
+  policyReconciliation,
 
   documentaryCertificationReviewed:true,
 

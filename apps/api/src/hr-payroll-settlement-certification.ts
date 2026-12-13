@@ -127,11 +127,32 @@ function categoryEvidence(body:any){
 
   const item=body[category];
 
+  const determination=String(
+   item?.determination??'UNDETERMINED'
+  ).trim().toUpperCase();
+
+  if(![
+   'CONFIRMED',
+   'NOT_APPLICABLE',
+   'REJECTED',
+   'UNDETERMINED'
+  ].includes(determination)){
+
+   throw new BadRequestException(
+    'Invalid entitlement determination: '+category
+   );
+
+  }
+
   result[category]={
 
    reference:text(item?.reference,5,500),
 
-   assessment:text(item?.assessment,10,2000)
+   assessment:text(item?.assessment,10,2000),
+
+   ...(item?.determination===undefined
+    ?{}
+    :{determination})
 
   };
 
@@ -141,10 +162,83 @@ function categoryEvidence(body:any){
 
 }
 
+const CERTIFICATION_EVIDENCE_VERSION=
+ 'R13D_CERTIFICATION_V2';
+
+function assertRecordedEvidence(
+ authoritative:any
+):void{
+
+ if(
+  !authoritative||
+  authoritative.recordedEvidenceReconciled!==true||
+  authoritative.employment?.employmentDatesConsistent!==true||
+  authoritative.employment?.serviceDurationMatched!==true||
+  authoritative.compensation?.compensationMatched!==true||
+  authoritative.compensation?.salaryIntervalConsistent!==true||
+  authoritative.compensation?.compensationEvidenceReconciled!==true
+ ){
+  throw new ConflictException(
+   'Recorded employment and compensation evidence must be reconciled'
+  );
+ }
+
+ if(
+  !Array.isArray(authoritative.blockers)||
+  !Array.isArray(authoritative.recordedEvidenceBlockers)||
+  !Array.isArray(authoritative.pendingCertificationRequirements)
+ ){
+  throw new ConflictException(
+   'Invalid authoritative settlement evidence contract'
+  );
+ }
+
+ if(authoritative.recordedEvidenceBlockers.length!==0){
+
+  throw new ConflictException(
+   'Unresolved recorded settlement evidence discrepancies: '+
+   authoritative.recordedEvidenceBlockers.join(', ')
+  );
+
+ }
+
+}
+
+function assertCertificationCategoryBinding(
+ certification:any
+):void{
+
+ const snapshot=certification.evidenceSnapshot;
+
+ if(
+  snapshot?.certificationEvidenceVersion!==
+   CERTIFICATION_EVIDENCE_VERSION
+ ){
+  throw new ConflictException(
+   'Legacy certification requires replacement under the current evidence contract'
+  );
+ }
+
+ const categories=categoryEvidence(
+  certification.categoryEvidence
+ );
+
+ if(
+  digest(categories)!==
+   digest(snapshot.categoryEvidence)
+ ){
+  throw new ConflictException(
+   'Certification category evidence binding mismatch'
+  );
+ }
+
+}
+
 async function currentEvidence(
  tx:Tx,
  verificationId:string,
- locationId:string
+ locationId:string,
+ categories:Record<string,any>
 ){
 
  const readiness=await settlementFinancialReadiness(
@@ -159,7 +253,19 @@ async function currentEvidence(
   );
  }
 
+ assertRecordedEvidence(
+  readiness.authoritativeEvidence
+ );
+
+ const normalizedCategories=
+  categoryEvidence(categories);
+
  const evidence=canonical({
+
+  certificationEvidenceVersion:
+   CERTIFICATION_EVIDENCE_VERSION,
+
+  categoryEvidence:normalizedCategories,
 
   verificationId,
 
@@ -226,7 +332,10 @@ export async function prepareSettlementCertification(
  );
 
  const current=await currentEvidence(
-  tx,verificationId,locationId
+  tx,
+  verificationId,
+  locationId,
+  categories
  );
 
  if(
@@ -407,13 +516,55 @@ export async function decideSettlementCertification(
 
  if(decision==='REVIEWED'){
 
+  assertCertificationCategoryBinding(
+   certification
+  );
+
+  const reviewedCategories=categoryEvidence(
+   certification.categoryEvidence
+  );
+
+  for(const category of CATEGORIES){
+
+   const determination=
+    reviewedCategories[category]?.determination;
+
+   if(
+    determination!=='CONFIRMED'&&
+    determination!=='NOT_APPLICABLE'
+   ){
+
+    throw new ConflictException(
+     'Unresolved or rejected entitlement: '+category
+    );
+
+   }
+
+   if(
+    ['EMPLOYMENT','COMPENSATION'].includes(category)&&
+    determination!=='CONFIRMED'
+   ){
+
+    throw new ConflictException(
+     'Mandatory entitlement confirmation required: '+
+     category
+    );
+
+   }
+
+  }
+
   const current=await currentEvidence(
 
    tx,
 
    certification.verificationId,
 
-   certification.locationId
+   certification.locationId,
+
+   categoryEvidence(
+    certification.categoryEvidence
+   )
 
   );
 
@@ -541,13 +692,21 @@ export async function settlementCertificationStatus(
 
   try{
 
+   assertCertificationCategoryBinding(
+    latest
+   );
+
    const current=await currentEvidence(
 
     tx,
 
     verificationId,
 
-    latest.locationId
+    latest.locationId,
+
+    categoryEvidence(
+     latest.categoryEvidence
+    )
 
    );
 
@@ -579,6 +738,19 @@ export async function settlementCertificationStatus(
   evidenceFresh,
 
   freshnessError,
+
+  certificationEvidenceVersion:
+   latest?.evidenceSnapshot
+    ?.certificationEvidenceVersion??null,
+
+  currentCertificationContract:
+   CERTIFICATION_EVIDENCE_VERSION,
+
+  categoryEvidenceBound:
+   evidenceFresh&&
+   latest?.evidenceSnapshot
+    ?.certificationEvidenceVersion===
+     CERTIFICATION_EVIDENCE_VERSION,
 
   entitlementVerified:false,
 

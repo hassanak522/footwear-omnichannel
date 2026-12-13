@@ -7,6 +7,14 @@ import {
 
 import {Prisma} from '@prisma/client';
 
+import {
+ loadUnifiedCreditBalance
+} from './hr-payroll-credit-execution';
+
+import {
+ assertPayrollAccountingPeriod
+} from './hr-payroll-accounting-period';
+
 type Tx=Prisma.TransactionClient;
 
 function identifier(value:unknown):string {
@@ -180,10 +188,23 @@ export async function preparePayrollAuthorization(
  const employees=await tx.hrPayrollEmployee.findMany({
   where:{runId:run.id},
   select:{
+   id:true,
+   employeeId:true,
+   locationId:true,
    currency:true,
    grossPaisa:true,
    deductionPaisa:true,
-   netPaisa:true
+   netPaisa:true,
+   calculationSnapshot:true,
+   lines:{
+    select:{
+     id:true,
+     kind:true,
+     code:true,
+     amountPaisa:true,
+     sourceReference:true
+    }
+   }
   }
  });
 
@@ -194,7 +215,275 @@ export async function preparePayrollAuthorization(
  let deduction=0n;
  let net=0n;
 
+ const employeeIdentities=new Set<string>();
+
+ const accountingLocations=new Set<string>();
+
+ const recoveryInstallments=new Set<string>();
+
+ const recoveryByDisbursement=
+  new Map<string,bigint>();
+
+ let reconciledLineCount=0;
+
+ let reconciledRecoveryCount=0;
+
  for(const employee of employees){
+
+  if(employeeIdentities.has(employee.employeeId)){
+   throw new ConflictException(
+    'Duplicate employee in sealed payroll run'
+   );
+  }
+
+  employeeIdentities.add(employee.employeeId);
+
+  accountingLocations.add(
+   identifier(employee.locationId)
+  );
+
+  if(!employee.lines.length){
+   throw new ConflictException(
+    'Payroll employee has no sealed calculation lines'
+   );
+  }
+
+  const sourceIdentities=new Set<string>();
+
+  let lineGross=0n;
+
+  let lineDeduction=0n;
+
+  const snapshot=employee.calculationSnapshot as any;
+
+  const recoveryEvidence=
+   snapshot?.fundedCreditEvidence;
+
+  if(
+   recoveryEvidence!==undefined&&
+   !Array.isArray(recoveryEvidence)
+  ){
+   throw new ConflictException(
+    'Invalid funded credit evidence snapshot'
+   );
+  }
+
+  const matchedRecoveries=new Set<string>();
+
+  for(const line of employee.lines){
+
+   const reference=String(
+    line.sourceReference??''
+   ).trim();
+
+   if(
+    !reference||
+    reference!==line.sourceReference||
+    sourceIdentities.has(reference)
+   ){
+    throw new ConflictException(
+     'Invalid or duplicate payroll source reference'
+    );
+   }
+
+   sourceIdentities.add(reference);
+
+   if(line.amountPaisa<0n){
+    throw new ConflictException(
+     'Negative sealed payroll line amount'
+    );
+   }
+
+   if(line.kind==='EARNING'){
+
+    lineGross+=line.amountPaisa;
+
+   }else if(line.kind==='DEDUCTION'){
+
+    lineDeduction+=line.amountPaisa;
+
+   }else{
+
+    throw new ConflictException(
+     'Unsupported sealed payroll line classification'
+    );
+
+   }
+
+   const creditCode=[
+    'LOAN_RECOVERY',
+    'SALARY_ADVANCE_RECOVERY',
+    'CREDIT_RECOVERY'
+   ].includes(line.code);
+
+   const creditReference=
+    reference.startsWith('CREDIT_INSTALLMENT:');
+
+   if(creditCode||creditReference){
+
+    if(
+     line.kind!=='DEDUCTION'||
+     !creditReference||
+     ![
+      'LOAN_RECOVERY',
+      'SALARY_ADVANCE_RECOVERY'
+     ].includes(line.code)||
+     line.amountPaisa<=0n
+    ){
+     throw new ConflictException(
+      'Invalid funded credit recovery line'
+     );
+    }
+
+    const installmentId=identifier(
+     reference.slice('CREDIT_INSTALLMENT:'.length)
+    );
+
+    if(recoveryInstallments.has(installmentId)){
+     throw new ConflictException(
+      'Duplicate funded installment in payroll run'
+     );
+    }
+
+    recoveryInstallments.add(installmentId);
+
+    const matches=(recoveryEvidence??[]).filter(
+     (entry:any)=>
+      entry?.sourceReference===reference&&
+      entry?.code===line.code&&
+      String(entry?.amountPaisa)===
+       line.amountPaisa.toString()
+    );
+
+    if(matches.length!==1){
+     throw new ConflictException(
+      'Funded credit recovery snapshot mismatch'
+     );
+    }
+
+    const sealedRecovery=matches[0];
+
+    const installment=
+     await tx.hrPayrollCreditInstallment.findUnique({
+      where:{id:installmentId},
+      include:{
+       financialRecovery:true,
+       agreement:{
+        include:{
+         decision:true,
+         disbursement:true
+        }
+       }
+      }
+     });
+
+    if(
+     !installment||
+     installment.periodId!==run.periodId||
+     installment.financialRecovery||
+     installment.amountPaisa!==line.amountPaisa
+    ){
+     throw new ConflictException(
+      'Scheduled recovery changed after payroll calculation'
+     );
+    }
+
+    const agreement=installment.agreement;
+
+    const funded=agreement.disbursement;
+
+    if(
+     !funded||
+     agreement.employeeId!==employee.employeeId||
+     agreement.decision?.decision!=='APPROVED'||
+     !['LOAN','SALARY_ADVANCE'].includes(agreement.kind)||
+     funded.amountPaisa!==agreement.principalPaisa||
+     funded.currency!=='PKR'||
+     sealedRecovery.agreementId!==agreement.id||
+     sealedRecovery.disbursementId!==funded.id||
+     sealedRecovery.installmentId!==installment.id||
+     sealedRecovery.employeeId!==employee.employeeId||
+     sealedRecovery.periodId!==run.periodId||
+     sealedRecovery.creditKind!==agreement.kind||
+     line.code!==(
+      agreement.kind==='LOAN'
+       ?'LOAN_RECOVERY'
+       :'SALARY_ADVANCE_RECOVERY'
+     )
+    ){
+     throw new ConflictException(
+      'Current funded recovery identity mismatch'
+     );
+    }
+
+    const balance=await loadUnifiedCreditBalance(
+     tx,funded.id
+    );
+
+    if(
+     balance.agreementId!==agreement.id||
+     balance.principalPaisa!==funded.amountPaisa||
+     line.amountPaisa>balance.outstandingPaisa||
+     String(sealedRecovery.principalPaisa)!==
+      balance.principalPaisa.toString()||
+     String(sealedRecovery.previouslyRecoveredPaisa)!==
+      balance.recoveredPaisa.toString()||
+     String(sealedRecovery.outstandingBeforePaisa)!==
+      balance.outstandingPaisa.toString()||
+     String(sealedRecovery.projectedOutstandingPaisa)!==
+      (
+       balance.outstandingPaisa-line.amountPaisa
+      ).toString()
+    ){
+     throw new ConflictException(
+      'Funded credit balance changed. Recalculate and review payroll.'
+     );
+    }
+
+    const cumulativeRecovery=
+     (recoveryByDisbursement.get(funded.id)??0n)+
+     line.amountPaisa;
+
+    if(cumulativeRecovery>balance.outstandingPaisa){
+
+     throw new ConflictException(
+      'Combined payroll recoveries exceed funded credit balance'
+     );
+
+    }
+
+    recoveryByDisbursement.set(
+     funded.id,cumulativeRecovery
+    );
+
+    matchedRecoveries.add(reference);
+
+    reconciledRecoveryCount++;
+
+   }
+
+   reconciledLineCount++;
+
+  }
+
+  if(
+   (recoveryEvidence??[]).length!==
+    matchedRecoveries.size
+  ){
+   throw new ConflictException(
+    'Unmatched funded credit recovery evidence'
+   );
+  }
+
+  if(
+   lineGross!==employee.grossPaisa||
+   lineDeduction!==employee.deductionPaisa||
+   lineGross-lineDeduction!==employee.netPaisa
+  ){
+   throw new ConflictException(
+    'Sealed payroll lines do not reconcile to employee totals'
+   );
+  }
 
   if(employee.currency!=='PKR'||
      employee.grossPaisa<0n||
@@ -206,6 +495,46 @@ export async function preparePayrollAuthorization(
   gross+=employee.grossPaisa;
   deduction+=employee.deductionPaisa;
   net+=employee.netPaisa;
+ }
+
+ if(
+  gross<=0n||
+  deduction<0n||
+  net<0n||
+  gross-deduction!==net
+ ){
+  throw new ConflictException(
+   'Payroll authorization totals are invalid'
+  );
+ }
+
+ const clock=await tx.$queryRaw<
+  {authorizationAt:Date}[]
+ >`
+  SELECT
+   clock_timestamp() AT TIME ZONE 'UTC'
+   AS "authorizationAt"
+ `;
+
+ const authorizationAt=clock[0]?.authorizationAt;
+
+ if(
+  !(authorizationAt instanceof Date)||
+  !Number.isFinite(authorizationAt.getTime())
+ ){
+  throw new ConflictException(
+   'Database authorization clock unavailable'
+  );
+ }
+
+ for(const locationId of accountingLocations){
+
+  await assertPayrollAccountingPeriod(
+   tx,
+   locationId,
+   authorizationAt
+  );
+
  }
 
  const record=await tx.hrPayrollAuthorization.create({
@@ -231,6 +560,12 @@ export async function preparePayrollAuthorization(
    grossPaisa:gross.toString(),
    deductionPaisa:deduction.toString(),
    netPaisa:net.toString(),
+   reconciledEmployeeCount:employeeIdentities.size,
+   reconciledLineCount,
+   reconciledRecoveryCount,
+   accountingLocations:[...accountingLocations],
+   accountingPeriodCheckedAt:
+    authorizationAt.toISOString(),
    reason
   }
  );
@@ -502,6 +837,16 @@ export async function prepareCreditRecovery(
   body?.evidence,10,2000,'Recovery evidence'
  );
 
+ if(evidence.startsWith(
+  'ATOMIC_PAYROLL_AUTHORIZATION:'
+ )){
+
+  throw new ConflictException(
+   'Reserved atomic payroll evidence reference'
+  );
+
+ }
+
  const authorization=await tx.hrPayrollAuthorization.findUnique({
   where:{id:authorizationId},
   include:{
@@ -592,13 +937,20 @@ export async function prepareCreditRecovery(
     line.amountPaisa<=0n)
   throw new ConflictException('Recovery deduction evidence invalid');
 
- const aggregate=await tx.hrPayrollCreditRecovery.aggregate({
-  where:{disbursementId:funded.id},
-  _sum:{amountPaisa:true}
- });
+ const balance=await loadUnifiedCreditBalance(
+  tx,funded.id
+ );
 
- const recovered=aggregate._sum.amountPaisa??0n;
- const outstanding=funded.amountPaisa-recovered;
+ if(
+  balance.agreementId!==agreement.id||
+  balance.principalPaisa!==funded.amountPaisa
+ ){
+  throw new ConflictException(
+   'Funded recovery balance identity mismatch'
+  );
+ }
+
+ const outstanding=balance.outstandingPaisa;
 
  if(line.amountPaisa>outstanding)
   throw new ConflictException('Recovery exceeds outstanding principal');
@@ -626,7 +978,13 @@ export async function prepareCreditRecovery(
    installmentId,
    payrollLineId,
    amountPaisa:line.amountPaisa.toString(),
-   outstandingPaisa:(outstanding-line.amountPaisa).toString()
+   outstandingPaisa:(outstanding-line.amountPaisa).toString(),
+   previouslyPayrollRecoveredPaisa:
+    balance.payrollRecoveredPaisa.toString(),
+   previouslySettlementRecoveredPaisa:
+    balance.settlementRecoveredPaisa.toString(),
+   unifiedOutstandingBeforePaisa:
+    balance.outstandingPaisa.toString()
   }
  );
 

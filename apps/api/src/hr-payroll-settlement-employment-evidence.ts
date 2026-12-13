@@ -159,6 +159,16 @@ export async function loadSettlementEmploymentEvidence(
 
  let salaryAttendanceCoverage=true;
 
+ let duplicateRosterDays=0;
+
+ let positiveAttendanceDays=0;
+
+ let zeroAttendanceDays=0;
+
+ let invalidAttendanceDays=0;
+
+ let recordedAttendanceCapacity=0;
+
  if(requestedSalaryDays>0){
 
   const from=dateOnly(
@@ -172,6 +182,28 @@ export async function loadSettlementEmploymentEvidence(
   if(from>to||to>lastWorkingDate){
    throw new ConflictException(
     'Invalid unpaid salary attendance interval'
+   );
+  }
+
+  const intervalDays=
+
+   Math.floor(
+
+    (
+     new Date(to+'T00:00:00.000Z').getTime()-
+     new Date(from+'T00:00:00.000Z').getTime()
+    )/86400000
+
+   )+1;
+
+  if(
+   !Number.isSafeInteger(intervalDays)||
+   intervalDays<1||
+   intervalDays>31||
+   requestedSalaryDays>intervalDays
+  ){
+   throw new ConflictException(
+    'Claimed unpaid salary days exceed the recorded salary interval'
    );
   }
 
@@ -263,7 +295,92 @@ export async function loadSettlementEmploymentEvidence(
    );
   }
 
+  const observedDates=new Set<string>();
+
   for(const row of attendanceRows){
+
+   const workDate=
+    row.workDate instanceof Date
+     ?row.workDate.toISOString().slice(0,10)
+     :String(row.workDate).slice(0,10);
+
+   if(
+    workDate<from||
+    workDate>to||
+    !/^\d{4}-\d{2}-\d{2}$/.test(workDate)
+   ){
+    throw new ConflictException(
+     'Attendance evidence outside settlement salary interval'
+    );
+   }
+
+   if(observedDates.has(workDate)){
+    duplicateRosterDays++;
+   }
+
+   observedDates.add(workDate);
+
+   const resolutionCount=integer(
+    row.approvedResolutionCount
+   );
+
+   if(
+    resolutionCount<=1&&
+    !(resolutionCount===1&&row.reviewId)
+   ){
+
+    let minutes:unknown=null;
+
+    if(resolutionCount===1){
+
+     const resolutions=row.approvedResolutions;
+
+     if(
+      !Array.isArray(resolutions)||
+      resolutions.length!==1
+     ){
+      throw new ConflictException(
+       'Invalid approved attendance resolution evidence'
+      );
+     }
+
+     minutes=resolutions[0].workedMinutes;
+
+    }else if(row.reviewId){
+
+     minutes=row.workedMinutes;
+
+    }
+
+    if(minutes===null||minutes===undefined){
+
+     invalidAttendanceDays++;
+
+    }else{
+
+     const worked=Number(minutes);
+
+     if(
+      !Number.isSafeInteger(worked)||
+      worked<0||
+      worked>1440
+     ){
+
+      invalidAttendanceDays++;
+
+     }else if(worked>0){
+
+      positiveAttendanceDays++;
+
+     }else{
+
+      zeroAttendanceDays++;
+
+     }
+
+    }
+
+   }
 
    const approved=integer(
     row.approvedResolutionCount
@@ -292,13 +409,47 @@ export async function loadSettlementEmploymentEvidence(
 
   }
 
+  recordedAttendanceCapacity=
+   positiveAttendanceDays+
+   zeroAttendanceDays;
+
   salaryAttendanceCoverage=
 
    attendanceRows.length>0&&
 
    unresolvedDays===0&&
 
-   ambiguousDays===0;
+   ambiguousDays===0&&
+
+   duplicateRosterDays===0&&
+
+   invalidAttendanceDays===0&&
+
+   requestedSalaryDays<=recordedAttendanceCapacity;
+
+  if(duplicateRosterDays>0){
+
+   blockers.push(
+    'DUPLICATE_SETTLEMENT_ATTENDANCE_DATES'
+   );
+
+  }
+
+  if(invalidAttendanceDays>0){
+
+   blockers.push(
+    'INVALID_SETTLEMENT_ATTENDANCE_MINUTES'
+   );
+
+  }
+
+  if(requestedSalaryDays>recordedAttendanceCapacity){
+
+   blockers.push(
+    'SALARY_CLAIM_EXCEEDS_RECORDED_ATTENDANCE_CAPACITY'
+   );
+
+  }
 
   if(!salaryAttendanceCoverage){
 
@@ -494,7 +645,25 @@ export async function loadSettlementEmploymentEvidence(
 
  let leaveBalancesReconciled=true;
 
+ let totalUnpaidLeaveAvailable=0;
+
+ let duplicateLeaveCategories=0;
+
+ const observedLeaveCategories=new Set<string>();
+
  const leaveBalances=leaveRows.map(row=>{
+
+  const categoryId=String(row.leaveTypeId);
+
+  if(observedLeaveCategories.has(categoryId)){
+
+   duplicateLeaveCategories++;
+
+   leaveBalancesReconciled=false;
+
+  }
+
+  observedLeaveCategories.add(categoryId);
 
   const entitlement=integer(
    row.currentEntitlementDays
@@ -536,8 +705,14 @@ export async function loadSettlementEmploymentEvidence(
    leaveBalancesReconciled=false;
   }
 
-  if(row.paid&&reconciled){
+  if(row.paid===true&&reconciled){
+
    totalPaidLeaveAvailable+=available;
+
+  }else if(row.paid===false&&reconciled){
+
+   totalUnpaidLeaveAvailable+=available;
+
   }
 
   return {
@@ -577,6 +752,14 @@ export async function loadSettlementEmploymentEvidence(
   };
 
  });
+
+ if(duplicateLeaveCategories>0){
+
+  blockers.push(
+   'DUPLICATE_SETTLEMENT_LEAVE_CATEGORIES'
+  );
+
+ }
 
  const leaveClaimWithinRecordedBalance=
 
@@ -636,6 +819,16 @@ export async function loadSettlementEmploymentEvidence(
 
    salaryAttendanceCoverage,
 
+   recordedAttendanceCapacity,
+
+   duplicateRosterDays,
+
+   positiveAttendanceDays,
+
+   zeroAttendanceDays,
+
+   invalidAttendanceDays,
+
    rows:attendanceRows,
 
    payableSalaryDaysCertified:false
@@ -649,6 +842,10 @@ export async function loadSettlementEmploymentEvidence(
    requestedLeaveDays,
 
    totalPaidLeaveAvailable,
+
+   totalUnpaidLeaveAvailable,
+
+   duplicateLeaveCategories,
 
    leaveBalancesReconciled,
 

@@ -40,7 +40,18 @@ export default function PayrollFinancialOperationsLayout({
      Financial statements
     </Link>
 
-   </nav>
+
+<a
+ href="/admin/payroll-financial-operations/funding-operations"
+ style={{
+  display:'inline-block',
+  padding:'8px 12px',
+  textDecoration:'none'
+ }}
+>
+ Funding Operations
+</a>
+</nav>
 
    {children}
 
