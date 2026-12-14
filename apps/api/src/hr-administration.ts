@@ -79,7 +79,7 @@ function encrypt(value:Buffer,context:string):string{
  ].join('.');
 }
 
-function decrypt(value:string,context:string):Buffer{
+export function decrypt(value:string,context:string):Buffer{
  const [version,iv,tag,data]=value.split('.');
  if(version!=='v1'||!iv||!tag||!data){
   throw new ConflictException('Invalid encrypted document');

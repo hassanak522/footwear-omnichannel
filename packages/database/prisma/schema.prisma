@@ -56,6 +56,8 @@ enum TransferStatus {
 }
 
 model Location {
+  r13e_HrPerformanceObjective_locationId HrPerformanceObjective[] @relation("HrPerformanceObjective_locationId")
+  r13e_HrPerformanceAppraisal_locationId HrPerformanceAppraisal[] @relation("HrPerformanceAppraisal_locationId")
   payrollSettlementReceivableCollections HrPayrollSettlementReceivableCollection[]
 
   payrollFundingProposals HrPayrollFundingProposal[]
@@ -115,6 +117,17 @@ model Location {
 }
 
 model User {
+  r13e_HrPerformanceCycle_createdById HrPerformanceCycle[] @relation("HrPerformanceCycle_createdById")
+  r13e_HrPerformanceCycleClosure_closedById HrPerformanceCycleClosure[] @relation("HrPerformanceCycleClosure_closedById")
+  r13e_HrPerformanceObjective_createdById HrPerformanceObjective[] @relation("HrPerformanceObjective_createdById")
+  r13e_HrPerformanceAssessment_assessedById HrPerformanceAssessment[] @relation("HrPerformanceAssessment_assessedById")
+  r13e_HrPerformanceAppraisal_finalizedById HrPerformanceAppraisal[] @relation("HrPerformanceAppraisal_finalizedById")
+  r13e_HrPerformanceAcknowledgement_employeeUserId HrPerformanceAcknowledgement[] @relation("HrPerformanceAcknowledgement_employeeUserId")
+  r13e_HrPerformanceDevelopmentAction_assignedById HrPerformanceDevelopmentAction[] @relation("HrPerformanceDevelopmentAction_assignedById")
+  r13e_HrPerformanceDevelopmentCompletion_completedById HrPerformanceDevelopmentCompletion[] @relation("HrPerformanceDevelopmentCompletion_completedById")
+  r13e_HrPerformanceCorrectionRequest_requestedById HrPerformanceCorrectionRequest[] @relation("HrPerformanceCorrectionRequest_requestedById")
+  r13e_HrPerformanceCorrectionDecision_decidedById HrPerformanceCorrectionDecision[] @relation("HrPerformanceCorrectionDecision_decidedById")
+  r13e_HrPerformanceCorrectionAcknowledgement_employeeUserId HrPerformanceCorrectionAcknowledgement[] @relation("HrPerformanceCorrectionAcknowledgement_employeeUserId")
   executedSettlementCreditRecoveries HrPayrollSettlementCreditRecovery[]
 
   settlementProposalVerificationLinks HrPayrollSettlementProposalVerification[]
@@ -3702,6 +3715,8 @@ model HrDesignation {
 }
 
 model HrEmployee {
+  r13e_HrPerformanceObjective_employeeId HrPerformanceObjective[] @relation("HrPerformanceObjective_employeeId")
+  r13e_HrPerformanceAppraisal_employeeId HrPerformanceAppraisal[] @relation("HrPerformanceAppraisal_employeeId")
   payrollAdjustmentRequests HrPayrollAdjustmentRequest[] @relation("R13CRequestEmployee")
   payrollCreditAgreements HrPayrollCreditAgreement[]
   payrollCommissionAssignments HrPayrollCommissionAssignment[]
@@ -4987,4 +5002,169 @@ model HrPayrollSettlementCreditRecovery {
   @@unique([approvalId, disbursementId])
   @@unique([allocationDecisionId, disbursementId])
   @@index([disbursementId])
+}
+
+// R13-E performance management and corrections
+
+model HrPerformanceCycle {
+  id String @id @db.Uuid @default(dbgenerated("gen_random_uuid()"))
+  code String @unique
+  title String
+  startsOn DateTime @db.Date
+  endsOn DateTime @db.Date
+  createdById String @db.Uuid
+  createdAt DateTime @db.Timestamp(3) @default(now())
+
+  rel_createdById User @relation("HrPerformanceCycle_createdById", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  r13e_HrPerformanceCycleClosure_cycleId HrPerformanceCycleClosure? @relation("HrPerformanceCycleClosure_cycleId")
+  r13e_HrPerformanceObjective_cycleId HrPerformanceObjective[] @relation("HrPerformanceObjective_cycleId")
+  r13e_HrPerformanceAppraisal_cycleId HrPerformanceAppraisal[] @relation("HrPerformanceAppraisal_cycleId")
+}
+
+model HrPerformanceCycleClosure {
+  id String @id @db.Uuid @default(dbgenerated("gen_random_uuid()"))
+  cycleId String @unique @db.Uuid
+  closedById String @db.Uuid
+  reason String
+  createdAt DateTime @db.Timestamp(3) @default(now())
+
+  rel_cycleId HrPerformanceCycle @relation("HrPerformanceCycleClosure_cycleId", fields: [cycleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_closedById User @relation("HrPerformanceCycleClosure_closedById", fields: [closedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model HrPerformanceObjective {
+  id String @id @db.Uuid @default(dbgenerated("gen_random_uuid()"))
+  cycleId String @db.Uuid
+  employeeId String @db.Uuid
+  locationId String @db.Uuid
+  title String
+  description String
+  targetMeasure String
+  weightBasisPoints Int
+  createdById String @db.Uuid
+  createdAt DateTime @db.Timestamp(3) @default(now())
+
+  rel_cycleId HrPerformanceCycle @relation("HrPerformanceObjective_cycleId", fields: [cycleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_employeeId HrEmployee @relation("HrPerformanceObjective_employeeId", fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_locationId Location @relation("HrPerformanceObjective_locationId", fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_createdById User @relation("HrPerformanceObjective_createdById", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  r13e_HrPerformanceAssessment_objectiveId HrPerformanceAssessment? @relation("HrPerformanceAssessment_objectiveId")
+  r13e_HrPerformanceCorrectionRequest_objectiveId HrPerformanceCorrectionRequest[] @relation("HrPerformanceCorrectionRequest_objectiveId")
+  @@unique([cycleId, employeeId, title])
+  @@index([employeeId, cycleId], map: "HrPerformanceObjective_employee_cycle_idx")
+  @@index([locationId], map: "HrPerformanceObjective_location_idx")
+}
+
+model HrPerformanceAssessment {
+  id String @id @db.Uuid @default(dbgenerated("gen_random_uuid()"))
+  objectiveId String @unique @db.Uuid
+  rating Int
+  evidence String
+  remarks String
+  assessedById String @db.Uuid
+  createdAt DateTime @db.Timestamp(3) @default(now())
+
+  rel_objectiveId HrPerformanceObjective @relation("HrPerformanceAssessment_objectiveId", fields: [objectiveId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_assessedById User @relation("HrPerformanceAssessment_assessedById", fields: [assessedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model HrPerformanceAppraisal {
+  id String @id @db.Uuid @default(dbgenerated("gen_random_uuid()"))
+  cycleId String @db.Uuid
+  employeeId String @db.Uuid
+  locationId String @db.Uuid
+  weightedScoreBasisPoints Int
+  strengths String
+  improvementAreas String
+  developmentPlan String
+  finalizedById String @db.Uuid
+  createdAt DateTime @db.Timestamp(3) @default(now())
+
+  rel_cycleId HrPerformanceCycle @relation("HrPerformanceAppraisal_cycleId", fields: [cycleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_employeeId HrEmployee @relation("HrPerformanceAppraisal_employeeId", fields: [employeeId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_locationId Location @relation("HrPerformanceAppraisal_locationId", fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_finalizedById User @relation("HrPerformanceAppraisal_finalizedById", fields: [finalizedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  r13e_HrPerformanceAcknowledgement_appraisalId HrPerformanceAcknowledgement? @relation("HrPerformanceAcknowledgement_appraisalId")
+  r13e_HrPerformanceDevelopmentAction_appraisalId HrPerformanceDevelopmentAction[] @relation("HrPerformanceDevelopmentAction_appraisalId")
+  r13e_HrPerformanceCorrectionRequest_appraisalId HrPerformanceCorrectionRequest[] @relation("HrPerformanceCorrectionRequest_appraisalId")
+  @@unique([cycleId, employeeId])
+}
+
+model HrPerformanceAcknowledgement {
+  id String @id @db.Uuid @default(dbgenerated("gen_random_uuid()"))
+  appraisalId String @unique @db.Uuid
+  employeeUserId String @db.Uuid
+  feedback String
+  createdAt DateTime @db.Timestamp(3) @default(now())
+
+  rel_appraisalId HrPerformanceAppraisal @relation("HrPerformanceAcknowledgement_appraisalId", fields: [appraisalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_employeeUserId User @relation("HrPerformanceAcknowledgement_employeeUserId", fields: [employeeUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model HrPerformanceDevelopmentAction {
+  id String @id @db.Uuid @default(dbgenerated("gen_random_uuid()"))
+  appraisalId String @db.Uuid
+  title String
+  successMeasure String
+  dueOn DateTime @db.Date
+  assignedById String @db.Uuid
+  createdAt DateTime @db.Timestamp(3) @default(now())
+
+  rel_appraisalId HrPerformanceAppraisal @relation("HrPerformanceDevelopmentAction_appraisalId", fields: [appraisalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_assignedById User @relation("HrPerformanceDevelopmentAction_assignedById", fields: [assignedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  r13e_HrPerformanceDevelopmentCompletion_actionId HrPerformanceDevelopmentCompletion? @relation("HrPerformanceDevelopmentCompletion_actionId")
+}
+
+model HrPerformanceDevelopmentCompletion {
+  id String @id @db.Uuid @default(dbgenerated("gen_random_uuid()"))
+  actionId String @unique @db.Uuid
+  evidence String
+  completedById String @db.Uuid
+  createdAt DateTime @db.Timestamp(3) @default(now())
+
+  rel_actionId HrPerformanceDevelopmentAction @relation("HrPerformanceDevelopmentCompletion_actionId", fields: [actionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_completedById User @relation("HrPerformanceDevelopmentCompletion_completedById", fields: [completedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model HrPerformanceCorrectionRequest {
+  id String @id @db.Uuid @default(dbgenerated("gen_random_uuid()"))
+  appraisalId String @db.Uuid
+  objectiveId String @db.Uuid
+  previousRating Int
+  proposedRating Int
+  reason String
+  evidence String
+  requestedById String @db.Uuid
+  createdAt DateTime @db.Timestamp(3) @default(now())
+
+  rel_appraisalId HrPerformanceAppraisal @relation("HrPerformanceCorrectionRequest_appraisalId", fields: [appraisalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_objectiveId HrPerformanceObjective @relation("HrPerformanceCorrectionRequest_objectiveId", fields: [objectiveId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_requestedById User @relation("HrPerformanceCorrectionRequest_requestedById", fields: [requestedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  r13e_HrPerformanceCorrectionDecision_requestId HrPerformanceCorrectionDecision? @relation("HrPerformanceCorrectionDecision_requestId")
+  @@index([appraisalId], map: "HrPerformanceCorrectionRequest_appraisal_idx")
+  @@index([objectiveId], map: "HrPerformanceCorrectionRequest_objective_idx")
+}
+
+model HrPerformanceCorrectionDecision {
+  id String @id @db.Uuid @default(dbgenerated("gen_random_uuid()"))
+  requestId String @unique @db.Uuid
+  decision String
+  reason String
+  decidedById String @db.Uuid
+  createdAt DateTime @db.Timestamp(3) @default(now())
+
+  rel_requestId HrPerformanceCorrectionRequest @relation("HrPerformanceCorrectionDecision_requestId", fields: [requestId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_decidedById User @relation("HrPerformanceCorrectionDecision_decidedById", fields: [decidedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  r13e_HrPerformanceCorrectionAcknowledgement_decisionId HrPerformanceCorrectionAcknowledgement? @relation("HrPerformanceCorrectionAcknowledgement_decisionId")
+}
+
+model HrPerformanceCorrectionAcknowledgement {
+  id String @id @db.Uuid @default(dbgenerated("gen_random_uuid()"))
+  decisionId String @unique @db.Uuid
+  employeeUserId String @db.Uuid
+  feedback String
+  createdAt DateTime @db.Timestamp(3) @default(now())
+
+  rel_decisionId HrPerformanceCorrectionDecision @relation("HrPerformanceCorrectionAcknowledgement_decisionId", fields: [decisionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  rel_employeeUserId User @relation("HrPerformanceCorrectionAcknowledgement_employeeUserId", fields: [employeeUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }

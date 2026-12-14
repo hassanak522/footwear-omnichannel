@@ -123,6 +123,26 @@ export default function WorkforceAdministration(){
  if(!data){
   return <main style={{padding:24}}>
    <h1>Workforce administration</h1>
+<a
+ href="/admin/hr/performance"
+ style={{
+  display:'inline-block',
+  margin:'10px 12px 10px 0',
+  padding:'10px 15px',
+  background:'#0f766e',
+  color:'#fff',
+  borderRadius:7,
+  textDecoration:'none'
+ }}
+>
+ Performance management and HR analytics
+</a>
+   <p>
+    <a href="/admin/hr/employee-accounts">
+     Employee account administration
+    </a>
+   </p>
+
    <p>{error||'Loading workspace...'}</p>
    <a href="/admin/hr/login">HR sign-in</a>
   </main>;

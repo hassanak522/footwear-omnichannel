@@ -220,8 +220,80 @@ export class HrWorkforceResolutionController{
     }
    });
 
-   if(!entitlement||entitlement.days<days)
-    throw new ConflictException('Insufficient leave allocation');
+   if(!entitlement)
+    throw new ConflictException('Leave allocation unavailable');
+
+   const approvedLeave=await tx.hrLeaveApplication.findMany({
+    where:{
+     employeeId:e.id,
+     r13b_LeaveDecision_applicationId:{
+      is:{decision:'APPROVED'}
+     },
+     cancellations:{
+      none:{decision:{is:{decision:'APPROVED'}}}
+     }
+    },
+    select:{
+     id:true,
+     leaveTypeId:true,
+     startDate:true,
+     endDate:true,
+     days:true
+    }
+   });
+
+   const consumed=approvedLeave
+    .filter((item:any)=>
+     item.leaveTypeId===leaveTypeId&&
+     item.startDate.getUTCFullYear()===
+      startDate.getUTCFullYear()
+    )
+    .reduce(
+     (sum:number,item:any)=>sum+item.days,0
+    );
+
+   if(consumed+days>entitlement.days){
+    throw new ConflictException(
+     'Insufficient available leave after approved consumption'
+    );
+   }
+
+   if(approvedLeave.some((item:any)=>
+    item.startDate<=endDate&&
+    item.endDate>=startDate
+   )){
+    throw new ConflictException(
+     'Request overlaps existing approved leave'
+    );
+   }
+
+   const pendingOverlap=await tx.hrLeaveApplication.count({
+    where:{
+     employeeId:e.id,
+     startDate:{lte:endDate},
+     endDate:{gte:startDate},
+     r13b_LeaveDecision_applicationId:{is:null}
+    }
+   });
+
+   if(pendingOverlap){
+    throw new ConflictException(
+     'Request overlaps an existing pending leave application'
+    );
+   }
+
+   const lockedDays=await tx.hrWorkPeriodLock.count({
+    where:{
+     locationId:e.locationId,
+     workDate:{gte:startDate,lte:endDate}
+    }
+   });
+
+   if(lockedDays){
+    throw new ConflictException(
+     'Leave overlaps locked attendance'
+    );
+   }
 
    return tx.hrLeaveApplication.create({data:{
     employeeId:e.id,locationId:e.locationId,

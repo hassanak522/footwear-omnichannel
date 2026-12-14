@@ -166,6 +166,48 @@ export class JwtAuthGuard extends AuthGuard('jwt'){
    role==='FINANCE_MANAGER'
   )??false;
 
+  // R13E_DEDICATED_EMPLOYEE_AUTHORIZATION
+  const employeeAccount=user?.roles.includes('EMPLOYEE')??false;
+
+  if(employeeAccount){
+
+   if(user.roles.length!==1){
+    throw new ForbiddenException(
+     'Mixed employee account privileges are prohibited'
+    );
+   }
+
+   if(
+    ctx.getClass()===AuthController&&
+    ctx.getHandler()===AuthController.prototype.session
+   ){
+    return true;
+   }
+
+   const employeeRequired=
+    new Reflector().getAllAndOverride<string[]>(
+     'roles',
+     [ctx.getHandler(),ctx.getClass()]
+    );
+
+   if(
+    (
+ ctx.getClass().name !== 'HrEmployeeSelfServiceController' &&
+ !(
+  ctx.getClass().name === 'HrPerformanceController' &&
+  ['workspace','acknowledge','requestCorrection','acknowledgeCorrection'].includes(ctx.getHandler().name)
+ )
+)||
+    !employeeRequired?.includes('EMPLOYEE')
+   ){
+    throw new ForbiddenException(
+     'Dedicated employee endpoint authorization required'
+    );
+   }
+
+   return true;
+  }
+
   // R12_DEDICATED_ENTERPRISE_AUTHORIZATION
   const enterpriseRoles=[
    'WHOLESALE_MANAGER',
