@@ -107,11 +107,31 @@ export async function payrollActivationStatus(tx:Tx){
 
  const operations=await tx.$queryRaw<any[]>`
 
-  SELECT *
+  SELECT
 
-  FROM "HrPayrollActivationRegister"
+   r.*,
 
-  ORDER BY "operation"
+   q."evidenceReference",
+
+   q."reason" AS "requestReason",
+
+   c."reviewedById" AS "releaseReviewedById",
+
+   c."assessment" AS "releaseAssessment",
+
+   c."createdAt" AS "releaseCertifiedAt"
+
+  FROM "HrPayrollFinancialReleaseRegister" r
+
+  LEFT JOIN "HrPayrollActivationRequest" q
+
+   ON q.id=r."latestRequestId"
+
+  LEFT JOIN "HrPayrollReleaseCertification" c
+
+   ON c."requestId"=q.id
+
+  ORDER BY r."operation"
 
  `;
 
@@ -119,9 +139,15 @@ export async function payrollActivationStatus(tx:Tx){
 
   operations,
 
-  releaseCertified:false,
+  releaseCertified:operations.some(
+   row=>row.executionAuthorized===true
+  ),
 
-  financialExecutionAuthorized:false
+  financialExecutionAuthorized:operations.some(
+   row=>
+    row.executionAuthorized===true&&
+    row.releaseStatus==='ACTIVATION_READY'
+  )
 
  };
 
@@ -250,9 +276,50 @@ export async function decidePayrollActivation(
   decision==='APPROVED'
  ){
 
-  throw new ConflictException(
-   'Financial release certification required'
-  );
+  if(
+   body?.releaseEvidenceReviewed!==true&&
+   body?.releaseEvidenceReviewed!=='true'
+  ){
+
+   throw new BadRequestException(
+    'Independent release evidence review required'
+   );
+
+  }
+
+  if(body?.confirmedEvidenceReference!==request.evidenceReference){
+
+   throw new ConflictException(
+    'Release evidence reference mismatch'
+   );
+
+  }
+
+  await tx.$queryRaw<any[]>`
+
+   SELECT r13dc4_assert_release_dependencies(
+    ${request.operation}::text
+   )::text AS "dependencyCheck"
+
+  `;
+
+  await tx.$executeRaw`
+
+   INSERT INTO "HrPayrollReleaseCertification"(
+    "requestId",
+    "reviewedById",
+    "evidenceReference",
+    "assessment"
+   )
+
+   VALUES(
+    ${requestId}::uuid,
+    ${actorId}::uuid,
+    ${request.evidenceReference},
+    ${text(body?.releaseAssessment,20,2000)}
+   )
+
+  `;
 
  }
 
@@ -286,11 +353,25 @@ export async function decidePayrollActivation(
 
  `;
 
+ const release=await tx.$queryRaw<any[]>`
+
+  SELECT *
+
+  FROM "HrPayrollFinancialReleaseRegister"
+
+  WHERE "operation"=${request.operation}
+
+ `;
+
  return {
 
   decision:result[0],
 
-  executionAuthorized:false
+  release:release[0],
+
+  executionAuthorized:
+   release[0]?.executionAuthorized===true&&
+   release[0]?.releaseStatus==='ACTIVATION_READY'
 
  };
 
@@ -353,12 +434,17 @@ export async function assertPayrollOperationEnabled(
   {
    executionAuthorized:boolean;
    releaseStatus:string;
+   disabledDependencyCount:bigint;
   }[]
  >`
 
   SELECT
+
    "executionAuthorized",
-   "releaseStatus"
+
+   "releaseStatus",
+
+   "disabledDependencyCount"
 
   FROM "HrPayrollFinancialReleaseRegister"
 
@@ -369,13 +455,24 @@ export async function assertPayrollOperationEnabled(
  if(
   rows.length!==1||
   rows[0].executionAuthorized!==true||
-  rows[0].releaseStatus!=='ACTIVATION_READY'
+  rows[0].releaseStatus!=='ACTIVATION_READY'||
+  rows[0].disabledDependencyCount!==BigInt(0)
  ){
 
   throw new ConflictException(
-   'Financial operation or dependency disabled: '+target
+   'Financial operation or transitive dependency disabled: '+target
   );
 
  }
+
+ await tx.$queryRaw<any[]>`
+
+  SELECT
+
+   r13d8a_assert_operation_enabled(
+    ${target}::text
+   )::text AS "releaseCheck"
+
+ `;
 
 }

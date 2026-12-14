@@ -1,6 +1,10 @@
 import {
- assertPayrollPostingBlocked
+ isPayrollAccountingEvent
 } from './hr-payroll-accounting-mapping';
+
+import {
+ assertPayrollOperationEnabled
+} from './hr-payroll-activation-controls';
 
 import {
  BadRequestException,
@@ -2218,7 +2222,7 @@ export class ExpenseManagementController{
    body?.eventType,3,60,'economic event type'
   );
 
-  assertPayrollPostingBlocked(eventType);
+  // Payroll authorization is checked inside the transaction.
 
   const note=field(
    body?.note,20,1000,'accounting review note'
@@ -2227,6 +2231,16 @@ export class ExpenseManagementController{
   const cutover=r12AccountingCutover();
 
   return this.transact(async tx=>{
+
+   if(isPayrollAccountingEvent(eventType)){
+
+    await assertPayrollOperationEnabled(
+     tx,
+     'ACCOUNTING_POSTING'
+    );
+
+   }
+
 
    await activeLocation(tx,user,locationId);
 
@@ -2463,7 +2477,14 @@ export class ExpenseManagementController{
    const review=reviews[0];
 
    if(decision==='POSTED'){
-    assertPayrollPostingBlocked(review.eventType);
+    if(isPayrollAccountingEvent(review.eventType)){
+
+     await assertPayrollOperationEnabled(
+      tx,
+      'ACCOUNTING_POSTING'
+     );
+
+    }
    }
 
 

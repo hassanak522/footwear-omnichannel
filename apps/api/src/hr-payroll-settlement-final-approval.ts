@@ -1,4 +1,8 @@
 import {
+ reconcileDocumentaryApproval
+} from './hr-payroll-documentary-approval';
+
+import {
  reconcileSettlementPolicy
 } from './hr-payroll-settlement-policy-reconciliation';
 
@@ -364,6 +368,10 @@ export async function prepareCertifiedSettlementApproval(
   authoritativeEligibility.employment
    .employmentChangeMatched!==true||
   authoritativeEligibility.employment
+   .employmentTransitionMatched!==true||
+  authoritativeEligibility.employment
+   .employmentChangeDateMatched!==true||
+  authoritativeEligibility.employment
    .employmentInactive!==true||
   authoritativeEligibility.employment
    .settlementDateReached!==true||
@@ -397,6 +405,41 @@ export async function prepareCertifiedSettlementApproval(
    authoritativeEligibility
 
   );
+
+ const documentaryApproval=
+  await reconcileDocumentaryApproval(
+
+   tx,
+
+   actorId,
+
+   proposal,
+
+   certification,
+
+   policyReconciliation,
+
+   authoritativeEligibility
+
+  );
+
+ if(
+  documentaryApproval.documentaryEvidenceComplete!==true||
+  documentaryApproval.recordedEvidenceReconciled!==true||
+  documentaryApproval.finalApproverIndependent!==true||
+  documentaryApproval.recordedEmploymentPrecedenceVerified!==true||
+  documentaryApproval.recordedCompensationPrecedenceVerified!==true||
+  documentaryApproval.certificationDeterminationsMatched!==true||
+  documentaryApproval.missingCategories.length!==0||
+  documentaryApproval.reconciledDeterminations.length!==8
+ ){
+
+  throw new ConflictException(
+   'Complete independent documentary entitlement evidence required: '+
+   documentaryApproval.missingCategories.join(', ')
+  );
+
+ }
 
  const recoveryPlan=
   await prepareAtomicSettlementRecovery(
@@ -477,6 +520,8 @@ export async function prepareCertifiedSettlementApproval(
   entitlementDeterminations,
 
   policyReconciliation,
+
+  documentaryApproval,
 
   documentaryCertificationReviewed:true,
 

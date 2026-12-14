@@ -1,4 +1,7 @@
 import {
+ assertPayrollOperationEnabled
+} from './hr-payroll-activation-controls';
+import {
  persistSettlementAccountingEvent
 } from './hr-payroll-settlement-accounting-execution';
 import {
@@ -437,7 +440,11 @@ export async function decideSettlement(
   // The approval transaction cannot proceed until
   // authoritative entitlement and accounting
   // authorization are implemented and verified.
-  assertSettlementFinancialActivation(approvalPlan);
+  await assertSettlementFinancialActivation(
+   tx,
+   actorId,
+   approvalPlan
+  );
 
  }
 
@@ -646,39 +653,85 @@ export async function recordSettlementPayment(
 
 }
 
-function assertSettlementFinancialActivation(
- plan:Omit<Awaited<
+async function assertSettlementFinancialActivation(
+ tx:Tx,
+ actorId:string,
+ plan:Awaited<
   ReturnType<typeof prepareCertifiedSettlementApproval>
- >,
- 'entitlementVerified'|
- 'financialApprovalAuthorized'|
- 'accountingPostingAuthorized'|
- 'financialActivation'
- >&{
-  entitlementVerified:boolean;
-  financialApprovalAuthorized:boolean;
-  accountingPostingAuthorized:boolean;
-  financialActivation:boolean;
- }
-):void{
+ >
+):Promise<void>{
+
+ await assertPayrollOperationEnabled(
+  tx,
+  'SETTLEMENT_APPROVAL'
+ );
 
  if(
-  plan.entitlementVerified!==true||
-  plan.financialApprovalAuthorized!==true||
-  plan.accountingPostingAuthorized!==true||
-  plan.financialActivation!==true
+  plan.approvalPlanReconciled!==true||
+  plan.certificationEvidenceFresh!==true||
+  plan.documentaryCertificationReviewed!==true||
+  plan.independentApprovalActorVerified!==true||
+  plan.documentaryApproval.documentaryEvidenceComplete!==true||
+  plan.documentaryApproval.recordedEvidenceReconciled!==true||
+  plan.documentaryApproval.finalApproverIndependent!==true||
+  plan.documentaryApproval.recordedEmploymentPrecedenceVerified!==true||
+  plan.documentaryApproval.recordedCompensationPrecedenceVerified!==true||
+  plan.documentaryApproval.certificationDeterminationsMatched!==true||
+  plan.documentaryApproval.missingCategories.length!==0||
+  plan.documentaryApproval.reconciledDeterminations.length!==8||
+  plan.authoritativeEligibility.recordedEvidenceReconciled!==true||
+  plan.authoritativeEligibility.recordedEvidenceBlockers.length!==0||
+  plan.entitlementDeterminations.allCategoriesResolved!==true||
+  plan.entitlementDeterminations.allApplicableEntitlementsConfirmed!==true||
+  plan.settlementJournal.balanced!==true
  ){
 
   throw new ConflictException(
-   'Authoritative settlement financial activation required'
+   'Settlement approval evidence is incomplete'
   );
 
  }
 
- // Fail closed until the production accounting
- // transaction and database authorization are ready.
- throw new ConflictException(
-  'Settlement financial execution is not activated'
- );
+ if(
+  plan.settlementJournal.totalDebitPaisa!==
+  plan.settlementJournal.totalCreditPaisa
+ ){
+
+  throw new ConflictException(
+   'Settlement journal is not balanced'
+  );
+
+ }
+
+ if(
+  BigInt(plan.recoveryPlan.expectedRecoveryPaisa)>0n
+ ){
+
+  await assertPayrollOperationEnabled(
+   tx,
+   'CREDIT_RECOVERY'
+  );
+
+ }
+
+ await tx.$queryRaw<any[]>`
+
+  SELECT
+   r13dc4_assert_documentary_approval(
+    ${plan.proposalId}::uuid,
+    ${actorId}::uuid
+   )::text AS "documentaryCheck"
+
+ `;
+
+ await tx.$queryRaw<any[]>`
+
+  SELECT
+   r13dc4_assert_current_certification(
+    ${plan.proposalId}::uuid,
+    ${actorId}::uuid
+   )::text AS "certificationCheck"
+
+ `;
 
 }

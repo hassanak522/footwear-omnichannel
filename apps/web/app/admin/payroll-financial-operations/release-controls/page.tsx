@@ -64,7 +64,20 @@ const workflows:Workflow[]=[
     label:'Decision',
     options:['REJECTED','APPROVED']
    },
-   {name:'reason',label:'Decision reason'}
+   {name:'reason',label:'Decision reason'},
+   {
+    name:'confirmedEvidenceReference',
+    label:'Exact release evidence reference (ENABLE approval)'
+   },
+   {
+    name:'releaseAssessment',
+    label:'Independent release assessment (20-2000 characters for ENABLE approval)'
+   },
+   {
+    name:'releaseEvidenceReviewed',
+    label:'Independent documentary evidence reviewed (ENABLE approval)',
+    options:['false','true']
+   }
   ]
  },
 

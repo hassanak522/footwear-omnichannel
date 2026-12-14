@@ -1,4 +1,10 @@
 import {
+ prepareDocumentaryEntitlement,
+ decideDocumentaryEntitlement,
+ documentaryEntitlementRegister
+} from './hr-payroll-documentary-entitlement';
+
+import {
  reviewPayrollPaymentEvidence,
  payrollPaymentEvidenceRegister
 } from './hr-payroll-payment-evidence';
@@ -226,6 +232,59 @@ export class HrPayrollExecutionController {
  }
 
 
+
+ @Header('Cache-Control','private, no-store')
+ @Get('documentary-entitlements')
+ @Roles('SUPER_ADMIN','PAYROLL_MANAGER','FINANCE_MANAGER')
+ async documentaryEntitlements(
+  @Query('proposalId') proposalId:string
+ ){
+
+  return this.execute(async tx=>
+   serialize(
+    await documentaryEntitlementRegister(
+     tx,proposalId
+    )
+   )
+  );
+
+ }
+
+ @Header('Cache-Control','private, no-store')
+ @Post('documentary-entitlements')
+ @Roles('SUPER_ADMIN','PAYROLL_MANAGER')
+ async prepareDocumentaryEntitlement(
+  @CurrentUser() actor:Principal,
+  @Body() body:any
+ ){
+
+  return this.execute(async tx=>
+   serialize(
+    await prepareDocumentaryEntitlement(
+     tx,actor.id,body
+    )
+   )
+  );
+
+ }
+
+ @Header('Cache-Control','private, no-store')
+ @Post('documentary-entitlement-decisions')
+ @Roles('SUPER_ADMIN','FINANCE_MANAGER')
+ async decideDocumentaryEntitlement(
+  @CurrentUser() actor:Principal,
+  @Body() body:any
+ ){
+
+  return this.execute(async tx=>
+   serialize(
+    await decideDocumentaryEntitlement(
+     tx,actor.id,body
+    )
+   )
+  );
+
+ }
 
  @Get('activation-controls')
  @Roles('SUPER_ADMIN','FINANCE_MANAGER')

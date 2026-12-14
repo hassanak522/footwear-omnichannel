@@ -175,10 +175,73 @@ export async function reconcileAuthoritativeSettlementEvidence(
 
  }
 
+ const terminalEmploymentStatuses=
+  ['RESIGNED','TERMINATED'];
+
  const employmentInactive=
-  !['ACTIVE','PROBATION'].includes(
-   employee.status
+  terminalEmploymentStatuses.includes(
+   String(employee.status)
   );
+
+ const changeBefore=
+  employmentChangeEvidence?.before;
+
+ const changeAfter=
+  employmentChangeEvidence?.after;
+
+ const employmentTransitionMatched=
+  !!employmentChangeEvidence&&
+  !!changeBefore&&
+  !!changeAfter&&
+  typeof changeBefore==='object'&&
+  typeof changeAfter==='object'&&
+  !Array.isArray(changeBefore)&&
+  !Array.isArray(changeAfter)&&
+  typeof changeBefore.status==='string'&&
+  !terminalEmploymentStatuses.includes(
+   changeBefore.status
+  )&&
+  terminalEmploymentStatuses.includes(
+   String(changeAfter.status)
+  )&&
+  changeAfter.status===employee.status;
+
+ const employmentChangeTimestamp=
+  employmentChangeEvidence?.createdAt
+   ?new Date(employmentChangeEvidence.createdAt)
+   :null;
+
+ const recordedEmploymentClosureDate=
+  employmentChangeTimestamp&&
+  Number.isFinite(
+   employmentChangeTimestamp.getTime()
+  )
+   ?new Date(
+     employmentChangeTimestamp.getTime()+18000000
+    ).toISOString().slice(0,10)
+   :null;
+
+ const employmentChangeDateMatched=
+  recordedEmploymentClosureDate!==null&&
+  recordedEmploymentClosureDate===
+   settlementCase.effectiveDate
+    .toISOString().slice(0,10);
+
+ if(!employmentTransitionMatched){
+
+  blockers.push(
+   'EMPLOYMENT_TERMINAL_TRANSITION_MISMATCH'
+  );
+
+ }
+
+ if(!employmentChangeDateMatched){
+
+  blockers.push(
+   'EMPLOYMENT_RECORDED_CLOSURE_DATE_MISMATCH'
+  );
+
+ }
 
  if(!employmentInactive){
 
@@ -531,6 +594,14 @@ export async function reconcileAuthoritativeSettlementEvidence(
 
    employmentChangeMatched,
 
+   employmentTransitionMatched,
+
+   employmentChangeDateMatched,
+
+   recordedEmploymentClosureDate,
+
+   terminalEmploymentStatuses,
+
    employmentInactive,
 
    settlementDateReached,
@@ -600,6 +671,8 @@ export async function reconcileAuthoritativeSettlementEvidence(
 
   recordedEvidenceReconciled:
    employmentChangeMatched&&
+   employmentTransitionMatched&&
+   employmentChangeDateMatched&&
    employmentInactive&&
    settlementDateReached&&
    compensationEvidenceReconciled&&
