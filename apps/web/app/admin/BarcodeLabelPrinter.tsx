@@ -109,18 +109,66 @@ function barcodeSvg(
   background:'#ffffff'
  });
 
- const originalWidth=Number(
+ /* R14A1_SVG_DIMENSION_COMPATIBILITY */
+
+ const readDimension=(value:string|null):number=>{
+
+  if(!value)return NaN;
+
+  const normalized=value.trim();
+
+  if(!/^\d+(?:\.\d+)?(?:px)?$/i.test(normalized)){
+   return NaN;
+  }
+
+  const result=Number.parseFloat(normalized);
+
+  return Number.isFinite(result)&&result>0
+   ?result
+   :NaN;
+
+ };
+
+ const existingViewBox=(
+  svg.getAttribute('viewBox')||''
+ ).trim().split(/[\s,]+/).map(Number);
+
+ const validViewBox=
+  existingViewBox.length===4&&
+  existingViewBox.every(Number.isFinite)&&
+  existingViewBox[2]>0&&
+  existingViewBox[3]>0;
+
+ let originalWidth=readDimension(
   svg.getAttribute('width')
  );
 
- const originalHeight=Number(
+ let originalHeight=readDimension(
   svg.getAttribute('height')
  );
 
- if(!originalWidth||!originalHeight){
+ if(!Number.isFinite(originalWidth)&&validViewBox){
+  originalWidth=existingViewBox[2];
+ }
+
+ if(!Number.isFinite(originalHeight)&&validViewBox){
+  originalHeight=existingViewBox[3];
+ }
+
+ if(
+  !Number.isFinite(originalWidth)||
+  !Number.isFinite(originalHeight)||
+  originalWidth<=0||
+  originalHeight<=0
+ ){
+
   throw new Error(
-   `Barcode rendering failed: ${barcode}`
+   `Barcode rendering failed: ${barcode}. `+
+   `SVG width=${svg.getAttribute('width')}, `+
+   `height=${svg.getAttribute('height')}, `+
+   `viewBox=${svg.getAttribute('viewBox')}`
   );
+
  }
 
  svg.setAttribute(
