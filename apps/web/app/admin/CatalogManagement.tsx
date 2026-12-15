@@ -1,6 +1,10 @@
 'use client';
 
 import {useEffect,useMemo,useState} from 'react';
+import BarcodeLabelPrinter,{
+ BarcodeLabel,
+ generateInternalBarcode
+} from './BarcodeLabelPrinter';
 
 type Any = Record<string,any>;
 
@@ -54,6 +58,102 @@ export default function CatalogManagement(){
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [success,setSuccess]=useState('');
+
+ const [selectedLabels,setSelectedLabels]=
+  useState<string[]>([]);
+
+ const [printLabels,setPrintLabels]=
+  useState<BarcodeLabel[]|null>(null);
+
+ function labelFor(
+  p:Product,v:Variant
+ ):BarcodeLabel{
+
+  return {
+   id:v.id,
+   title:p.title,
+   sku:v.sku,
+   barcode:v.barcode,
+   size:v.size,
+   color:v.color,
+   price:v.price,
+   quantity:1
+  };
+
+ }
+
+ function generateBarcode(){
+
+  try{
+
+   const existing=products.flatMap(
+    p=>p.variants.map(v=>v.barcode)
+   );
+
+   const barcode=generateInternalBarcode(
+    existing
+   );
+
+   setNewVariant(current=>({
+    ...current,
+    barcode
+   }));
+
+   setError('');
+
+  }catch(e:any){
+   setError(e.message);
+  }
+
+ }
+
+ function printSelected(){
+
+  const rows=products
+   .filter(p=>p.active)
+   .flatMap(p=>p.variants
+    .filter(v=>
+     v.active&&selectedLabels.includes(v.id)
+    )
+    .map(v=>labelFor(p,v))
+   );
+
+  if(!rows.length){
+   setError('Select active product variants');
+   return;
+  }
+
+  setPrintLabels(rows);
+
+ }
+
+ function validateBarcode(
+  value:string,
+  excludeId?:string
+ ){
+
+  if(
+   !value||
+   value!==value.trim()||
+   !/^[\x20-\x7E]+$/.test(value)
+  ){
+   throw new Error(
+    'Enter a valid barcode without outer whitespace'
+   );
+  }
+
+  const normalized=value.toLowerCase();
+
+  if(products.some(p=>p.variants.some(v=>
+   v.id!==excludeId&&
+   v.barcode.trim().toLowerCase()===normalized
+  ))){
+   throw new Error(
+    'Barcode already belongs to another variant'
+   );
+  }
+
+ }
 
  async function load(){
   const [p,c]=await Promise.all([
@@ -123,6 +223,8 @@ export default function CatalogManagement(){
     throw new Error('Enter valid non-negative prices');
    }
 
+   validateBarcode(newVariant.barcode);
+
    await api('/catalog/variants','POST',{
     productId:newVariant.productId,
     sku:newVariant.sku,
@@ -188,6 +290,18 @@ export default function CatalogManagement(){
       (cost!==null&&(!Number.isFinite(cost)||cost<0))){
     throw new Error('Enter valid non-negative prices');
    }
+   validateBarcode(
+    variantForm.barcode,
+    editingVariant.id
+   );
+
+   if(
+    variantForm.barcode!==editingVariant.barcode&&
+    !window.confirm(
+     'Changing an existing barcode can invalidate printed labels and cached POS catalogs. Continue?'
+    )
+   )return;
+
    await api('/catalog/variants/'+editingVariant.id,'PATCH',{
     sku:variantForm.sku,
     barcode:variantForm.barcode,
@@ -285,6 +399,16 @@ export default function CatalogManagement(){
        onChange={e=>setNewVariant({...newVariant,[k]:e.target.value})}/>
      </label>
     )}
+    <button type="button"
+     className="secondary"
+     disabled={busy}
+     onClick={generateBarcode}>
+     Generate internal barcode
+    </button>
+    <p className="muted">
+     Generate a new Code 128 compatible barcode
+     or enter an existing supplier barcode.
+    </p>
     <button disabled={busy}>Create variant</button>
    </form>
   </div>}
@@ -311,7 +435,39 @@ export default function CatalogManagement(){
    </button>
   </div>
 
-  <p>{filtered.length} products found</p>
+  <div className="row">
+   <p>{filtered.length} products found</p>
+
+   <button type="button"
+    className="secondary"
+    disabled={busy}
+    onClick={()=>setSelectedLabels(
+     filtered.filter(p=>p.active)
+      .flatMap(p=>p.variants
+       .filter(v=>v.active)
+       .map(v=>v.id)
+      )
+    )}>
+    Select displayed active variants
+   </button>
+
+   <button type="button"
+    className="secondary"
+    onClick={()=>setSelectedLabels([])}>
+    Clear selection
+   </button>
+
+   <button type="button"
+    disabled={busy||!selectedLabels.length}
+    onClick={printSelected}>
+    Print selected labels ({selectedLabels.length})
+   </button>
+  </div>
+
+  {printLabels&&<BarcodeLabelPrinter
+   key={JSON.stringify(printLabels)} labels={printLabels}
+   onClose={()=>setPrintLabels(null)}
+  />}
 
   {filtered.map(p=><article className="card" key={p.id}>
    <div className="row">
@@ -339,8 +495,42 @@ export default function CatalogManagement(){
        <td>{v.size}</td><td>{v.color}</td>
        <td>PKR {Number(v.price).toLocaleString()}</td>
        <td>{v.active?'Active':'Inactive'}</td>
-       <td><button className="secondary" disabled={busy}
-        onClick={()=>startVariant(v)}>Edit</button></td>
+       <td>
+        <div className="row"
+         style={{flexWrap:'wrap'}}>
+
+         <input type="checkbox"
+          aria-label={`Select ${v.sku} for printing`}
+          disabled={!p.active||!v.active}
+          checked={selectedLabels.includes(v.id)}
+          onChange={e=>{
+           const checked=e.target.checked;
+
+           setSelectedLabels(current=>
+            checked
+             ?Array.from(new Set([...current,v.id]))
+             :current.filter(id=>id!==v.id)
+           );
+          }}/>
+
+         <button type="button"
+          className="secondary"
+          disabled={busy}
+          onClick={()=>startVariant(v)}>
+          Edit
+         </button>
+
+         <button type="button"
+          className="secondary"
+          disabled={busy||!p.active||!v.active}
+          onClick={()=>setPrintLabels([
+           labelFor(p,v)
+          ])}>
+          Print barcode
+         </button>
+
+        </div>
+       </td>
       </tr>)}
      </tbody>
     </table>

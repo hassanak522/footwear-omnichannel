@@ -1,4 +1,5 @@
 'use client';
+import BarcodeLabelPrinter,{BarcodeLabel} from './BarcodeLabelPrinter';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -74,6 +75,69 @@ export default function PurchasingManagement() {
   const [orders, setOrders] = useState<Item[]>([]);
   const [warehouses, setWarehouses] = useState<Item[]>([]);
   const [variants, setVariants] = useState<Item[]>([]);
+
+  const [receiptBarcodeLabels,setReceiptBarcodeLabels]=
+    useState<BarcodeLabel[]|null>(null);
+
+  function prepareReceiptBarcodeLabels(receipt:Item){
+
+    try{
+
+      const rows:BarcodeLabel[]=[];
+
+      for(const line of receipt.lines||[]){
+
+        const quantity=Number(line.quantity);
+
+        if(!Number.isInteger(quantity)||quantity<0){
+          throw new Error(
+            'Invalid recorded receipt quantity'
+          );
+        }
+
+        if(quantity===0)continue;
+
+        const variant=variants.find(
+          v=>v.id===line.variantId
+        );
+
+        if(!variant||!variant.barcode){
+          throw new Error(
+            'Receipt variant barcode unavailable. Refresh catalog.'
+          );
+        }
+
+        rows.push({
+          id:variant.id,
+          title:variantLabel(variant.id),
+          sku:String(variant.sku||''),
+          barcode:String(variant.barcode),
+          size:String(variant.size||''),
+          color:String(variant.color||''),
+          price:variant.price,
+          quantity
+        });
+
+      }
+
+      if(!rows.length){
+        throw new Error(
+          'No accepted product quantities available for labels'
+        );
+      }
+
+      setReceiptBarcodeLabels(rows);
+      setError('');
+
+    }catch(e:any){
+
+      setError(
+        e.message||'Unable to prepare receipt labels'
+      );
+
+    }
+
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -860,7 +924,16 @@ export default function PurchasingManagement() {
 
                 {historyOpen[order.id] && receiptHistory[order.id] && (
                   <div style={{ ...panelStyle, marginTop: 12 }}>
-                    <h4>Goods receipt history</h4>
+                     <h4>Goods receipt history</h4>
+
+                     {receiptBarcodeLabels&&
+                      <BarcodeLabelPrinter
+                       key={JSON.stringify(receiptBarcodeLabels)} labels={receiptBarcodeLabels}
+                       onClose={()=>
+                        setReceiptBarcodeLabels(null)
+                       }
+                      />
+                     }
 
                     <div style={{
                       display: 'flex',
@@ -893,7 +966,17 @@ export default function PurchasingManagement() {
                           paddingTop: 12,
                           marginTop: 12,
                         }}>
-                          <strong>Receipt: {receipt.receiptId}</strong>
+                           <strong>Receipt: {receipt.receiptId}</strong>
+
+                           <button type="button"
+                            className="secondary"
+                            onClick={()=>
+                             prepareReceiptBarcodeLabels(
+                              receipt
+                             )
+                            }>
+                            Print received product labels
+                           </button>
 
                           <div style={{
                             display:'flex',
