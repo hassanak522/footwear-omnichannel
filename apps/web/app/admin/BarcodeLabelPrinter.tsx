@@ -192,12 +192,17 @@ function barcodeSvg(
 
 }
 
+/* R14B2_SHARED_PRINTING */
 export default function BarcodeLabelPrinter({
  labels,
- onClose
+ onClose,
+ maxQuantity,
+ initialShowPrice=true
 }:{
  labels:BarcodeLabel[];
  onClose:()=>void;
+ maxQuantity?:number;
+ initialShowPrice?:boolean;
 }){
 
  const [rows,setRows]=useState(
@@ -210,7 +215,7 @@ export default function BarcodeLabelPrinter({
   'CODE128'
  );
 
- const [showPrice,setShowPrice]=useState(true);
+ const [showPrice,setShowPrice]=useState(initialShowPrice);
 
  const [layout,setLayout]=useState<
   'THERMAL'|'A4'
@@ -224,6 +229,27 @@ export default function BarcodeLabelPrinter({
  );
 
  function print(){
+
+  if(maxQuantity!==undefined){
+
+   const requested=rows.reduce(
+    (sum,row)=>sum+row.quantity,0
+   );
+
+   if(
+    !Number.isSafeInteger(maxQuantity)||
+    maxQuantity<1||
+    !Number.isSafeInteger(requested)||
+    requested<1||
+    requested>maxQuantity
+   ){
+    setError(
+     `Print quantity must be between 1 and ${maxQuantity}`
+    );
+    return;
+   }
+
+  }
 
   setError('');
 

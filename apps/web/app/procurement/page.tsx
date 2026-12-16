@@ -1,4 +1,5 @@
 'use client';
+/* R14D3_OPERATIONAL_CONTROLS */
 
 import React,{useEffect,useState} from 'react';
 import PortalSignIn from '../PortalSignIn';
@@ -396,7 +397,7 @@ export default function ProcurementPage(){
        contracts={contracts}
        roles={session.roles}
       />
-      <ExecutionWorkspace roles={session.roles}/>
+      <ExecutionWorkspace roles={session.roles} catalog={catalog}/>
      </>
     }
 

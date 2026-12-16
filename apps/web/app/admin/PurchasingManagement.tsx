@@ -1,4 +1,6 @@
 'use client';
+/* R14D2_SCAN_INTEGRATION */
+import {ReceiptBarcodeScanner} from './InventoryBarcodeScanner';
 import BarcodeLabelPrinter,{BarcodeLabel} from './BarcodeLabelPrinter';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -79,7 +81,13 @@ export default function PurchasingManagement() {
   const [receiptBarcodeLabels,setReceiptBarcodeLabels]=
     useState<BarcodeLabel[]|null>(null);
 
-  function prepareReceiptBarcodeLabels(receipt:Item){
+  const [receiptBarcodeOrderId,setReceiptBarcodeOrderId]=
+    useState<string|null>(null);
+
+  function prepareReceiptBarcodeLabels(
+    receipt:Item,
+    orderId:string
+  ){
 
     try{
 
@@ -87,7 +95,7 @@ export default function PurchasingManagement() {
 
       for(const line of receipt.lines||[]){
 
-        const quantity=Number(line.quantity);
+        const quantity=Number(line.goodQty);
 
         if(!Number.isInteger(quantity)||quantity<0){
           throw new Error(
@@ -126,6 +134,7 @@ export default function PurchasingManagement() {
         );
       }
 
+      setReceiptBarcodeOrderId(orderId);
       setReceiptBarcodeLabels(rows);
       setError('');
 
@@ -347,6 +356,69 @@ export default function PurchasingManagement() {
         line.variantId === variantId ? { ...line, ...change } : line,
       ),
     }));
+  };
+
+  const scanPurchaseReceipt=(
+    order:Item,
+    variantId:string,
+    damaged:boolean
+  ):void|string=>{
+
+    if(busy||order.status!=='SUBMITTED'){
+      return 'Purchase order is not available for receiving.';
+    }
+
+    const original=(order.lines||[]).find(
+      (line:Item)=>line.variantId===variantId
+    );
+
+    if(!original){
+      return 'Product does not belong to this purchase order.';
+    }
+
+    const entered=receiptLines(order).find(
+      line=>line.variantId===variantId
+    );
+
+    const limit=original.orderedQty-original.receivedQty;
+
+    if(
+      !entered||
+      !Number.isSafeInteger(entered.quantity)||
+      !Number.isSafeInteger(entered.damaged)||
+      entered.quantity<0||
+      entered.damaged<0||
+      entered.quantity+entered.damaged>=limit
+    ){
+      return 'Outstanding quantity reached or invalid receipt quantities.';
+    }
+
+    setReceipts(current=>{
+
+      const rows=current[order.id]||receiptLines(order);
+
+      return {
+        ...current,
+        [order.id]:rows.map(line=>{
+
+          if(
+            line.variantId!==variantId||
+            line.quantity+line.damaged>=limit
+          )return line;
+
+          return {
+            ...line,
+            quantity:line.quantity+(damaged?0:1),
+            damaged:line.damaged+(damaged?1:0)
+          };
+
+        })
+      };
+
+    });
+
+    setError('');
+
   };
 
   const receiveOrder = async (order: Item) => {
@@ -848,6 +920,23 @@ export default function PurchasingManagement() {
                 )}
               </div>
 
+              {order.status==='SUBMITTED'&&
+               <ReceiptBarcodeScanner
+                variants={variants
+ .filter(v=>typeof v.id==='string'&&v.id.length>0)
+ .map(v=>({
+  id:String(v.id),
+  barcode:typeof v.barcode==='string'?v.barcode:undefined,
+  sku:typeof v.sku==='string'?v.sku:undefined,
+  active:v.active!==false
+ }))}
+                disabled={busy}
+                onScan={(variant,damaged)=>
+                 scanPurchaseReceipt(order,variant.id,damaged)
+                }
+               />
+              }
+
               <div style={{ overflowX: 'auto', marginTop: 12 }}>
                 <table style={{ width: '100%', textAlign: 'left' }}>
                   <thead>
@@ -926,7 +1015,7 @@ export default function PurchasingManagement() {
                   <div style={{ ...panelStyle, marginTop: 12 }}>
                      <h4>Goods receipt history</h4>
 
-                     {receiptBarcodeLabels&&
+                     {receiptBarcodeLabels&&receiptBarcodeOrderId===order.id&&
                       <BarcodeLabelPrinter
                        key={JSON.stringify(receiptBarcodeLabels)} labels={receiptBarcodeLabels}
                        onClose={()=>
@@ -971,9 +1060,7 @@ export default function PurchasingManagement() {
                            <button type="button"
                             className="secondary"
                             onClick={()=>
-                             prepareReceiptBarcodeLabels(
-                              receipt
-                             )
+                             prepareReceiptBarcodeLabels(receipt,order.id)
                             }>
                             Print received product labels
                            </button>

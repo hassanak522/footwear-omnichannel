@@ -1880,6 +1880,167 @@ export class ProcurementExecutionController{
   });
  }
 
+ // R14D3_OPERATIONAL_CONTROLS
+
+ private async confirmedBarcodeQuantity(
+  tx:Tx,
+  jobId:string,
+  requiredQuantity:number
+ ):Promise<number>{
+
+  const records=await tx.auditLog.findMany({
+   where:{
+    entityType:'PROCUREMENT_EXECUTION',
+    entityId:jobId,
+    action:'PROCUREMENT_BARCODE_BATCH_CONFIRMED'
+   },
+   select:{after:true}
+  });
+
+  let total=0;
+  const versions=new Set<number>();
+
+  for(const record of records){
+
+   const evidence=record.after as Record<string,unknown>|null;
+
+   const quantity=evidence?.quantity;
+   const previousVersion=evidence?.previousVersion;
+
+   if(
+    typeof quantity!=='number'||
+    !Number.isSafeInteger(quantity)||
+    quantity<1||
+    quantity>500||
+    evidence?.operatorConfirmed!==true||
+    evidence?.recordedJobQuantity!==requiredQuantity||
+    typeof previousVersion!=='number'||
+    !Number.isSafeInteger(previousVersion)||
+    previousVersion<0||
+    versions.has(previousVersion)
+   ){
+    throw new ConflictException(
+     'Invalid barcode print evidence. Administrative reconciliation required.'
+    );
+   }
+
+   versions.add(previousVersion);
+   total+=quantity;
+
+   if(!Number.isSafeInteger(total)||total>requiredQuantity){
+    throw new ConflictException(
+     'Historical print quantity exceeds job quantity. Reconciliation required.'
+    );
+   }
+
+  }
+
+  return total;
+
+ }
+
+ // R14B4_PRINT_BATCH_AUDIT
+ @Post('barcode-jobs/:id/print-batches')
+ @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER')
+ async recordBarcodePrintBatch(
+  @Param('id') id:string,
+  @Body() body:any,
+  @CurrentUser() user:Principal
+ ){
+
+  const expected=version(body?.expectedVersion);
+  const quantity=body?.quantity;
+  const reason=typeof body?.reason==='string'
+   ?body.reason.trim():'';
+
+  if(
+   !Number.isSafeInteger(quantity)||
+   quantity<1||quantity>500
+  ){
+   throw new BadRequestException(
+    'Print batch quantity must be between 1 and 500'
+   );
+  }
+
+  return this.transact(async tx=>{
+
+   await lock(tx,'procurement-barcode:'+uuid(id));
+
+   const job=await tx.procurementBarcodeJob.findUnique({
+    where:{id:uuid(id)},
+    include:{receipt:{include:{order:true}}}
+   });
+
+   if(!job){
+    throw new NotFoundException('Barcode job not found');
+   }
+
+   assertLocation(user,job.receipt.order.warehouseId);
+
+   if(
+    !['PENDING','PRINTED'].includes(job.status)||
+    job.receipt.status!=='POSTED'||
+    job.version!==expected
+   ){
+    throw new ConflictException('Barcode job state changed');
+   }
+
+   if(quantity>job.labelQuantity){
+    throw new BadRequestException(
+     'Batch exceeds recorded job quantity'
+    );
+   }
+
+   const reprint=job.status==='PRINTED';
+
+   if(!reprint){
+
+    const confirmed=await this.confirmedBarcodeQuantity(
+     tx,job.id,job.labelQuantity
+    );
+
+    if(confirmed+quantity>job.labelQuantity){
+     throw new ConflictException(
+      'Batch exceeds remaining unconfirmed quantity: '+
+      (job.labelQuantity-confirmed)
+     );
+    }
+
+   }
+
+   if(reprint&&(reason.length<5||reason.length>500)){
+    throw new BadRequestException(
+     'A reprint reason of 5-500 characters is required'
+    );
+   }
+
+   const updated=await tx.procurementBarcodeJob.update({
+    where:{id:job.id},
+    data:{version:{increment:1}}
+   });
+
+   await audit(
+    tx,user,
+    reprint
+     ?'PROCUREMENT_BARCODE_REPRINT_CONFIRMED'
+     :'PROCUREMENT_BARCODE_BATCH_CONFIRMED',
+    job.id,{
+     quantity,
+     reason:reason.slice(0,500),
+     operatorConfirmed:true,
+     recordedJobQuantity:job.labelQuantity,
+     barcode:job.barcodeSnapshot,
+     sku:job.skuSnapshot,
+     previousVersion:expected
+    }
+   );
+
+   return updated;
+
+  });
+
+ }
+
  @Post('barcode-jobs/:id/printed')
  @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER')
  async markBarcodePrinted(
@@ -1913,6 +2074,17 @@ export class ProcurementExecutionController{
     job.receipt.status!=='POSTED'
    ){
     throw new ConflictException('Barcode job state changed');
+   }
+
+   const confirmed=await this.confirmedBarcodeQuantity(
+    tx,job.id,job.labelQuantity
+   );
+
+   if(confirmed!==job.labelQuantity){
+    throw new ConflictException(
+     'Record all physical print batches before completing this job. Remaining: '+
+     (job.labelQuantity-confirmed)
+    );
    }
 
    const updated=await tx.procurementBarcodeJob.update({

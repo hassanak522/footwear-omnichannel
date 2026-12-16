@@ -1,4 +1,6 @@
 'use client';
+/* R14D3_OPERATIONAL_CONTROLS */
+import InventoryBarcodeScanner from '../admin/InventoryBarcodeScanner';
 
 import React,{useState} from 'react';
 
@@ -115,6 +117,7 @@ function amount(value:string,allowZero=false){
 type Props={
  order:any;
  receipts:any[];
+ catalog:any[];
  roles:string[];
  busy:boolean;
  reason:string;
@@ -124,7 +127,7 @@ type Props={
 };
 
 export default function ExecutionForms({
- order,receipts,roles,busy,reason,
+ order,receipts,catalog,roles,busy,reason,
  documentReference,tab,refresh
 }:Props){
 
@@ -425,7 +428,78 @@ export default function ExecutionForms({
      Quality inspection is recorded separately.
     </p>
 
-    {quantityRows(false)}
+     <InventoryBarcodeScanner
+      variants={catalog
+       .filter(v=>typeof v.id==='string')
+       .map(v=>({
+        id:v.id,
+        barcode:typeof v.barcode==='string'?v.barcode:undefined,
+        sku:typeof v.sku==='string'?v.sku:undefined,
+        active:v.active!==false
+       }))}
+      disabled={disabled}
+      label="Scan physically delivered product (+1)"
+      onMatch={variant=>{
+
+       const matches=lines.filter(
+        line=>line.variantId===variant.id
+       );
+
+       if(matches.length!==1){
+        return matches.length
+         ?'Multiple matching order lines. Select quantities manually.'
+         :'Product does not belong to this purchase order.';
+       }
+
+       const line=matches[0];
+
+       const pending=receipts
+        .filter(r=>['QC_PENDING','QC_COMPLETE'].includes(r.status))
+        .flatMap(r=>r.lines??[])
+        .filter(r=>r.orderLineId===line.id)
+        .reduce((sum,r)=>sum+Number(r.deliveredQty),0);
+
+       const remaining=
+        Number(line.orderedQty)-
+        Number(line.receivedQty)-pending;
+
+       const current=Number(quantities[line.id]??0);
+
+       if(
+        !Number.isSafeInteger(remaining)||
+        !Number.isSafeInteger(current)||
+        current<0||
+        current>=remaining||
+        current>=1000000
+       ){
+        return 'Outstanding receipt quantity reached or invalid.';
+       }
+
+       setQuantities(old=>{
+
+        const latest=Number(old[line.id]??0);
+
+        if(
+         !Number.isSafeInteger(latest)||
+         latest<0||
+         latest>=remaining||
+         latest>=1000000
+        )return old;
+
+        return {...old,[line.id]:String(latest+1)};
+
+       });
+
+      }}
+     />
+
+     <p style={{fontSize:12,color:'#64748b'}}>
+      Scanning records delivered units only.
+      Acceptance, rejection and quarantine remain subject
+      to the existing quality inspection workflow.
+     </p>
+
+     {quantityRows(false)}
 
     <button
      style={button}

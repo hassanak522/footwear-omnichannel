@@ -14,6 +14,24 @@ class CreateTransferDto {
  @IsString() @MinLength(8) idempotencyKey!: string;
 }
 class ActionDto { @IsString() @MinLength(8) idempotencyKey!: string; }
+
+// R14D5_DISPATCH_EVIDENCE
+class DispatchEvidenceLine {
+ @IsUUID()
+ variantId!:string;
+
+ @IsInt()
+ @Min(1)
+ scannedQty!:number;
+}
+
+class TransferDispatchDto extends ActionDto {
+ @IsArray()
+ @ArrayMinSize(1)
+ @ValidateNested({each:true})
+ @Type(()=>DispatchEvidenceLine)
+ items!:DispatchEvidenceLine[];
+}
 class ReceiptLine { @IsUUID() variantId!: string; @IsInt() @Min(0) receivedQty!: number; @IsInt() @Min(0) damagedQty!: number; }
 class ReceiveDto extends ActionDto { @IsArray() @ArrayMinSize(1) @ValidateNested({each:true}) @Type(()=>ReceiptLine) items!: ReceiptLine[]; }
 class CancelTransferDto extends ActionDto {
@@ -294,12 +312,81 @@ export class TransfersService {
    await this.event(tx,dto.idempotencyKey,'APPROVE',id,{});await this.audit(tx,u,'TRANSFER_APPROVE',id,{status:t.status},{status:result.status});return result;
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
  }
- async dispatch(id:string,dto:ActionDto,u:Principal){
+ async dispatch(id:string,dto:TransferDispatchDto,u:Principal){
   this.requireRole(u,'WAREHOUSE_MANAGER','BRANCH_MANAGER');
   return this.retrySerializable(()=>this.db.$transaction(async tx=>{
    const t=await this.lockedTransfer(tx,id);this.access(u,t.sourceId);
-   if(await this.once(tx,dto.idempotencyKey,'DISPATCH',id,{}))return t;
-   if(t.status!=='APPROVED')throw new ConflictException('Transfer must be approved');
+   if(!Array.isArray(dto.items)||dto.items.length===0){
+    throw new BadRequestException(
+     'Physical dispatch quantity evidence is required'
+    );
+   }
+
+   const evidence=dto.items.map(line=>({
+    variantId:line.variantId,
+    scannedQty:line.scannedQty
+   })).sort((a,b)=>a.variantId.localeCompare(b.variantId));
+
+   if(
+    new Set(evidence.map(line=>line.variantId)).size!==
+      evidence.length ||
+    evidence.some(line=>
+     !Number.isSafeInteger(line.scannedQty)||
+     line.scannedQty<1||
+     line.scannedQty>2147483647
+    )
+   ){
+    throw new BadRequestException(
+     'Duplicate or invalid dispatch evidence'
+    );
+   }
+
+   const payload={items:evidence};
+
+   if(await this.once(
+    tx,dto.idempotencyKey,'DISPATCH',id,payload
+   ))return t;
+
+   if(t.status!=='APPROVED'){
+    throw new ConflictException('Transfer must be approved');
+   }
+
+   if(
+    t.items.length===0||
+    evidence.length!==t.items.length||
+    new Set(t.items.map(item=>item.variantId)).size!==
+      t.items.length
+   ){
+    throw new BadRequestException(
+     'Provide exactly one evidence line for every approved transfer variant'
+    );
+   }
+
+   const approved=new Map(
+    t.items.map(item=>[item.variantId,item.requestedQty])
+   );
+
+   for(const line of evidence){
+
+    const required=approved.get(line.variantId);
+
+    if(required===undefined){
+     throw new BadRequestException(
+      'Dispatch evidence contains an unrelated product'
+     );
+    }
+
+    if(
+     !Number.isSafeInteger(required)||
+     required<1||
+     line.scannedQty!==required
+    ){
+     throw new ConflictException(
+      'Scanned quantity must equal the approved dispatch quantity'
+     );
+    }
+
+   }
 
    await this.validateTransferLocations(
     tx,t.sourceId,t.destinationId
@@ -325,7 +412,27 @@ export class TransfersService {
     await tx.stockMovement.create({data:{locationId:t.sourceId,variantId:item.variantId,type:'TRANSFER_DISPATCH',quantityDelta:-item.requestedQty,referenceType:'STOCK_TRANSFER',referenceId:id,idempotencyKey:`transfer:${id}:dispatch:${item.variantId}`,actorId:u.id}});
    }
    const result=await tx.stockTransfer.update({where:{id},data:{status:'DISPATCHED',dispatchedAt:new Date()},include:{items:true}});
-   await this.event(tx,dto.idempotencyKey,'DISPATCH',id,{});await this.audit(tx,u,'TRANSFER_DISPATCH',id,{status:t.status},{status:result.status});return result;
+   await this.event(
+    tx,dto.idempotencyKey,'DISPATCH',id,payload
+   );
+
+   await this.audit(
+    tx,u,'TRANSFER_DISPATCH',id,
+    {status:t.status},
+    {
+     status:result.status,
+     dispatchEvidence:{
+      method:'OPERATOR_REPORTED_BARCODE_QUANTITIES',
+      items:evidence,
+      totalUnits:evidence.reduce(
+       (sum,line)=>sum+line.scannedQty,0
+      ),
+      reconciled:true
+     }
+    }
+   );
+
+   return result;
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
  }
  async receive(id:string,dto:ReceiveDto,u:Principal){
@@ -494,7 +601,7 @@ export class TransfersController {
  @Get() @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') list(@CurrentUser() u:Principal){return this.svc.list(u);}
  @Get(':id') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') get(@Param('id') id:string,@CurrentUser() u:Principal){return this.svc.get(id,u);}
  @Post(':id/approve') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') approve(@Param('id') id:string,@Body() dto:ActionDto,@CurrentUser() u:Principal){return this.svc.approve(id,dto,u);}
- @Post(':id/dispatch') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') dispatch(@Param('id') id:string,@Body() dto:ActionDto,@CurrentUser() u:Principal){return this.svc.dispatch(id,dto,u);}
+ @Post(':id/dispatch') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') dispatch(@Param('id') id:string,@Body() dto:TransferDispatchDto,@CurrentUser() u:Principal){return this.svc.dispatch(id,dto,u);}
  @Post(':id/receive') @Roles('SUPER_ADMIN','BRANCH_MANAGER','WAREHOUSE_MANAGER') receive(@Param('id') id:string,@Body() dto:ReceiveDto,@CurrentUser() u:Principal){return this.svc.receive(id,dto,u);}
  @Post(':id/cancel') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER')
  cancel(@Param('id') id:string,@Body() dto:CancelTransferDto,@CurrentUser() u:Principal){

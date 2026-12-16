@@ -835,44 +835,300 @@ async function openShift(){
  }
 }
 
-async function cacheCatalog(){setBusy(true);try{const products=await request('/catalog/products');if(!Array.isArray(products)){
- throw new Error('Invalid catalog response');
-}
+/* R14C2_AUTOMATIC_CATALOG_SYNC */
 
-const variants:Variant[]=products
- .filter((p:any)=>
-  p.active===true&&
-  ['FOOTWEAR','ACCESSORY'].includes(
-   p.enterpriseItemClass
-  )
- )
- .flatMap((p:any)=>
-  (p.variants||[])
-   .filter((v:any)=>v.active===true)
-   .map((v:any)=>({
-    id:v.id,
-    barcode:v.barcode,
-    sku:v.sku,
-    title:p.title,
-    size:v.size,
-    color:v.color,
-    price:Number(v.price)
-   }))
+const catalogSyncRef=useRef(false);
+
+const catalogContextRef=useRef({
+ token,
+ api,
+ device,
+ location,
+ busy,
+ cartLength:cart.length
+});
+
+catalogContextRef.current={
+ token,
+ api,
+ device,
+ location,
+ busy,
+ cartLength:cart.length
+};
+
+const catalogFingerprintRef=useRef('');
+
+function catalogFingerprint(variants:Variant[]){
+
+ return JSON.stringify(
+  [...variants]
+   .sort((a,b)=>a.id.localeCompare(b.id))
+   .map(v=>[
+    v.id,
+    v.barcode,
+    v.sku,
+    v.title,
+    v.size,
+    v.color,
+    v.price
+   ])
  );
 
-if(
- variants.some(v=>
-  !v.id||
-  !Number.isFinite(v.price)||
-  v.price<0
- )
-){
- throw new Error('Invalid catalog variant data');
 }
 
-if(new Set(variants.map(v=>v.id)).size!==variants.length){
- throw new Error('Duplicate catalog variants');
-}await window.pos.replaceCatalog(variants);setItems(variants);setStatus(`Cached ${variants.length} variants for offline lookup`);}catch(e){setStatus(String(e));}finally{setBusy(false);}}
+async function cacheCatalog(silent=false){
+
+ if(
+  !token||
+  authBlockedRef.current||
+  catalogSyncRef.current||
+  busy||
+  checkoutLockRef.current
+ ){
+  return;
+ }
+
+ if(cart.length>0){
+
+  if(!silent){
+   setStatus(
+    'Complete or clear the current cart before refreshing the product catalog.'
+   );
+  }
+
+  return;
+ }
+
+ if(!navigator.onLine){
+
+  if(!silent){
+   setStatus(
+    'Offline. Existing cached catalog retained.'
+   );
+  }
+
+  return;
+ }
+
+ const started={
+  token,
+  api,
+  device,
+  location
+ };
+
+ const sameContext=()=>{
+
+  const current=catalogContextRef.current;
+
+  return (
+   current.token===started.token&&
+   current.api===started.api&&
+   current.device===started.device&&
+   current.location===started.location&&
+   !authBlockedRef.current
+  );
+
+ };
+
+ catalogSyncRef.current=true;
+
+ if(!silent)setBusy(true);
+
+ try{
+
+  const products=await request('/catalog/products');
+
+  if(!Array.isArray(products)){
+   throw new Error('Invalid catalog response');
+  }
+
+  if(!sameContext())return;
+
+  const variants:Variant[]=products
+   .filter((p:any)=>
+    p.active===true&&
+    ['FOOTWEAR','ACCESSORY'].includes(
+     p.enterpriseItemClass
+    )
+   )
+   .flatMap((p:any)=>
+    (p.variants||[])
+     .filter((v:any)=>v.active===true)
+     .map((v:any)=>({
+      id:v.id,
+      barcode:v.barcode,
+      sku:v.sku,
+      title:p.title,
+      size:v.size,
+      color:v.color,
+      price:Number(v.price)
+     }))
+   );
+
+  if(
+   variants.some(v=>
+    !v.id||
+    typeof v.barcode!=='string'||
+    !v.barcode.trim()||
+    typeof v.sku!=='string'||
+    !v.sku.trim()||
+    !Number.isFinite(v.price)||
+    v.price<0
+   )
+  ){
+   throw new Error('Invalid catalog variant data');
+  }
+
+  if(
+   new Set(variants.map(v=>v.id)).size
+   !==variants.length
+  ){
+   throw new Error('Duplicate catalog variants');
+  }
+
+  const barcodeKeys=variants.map(
+   v=>v.barcode.trim().toLowerCase()
+  );
+
+  if(
+   new Set(barcodeKeys).size
+   !==barcodeKeys.length
+  ){
+   throw new Error(
+    'Duplicate normalized barcode identities. Contact HQ.'
+   );
+  }
+
+  const current=catalogContextRef.current;
+
+  if(
+   !sameContext()||
+   checkoutLockRef.current||
+   current.cartLength>0||
+   (silent&&current.busy)
+  ){
+   return;
+  }
+
+  const fingerprint=catalogFingerprint(variants);
+
+  if(
+   silent&&
+   catalogFingerprintRef.current===fingerprint
+  ){
+   return;
+  }
+
+  await window.pos.replaceCatalog(variants);
+
+  if(!sameContext())return;
+
+  catalogFingerprintRef.current=fingerprint;
+
+  setItems(variants);
+
+  if(!silent){
+
+   setStatus(
+    `Cached ${variants.length} variants for offline lookup`
+   );
+
+  }
+
+ }catch(e){
+
+  if(!silent){
+
+   setStatus(
+    'Catalog refresh failed: '+String(e)
+   );
+
+  }else{
+
+   console.warn(
+    'Automatic catalog refresh deferred or failed',
+    e
+   );
+
+  }
+
+ }finally{
+
+  catalogSyncRef.current=false;
+
+  if(!silent&&sameContext()){
+   setBusy(false);
+  }
+
+ }
+
+}
+
+/*
+ Automatic catalog synchronization.
+
+ Existing offline catalog remains usable when
+ network access is unavailable.
+
+ Full catalog requests are currently used.
+ Unchanged responses are not rewritten locally.
+*/
+
+useEffect(()=>{
+
+ catalogFingerprintRef.current='';
+
+ if(!token)return;
+
+ const refresh=()=>{
+
+  const current=catalogContextRef.current;
+
+  if(
+   !navigator.onLine||
+   authBlockedRef.current||
+   current.busy||
+   current.cartLength>0||
+   checkoutLockRef.current||
+   catalogSyncRef.current
+  ){
+   return;
+  }
+
+  void cacheCatalog(true);
+
+ };
+
+ const initial=window.setTimeout(
+  refresh,
+  1500
+ );
+
+ const timer=window.setInterval(
+  refresh,
+  120000
+ );
+
+ window.addEventListener(
+  'online',
+  refresh
+ );
+
+ return ()=>{
+
+  window.clearTimeout(initial);
+  window.clearInterval(timer);
+
+  window.removeEventListener(
+   'online',
+   refresh
+  );
+
+ };
+
+},[token,api,device,location,busy,cart.length]);
 // R10_3D24C_FINANCIAL_SYNC_LIFECYCLE
 
 const financialContextRef=useRef({
@@ -1217,7 +1473,9 @@ useEffect(()=>{
  history
 ]);
 
+/* R14C1_STRICT_BARCODE_SCANNING */
 function scanProduct(){
+
  if(busy||checkoutLockRef.current)return;
 
  const q=normalizeSearch(query);
@@ -1228,40 +1486,62 @@ function scanProduct(){
   item=>normalizeSearch(item.barcode)===q
  );
 
- if(exactBarcode.length===1){
-  add(exactBarcode[0]);
-  return;
- }
-
- if(exactBarcode.length>1){
-  setStatus('Duplicate barcode: select the correct variant manually.');
-  return;
- }
-
  const exactSku=items.filter(
   item=>normalizeSearch(item.sku)===q
  );
 
- if(exactSku.length===1){
-  add(exactSku[0]);
+ if(exactBarcode.length>1){
+
+  setStatus(
+   'Duplicate barcode detected. Contact HQ to resolve the barcode identity.'
+  );
+
   return;
  }
 
  if(exactSku.length>1){
-  setStatus('Multiple SKU matches: select the correct variant.');
+
+  setStatus(
+   'Duplicate SKU detected. Select the correct product manually.'
+  );
+
   return;
  }
 
- if(results.length===1){
-  add(results[0]);
+ if(
+  exactBarcode.length===1&&
+  exactSku.length===1&&
+  exactBarcode[0].id!==exactSku[0].id
+ ){
+
+  setStatus(
+   'Ambiguous barcode and SKU identity. Select the correct product manually.'
+  );
+
   return;
  }
 
- setStatus(results.length
-  ?'Multiple matches. Select the correct product.'
-  :'No matching product. Refresh the catalog if necessary.');
+ if(exactBarcode.length===1){
+
+  add(exactBarcode[0]);
+
+  return;
+ }
+
+ if(exactSku.length===1){
+
+  add(exactSku[0]);
+
+  return;
+ }
+
+ setStatus(
+  results.length
+   ?'No exact barcode or SKU match. Select a product from the search results.'
+   :'No exact product match. Refresh the product catalog if necessary.'
+ );
+
 }
-
 const total=cart.reduce((s,l)=>s+Math.round(l.item.price*100)*l.qty,0)/100;
 async function findCustomers(){if(!token){setStatus('Sign in to search customers');return;}if(customerQuery.trim().length<5){setStatus('Enter at least five phone characters');return;}try{const found=await request('/checkout-foundation/customers?phone='+encodeURIComponent(customerQuery.trim()));setCustomerMatches(found);setStatus(`Found ${found.length} customer(s).`);}catch(e){setStatus('Customer search failed: '+String(e));}}
 async function checkCheckout(){
@@ -2715,7 +2995,7 @@ return <div className="app"><aside className="sidebar"><div className="brand"><d
 >
  Refresh clearance reconciliation status
 </button>
-<button onClick={closeShift} disabled={busy||!token||!shift||!!offlineState||queued.length>0||(conflicted.length>0&&!reviewAcknowledged)}>Close shift on central server</button></section><section className="panel"><h2>4. Offline product catalog</h2><p>Download the active product variants while connected. Barcodes and prices will remain available offline.</p><div className="bigstat">{items.length}</div><div className="hint">Cached product variants</div><button onClick={cacheCatalog} disabled={busy||!token}><Package size={16}/> Refresh product catalog</button></section></div>}
+<button onClick={closeShift} disabled={busy||!token||!shift||!!offlineState||queued.length>0||(conflicted.length>0&&!reviewAcknowledged)}>Close shift on central server</button></section><section className="panel"><h2>4. Offline product catalog</h2><p>Download the active product variants while connected. Barcodes and prices will remain available offline.</p><div className="bigstat">{items.length}</div><div className="hint">Cached product variants</div><button onClick={()=>void cacheCatalog()} disabled={busy||!token}><Package size={16}/> Refresh product catalog</button></section></div>}
 {tab==='sale'&&<div className="salegrid"><section className="panel" style={{gridColumn:'1 / -1'}}>
 <h2>Checkout preflight (online, advisory)</h2>
 <button className="secondary" disabled={busy||!token||!cart.length} onClick={()=>void checkCheckout()}>Check HQ prices and branch stock</button>

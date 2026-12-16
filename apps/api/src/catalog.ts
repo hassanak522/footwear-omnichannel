@@ -59,6 +59,26 @@ class UpdateVariantDto {
 }
 @Controller('catalog') @UseGuards(JwtAuthGuard,RolesGuard)
 export class CatalogController {
+
+ // R14B1_BARCODE_VALIDATION
+ private validateBarcode(value: string): string {
+  if (typeof value !== 'string') {
+   throw new BadRequestException('Barcode is required');
+  }
+
+  if (
+   value.length < 1 ||
+   value.length > 48 ||
+   value !== value.trim() ||
+   !/^[\x20-\x7E]+$/.test(value)
+  ) {
+   throw new BadRequestException(
+    'Barcode must contain 1-48 printable ASCII characters without outer whitespace'
+   );
+  }
+
+  return value;
+ }
  constructor(private db:Db){}
  @Post('categories') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER') createCategory(@Body() dto:CategoryDto){return this.db.category.create({data:dto});}
  @Get('categories') categories(){return this.db.category.findMany({orderBy:{name:'asc'}});}
@@ -149,7 +169,35 @@ export class CatalogController {
    data:dto
   });
  }
- @Post('variants') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER') createVariant(@Body() dto:VariantDto){return this.db.productVariant.create({data:dto});}
+ @Post('variants') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER') async createVariant(@Body() dto:VariantDto){
+  const barcode=this.validateBarcode(dto.barcode);
+
+  return this.db.$transaction(async tx=>{
+   await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(
+     hashtext('walkify:catalog:barcode')
+    )
+   `;
+
+   const duplicate=await tx.productVariant.findFirst({
+    where:{
+     barcode:{
+      equals:barcode,
+      mode:'insensitive'
+     }
+    },
+    select:{id:true}
+   });
+
+   if(duplicate){
+    throw new ConflictException('Barcode is already assigned');
+   }
+
+   return tx.productVariant.create({
+    data:{...dto,barcode}
+   });
+  });
+ }
  @Patch('products/:id')
  @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER')
  async updateProduct(
@@ -181,10 +229,41 @@ export class CatalogController {
   });
   if(!existing) throw new NotFoundException('Variant not found');
 
+   if(dto.barcode!==undefined){
+    dto.barcode=this.validateBarcode(dto.barcode);
+   }
+
   try {
-   return await this.db.productVariant.update({
-    where:{id},
-    data:dto
+   return await this.db.$transaction(async tx=>{
+    await tx.$executeRaw`
+     SELECT pg_advisory_xact_lock(
+      hashtext('walkify:catalog:barcode')
+     )
+    `;
+
+    if(dto.barcode!==undefined){
+     const duplicate=await tx.productVariant.findFirst({
+      where:{
+       id:{not:id},
+       barcode:{
+        equals:dto.barcode,
+        mode:'insensitive'
+       }
+      },
+      select:{id:true}
+     });
+
+     if(duplicate){
+      throw new ConflictException(
+       'Barcode is already assigned'
+      );
+     }
+    }
+
+    return tx.productVariant.update({
+     where:{id},
+     data:dto
+    });
    });
   } catch(error) {
    this.handleCatalogError(error);

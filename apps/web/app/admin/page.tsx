@@ -27,8 +27,9 @@ import StockoutIntelligence from './StockoutIntelligence';
 import AvailabilityAdjustedDemand from './AvailabilityAdjustedDemand';
 import WarehouseInventory from './WarehouseInventory';
 import CatalogManagement from './CatalogManagement';
+import InventoryBarcodeScanner from './InventoryBarcodeScanner';
 import StaffManagement from './StaffManagement';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 const API='/api/v1';
 type Any=Record<string,any>;
 export default function Admin(){
@@ -130,7 +131,171 @@ const paths=isHQ?[
  useEffect(()=>{if(token&&identityReady)refresh()},[token,identityReady,roles]);
  async function login(e:React.FormEvent){e.preventDefault();setError('');try{const r=await fetch('/api/admin-session/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});const x=await r.json();if(!r.ok)throw Error(x.message||'Login failed');await restoreIdentity();setPassword('')}catch(e:any){setError(e.message)}}
  async function mutate(path:string,body:unknown){setBusy(true);setError('');try{await req(path,'POST',body);await refresh()}catch(e:any){setError(e.message)}finally{setBusy(false)}}
+ /* R14D4_WAREHOUSE_BARCODE */
+
  const [form,setForm]=useState<Record<string,string>>({});
+
+ const [countLines,setCountLines]=
+   useState<Record<string,string>>({});
+
+ const countLinesRef=useRef<Record<string,string>>({});
+ const countSubmitLock=useRef(false);
+
+ function updateCountLines(next:Record<string,string>){
+   countLinesRef.current=next;
+   setCountLines(next);
+ }
+
+ function clearCountLines(){
+   updateCountLines({});
+ }
+
+ useEffect(()=>{
+   clearCountLines();
+ },[token,identityReady]);
+
+ function changeCountLocation(locationId:string){
+
+   if(busy||countSubmitLock.current)return;
+
+   if(Object.keys(countLinesRef.current).length&&
+      !window.confirm('Changing location clears the current count. Continue?')){
+     return;
+   }
+
+   clearCountLines();
+
+   setForm(old=>({
+     ...old,
+     countLocation:locationId,
+     countVariant:''
+   }));
+
+ }
+
+ function scanCountVariant(variantId:string):void|string{
+
+   if(busy||countSubmitLock.current||!form.countLocation){
+     return 'Select a stock count location first.';
+   }
+
+   const raw=countLinesRef.current[variantId]??'0';
+   const current=Number(raw);
+
+   if(raw.trim()===''||
+      !Number.isSafeInteger(current)||
+      current<0||current>=2147483647){
+     return 'Correct the existing count quantity first.';
+   }
+
+   updateCountLines({
+     ...countLinesRef.current,
+     [variantId]:String(current+1)
+   });
+
+ }
+
+ function addManualCountVariant(){
+
+   if(busy||countSubmitLock.current||!form.countLocation){
+     setError('Select a count location first.');
+     return;
+   }
+
+   const variant=variants().find(
+     v=>v.id===form.countVariant&&v.active!==false
+   );
+
+   if(!variant){
+     setError('Select an active product variant.');
+     return;
+   }
+
+   if(Object.prototype.hasOwnProperty.call(
+      countLinesRef.current,variant.id
+   )){
+     setError('This product is already in the count register.');
+     return;
+   }
+
+   updateCountLines({
+     ...countLinesRef.current,
+     [variant.id]:''
+   });
+
+   setError('');
+
+ }
+
+ async function submitMultiProductCount(){
+
+   if(busy||countSubmitLock.current)return;
+
+   const locationId=form.countLocation;
+   const reference=(form.countReference||'').trim();
+
+   const entries=Object.entries(countLinesRef.current);
+
+   if(!locationId||!reference||!entries.length){
+     setError('Select location, enter reference and add count products.');
+     return;
+   }
+
+   const activeIds=new Set(
+     variants().filter(v=>v.active!==false).map(v=>v.id)
+   );
+
+   if(entries.some(([id,value])=>
+     !activeIds.has(id)||
+     value.trim()===''||
+     !Number.isSafeInteger(Number(value))||
+     Number(value)<0||
+     Number(value)>2147483647
+   )){
+     setError('Every product requires an explicit nonnegative integer count.');
+     return;
+   }
+
+   const lines=entries.map(([variantId,value])=>({
+     variantId,
+     countedQty:Number(value)
+   }));
+
+   if(!window.confirm(
+     'Create physical count for '+lines.length+' products?'
+   ))return;
+
+   countSubmitLock.current=true;
+   setBusy(true);
+   setError('');
+
+   try{
+
+     await req('/stock-counts','POST',{
+       locationId,
+       reference,
+       lines
+     });
+
+     clearCountLines();
+
+     setForm(old=>({
+       ...old,
+       countReference:'',
+       countVariant:'',
+       countQty:''
+     }));
+
+     await refresh();
+
+   }catch(e:any){
+     setError(e.message);
+   }finally{
+     countSubmitLock.current=false;
+     setBusy(false);
+   }
+
+ }
  const put=(key:string,value:string)=>setForm(old=>({...old,[key]:value}));
  const field=(name:string,label=name,type='text')=><label key={name}>{label}<input type={type} value={form[name]||''} onChange={e=>put(name,e.target.value)}/></label>;
  const pick=(name:string,rows:Any[],label:string)=><label>{label}<select value={form[name]||''} onChange={e=>put(name,e.target.value)}><option value="">Select</option>{rows.map(x=><option key={x.id} value={x.id}>{x.name||x.sku||x.title||x.code}</option>)}</select></label>;
@@ -157,7 +322,158 @@ const paths=isHQ?[
 <a href="/admin/accounting-integration">Enterprise Accounting</a>
 <a href="/admin/finance-command-center">Advanced Finance</a>
 <a href="/admin/closing-oversight">Closing oversight</a>
-</>}{token&&<button className="secondary" onClick={async()=>{const r=await fetch('/api/admin-session/logout',{method:'POST'});if(r.ok){setToken('');setData({});setRoles([]);setIdentityReady(false);setTab('Overview')}else setError('Sign out failed')}}>Sign out</button>}</nav></header><main>{!token?<div className="card" style={{maxWidth:460,margin:'50px auto'}}><h1>Staff login</h1><form onSubmit={login} className="stack"><label>Email<input type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label><button>Sign in</button></form><p className="muted">Sign in with your assigned Royal Step staff account.</p></div>:<><div className="row"><h1>{workspace}</h1><button className="secondary right" onClick={refresh} disabled={busy}>Refresh data</button></div><div className="tabs rs-workspace-tabs">{tabs.map(t=><button className={tab===t?'active':'secondary'} key={t} onClick={()=>setTab(t)}>{t}</button>)}</div>{identityReady&&tabs.includes(tab)&&tab==='Overview'&&<ExecutiveDashboard />}{identityReady&&tabs.includes(tab)&&tab==='Inventory intelligence'&&<BranchInventoryIntelligence />}{identityReady&&tabs.includes(tab)&&tab==='Replenishment intelligence'&&<ReplenishmentIntelligence />}{identityReady&&tabs.includes(tab)&&tab==='Aging inventory'&&<AgingInventory />}{identityReady&&tabs.includes(tab)&&tab==='Reports'&&<ExecutiveReporting />}{identityReady&&tabs.includes(tab)&&tab==='Overview'&&<><div className="grid">{[['Accepted POS sales',overview.pos?.acceptedSales],['Gross POS sales (PKR)',overview.pos?.grossAcceptedSales],['Available stock units',overview.stock?.available],['In-transit transfers',overview.transfers?.inTransit],['Open shifts',overview.pos?.openShifts],['POS stock conflicts',overview.pos?.stockConflicts]].map(([k,v])=><div className="card" key={String(k)}><span className="muted">{k}</span><div className="metric">{v??'—'}</div></div>)}</div><section className="card"><h2>Locations</h2><Table rows={overview.locations||[]}/><p className="muted">{overview.notes?.join(' ')}</p></section></>}{identityReady&&tabs.includes(tab)&&tab==='Stock'&&<section className="card"><h2>Warehouse and branch inventory</h2><Table rows={list('/hq/stock-by-location')}/></section>}{identityReady&&tabs.includes(tab)&&tab==='Attention'&&<div className="stack">{['lowAvailability','stockConflicts','openShifts','inTransitTransfers'].map(k=><section className="card" key={k}><h2>{k}</h2><Table rows={attention[k]||[]}/></section>)}</div>}{identityReady&&tabs.includes(tab)&&tab==='Orders'&&<section className="card"><h2>Online orders</h2>{list('/orders').map(o=><article className="card" key={o.id} style={{marginBottom:12}}><div className="row"><strong>{o.orderNumber}</strong><span>{o.status}</span><span className="right">PKR {o.total}</span></div><p>{o.customerName} · {o.phone} · {o.city}</p><small>{o.address}</small><p>{o.lines?.map((l:Any)=>`${l.variant?.sku} × ${l.quantity}`).join(', ')}</p><div className="row">{o.status==='PLACED'&&<><button onClick={()=>mutate(`/orders/${o.id}/confirm`,{idempotencyKey:crypto.randomUUID()})}>Confirm</button><button className="danger" onClick={()=>mutate(`/orders/${o.id}/cancel`,{idempotencyKey:crypto.randomUUID()})}>Cancel</button></>}{o.status==='CONFIRMED'&&<><input aria-label="Courier" placeholder="Courier" style={{maxWidth:170}} value={action.courierName} onChange={e=>setAction(x=>({...x,courierName:e.target.value}))}/><input aria-label="Tracking number" placeholder="Tracking number" style={{maxWidth:210}} value={action.trackingNumber} onChange={e=>setAction(x=>({...x,trackingNumber:e.target.value}))}/><button disabled={!action.trackingNumber} onClick={()=>mutate(`/orders/${o.id}/dispatch`,{...action,idempotencyKey:crypto.randomUUID()})}>Dispatch</button></>}{o.status==='DISPATCHED'&&<button onClick={()=>mutate(`/orders/${o.id}/deliver`,{idempotencyKey:crypto.randomUUID()})}>Mark delivered</button>}</div></article>)}</section>}{identityReady&&tabs.includes(tab)&&tab==='Branch stock'&&<BranchStockWorkspace/>}{identityReady&&tabs.includes(tab)&&tab==='Transfers'&&<TransferManagement/>}{identityReady&&tabs.includes(tab)&&tab==='Stock movements'&&<StockMovementHistory/>}{identityReady&&tabs.includes(tab)&&tab==='Warehouse inventory'&&<WarehouseInventory/>}{identityReady&&tabs.includes(tab)&&tab==='Catalog'&&<CatalogManagement/>}{identityReady&&tabs.includes(tab)&&tab==='Purchasing'&&<PurchasingManagement/>}{identityReady&&tabs.includes(tab)&&tab==='Stock counts'&&<section className="card stack"><h2>Physical stock counts</h2>{pick('countLocation',list('/inventory/locations'),'Location')}{pick('countVariant',variants(),'Variant')}{field('countReference','Count reference')}{field('countQty','Counted physical on-hand units','number')}<button onClick={()=>mutate('/stock-counts',{locationId:form.countLocation,reference:form.countReference,lines:[{variantId:form.countVariant,countedQty:Number(form.countQty)}]})}>Create count</button><Table rows={list('/stock-counts').map(c=>({id:c.id,reference:c.reference,status:c.status,locationId:c.locationId}))}/><StockCountVarianceReview
+</>}{token&&<button className="secondary" onClick={async()=>{const r=await fetch('/api/admin-session/logout',{method:'POST'});if(r.ok){setToken('');setData({});setRoles([]);setIdentityReady(false);setTab('Overview')}else setError('Sign out failed')}}>Sign out</button>}</nav></header><main>{!token?<div className="card" style={{maxWidth:460,margin:'50px auto'}}><h1>Staff login</h1><form onSubmit={login} className="stack"><label>Email<input type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label><button>Sign in</button></form><p className="muted">Sign in with your assigned Royal Step staff account.</p></div>:<><div className="row"><h1>{workspace}</h1><button className="secondary right" onClick={refresh} disabled={busy}>Refresh data</button></div><div className="tabs rs-workspace-tabs">{tabs.map(t=><button className={tab===t?'active':'secondary'} key={t} onClick={()=>setTab(t)}>{t}</button>)}</div>{identityReady&&tabs.includes(tab)&&tab==='Overview'&&<ExecutiveDashboard />}{identityReady&&tabs.includes(tab)&&tab==='Inventory intelligence'&&<BranchInventoryIntelligence />}{identityReady&&tabs.includes(tab)&&tab==='Replenishment intelligence'&&<ReplenishmentIntelligence />}{identityReady&&tabs.includes(tab)&&tab==='Aging inventory'&&<AgingInventory />}{identityReady&&tabs.includes(tab)&&tab==='Reports'&&<ExecutiveReporting />}{identityReady&&tabs.includes(tab)&&tab==='Overview'&&<><div className="grid">{[['Accepted POS sales',overview.pos?.acceptedSales],['Gross POS sales (PKR)',overview.pos?.grossAcceptedSales],['Available stock units',overview.stock?.available],['In-transit transfers',overview.transfers?.inTransit],['Open shifts',overview.pos?.openShifts],['POS stock conflicts',overview.pos?.stockConflicts]].map(([k,v])=><div className="card" key={String(k)}><span className="muted">{k}</span><div className="metric">{v??'—'}</div></div>)}</div><section className="card"><h2>Locations</h2><Table rows={overview.locations||[]}/><p className="muted">{overview.notes?.join(' ')}</p></section></>}{identityReady&&tabs.includes(tab)&&tab==='Stock'&&<section className="card"><h2>Warehouse and branch inventory</h2><Table rows={list('/hq/stock-by-location')}/></section>}{identityReady&&tabs.includes(tab)&&tab==='Attention'&&<div className="stack">{['lowAvailability','stockConflicts','openShifts','inTransitTransfers'].map(k=><section className="card" key={k}><h2>{k}</h2><Table rows={attention[k]||[]}/></section>)}</div>}{identityReady&&tabs.includes(tab)&&tab==='Orders'&&<section className="card"><h2>Online orders</h2>{list('/orders').map(o=><article className="card" key={o.id} style={{marginBottom:12}}><div className="row"><strong>{o.orderNumber}</strong><span>{o.status}</span><span className="right">PKR {o.total}</span></div><p>{o.customerName} · {o.phone} · {o.city}</p><small>{o.address}</small><p>{o.lines?.map((l:Any)=>`${l.variant?.sku} × ${l.quantity}`).join(', ')}</p><div className="row">{o.status==='PLACED'&&<><button onClick={()=>mutate(`/orders/${o.id}/confirm`,{idempotencyKey:crypto.randomUUID()})}>Confirm</button><button className="danger" onClick={()=>mutate(`/orders/${o.id}/cancel`,{idempotencyKey:crypto.randomUUID()})}>Cancel</button></>}{o.status==='CONFIRMED'&&<><input aria-label="Courier" placeholder="Courier" style={{maxWidth:170}} value={action.courierName} onChange={e=>setAction(x=>({...x,courierName:e.target.value}))}/><input aria-label="Tracking number" placeholder="Tracking number" style={{maxWidth:210}} value={action.trackingNumber} onChange={e=>setAction(x=>({...x,trackingNumber:e.target.value}))}/><button disabled={!action.trackingNumber} onClick={()=>mutate(`/orders/${o.id}/dispatch`,{...action,idempotencyKey:crypto.randomUUID()})}>Dispatch</button></>}{o.status==='DISPATCHED'&&<button onClick={()=>mutate(`/orders/${o.id}/deliver`,{idempotencyKey:crypto.randomUUID()})}>Mark delivered</button>}</div></article>)}</section>}{identityReady&&tabs.includes(tab)&&tab==='Branch stock'&&<BranchStockWorkspace/>}{identityReady&&tabs.includes(tab)&&tab==='Transfers'&&<TransferManagement/>}{identityReady&&tabs.includes(tab)&&tab==='Stock movements'&&<StockMovementHistory/>}{identityReady&&tabs.includes(tab)&&tab==='Warehouse inventory'&&<WarehouseInventory/>}{identityReady&&tabs.includes(tab)&&tab==='Catalog'&&<CatalogManagement/>}{identityReady&&tabs.includes(tab)&&tab==='Purchasing'&&<PurchasingManagement/>}{identityReady&&tabs.includes(tab)&&tab==='Stock counts'&&<section className="card stack"><h2>Physical stock counts</h2><label>
+ Location
+ <select
+  value={form.countLocation||''}
+  disabled={busy}
+  onChange={e=>changeCountLocation(e.target.value)}
+ >
+  <option value="">Select location</option>
+  {list('/inventory/locations')
+   .filter(l=>l.active!==false&&
+    ['WAREHOUSE','BRANCH'].includes(l.type))
+   .map(l=><option key={l.id} value={l.id}>
+    {l.name||l.code}
+   </option>)}
+ </select>
+</label>
+
+{field('countReference','Count reference')}
+
+<InventoryBarcodeScanner
+ key={form.countLocation||'none'}
+ variants={list('/catalog/products').flatMap((p:Any)=>
+  (p.variants||[])
+   .filter((v:Any)=>typeof v.id==='string')
+   .map((v:Any)=>({
+    id:String(v.id),
+    barcode:typeof v.barcode==='string'?v.barcode:undefined,
+    sku:typeof v.sku==='string'?v.sku:undefined,
+    title:p.title,
+    active:v.active!==false
+   }))
+ )}
+ disabled={busy||!form.countLocation}
+ label="Scan physical stock unit (+1)"
+ onMatch={variant=>scanCountVariant(variant.id)}
+/>
+
+<div className="row">
+ {pick(
+   'countVariant',
+   variants().filter(v=>v.active!==false),
+   'Add product manually'
+ )}
+ <button
+  type="button"
+  disabled={busy||!form.countLocation||!form.countVariant}
+  onClick={addManualCountVariant}
+ >
+  Add count line
+ </button>
+</div>
+
+<p className="muted">
+ Scan each unit or enter a manually verified quantity.
+ Enter zero explicitly when no physical units exist.
+ Uncounted products are not treated as zero.
+</p>
+
+<div style={{overflowX:'auto'}}>
+ <table style={{width:'100%',textAlign:'left'}}>
+  <thead>
+   <tr>
+    <th>Product / SKU</th>
+    <th>Counted quantity</th>
+    <th>Action</th>
+   </tr>
+  </thead>
+  <tbody>
+   {Object.entries(countLines).map(([id,quantity])=>{
+
+    const variant=variants().find(v=>v.id===id);
+
+    return <tr key={id}>
+     <td>
+      {[variant?.sku,variant?.size,variant?.color]
+       .filter(Boolean).join(' / ')||id}
+     </td>
+     <td>
+      <input
+       aria-label={'Count quantity '+(variant?.sku||id)}
+       type="number"
+       min={0}
+       max={2147483647}
+       step={1}
+       disabled={busy}
+       value={quantity}
+       onChange={e=>updateCountLines({
+        ...countLinesRef.current,
+        [id]:e.target.value
+       })}
+      />
+     </td>
+     <td>
+      <button
+       type="button"
+       className="secondary"
+       disabled={busy}
+       onClick={()=>{
+        const next={...countLinesRef.current};
+        delete next[id];
+        updateCountLines(next);
+       }}
+      >
+       Remove
+      </button>
+     </td>
+    </tr>;
+
+   })}
+  </tbody>
+ </table>
+</div>
+
+<p>
+ <strong>Products counted: </strong>
+ {Object.keys(countLines).length}
+ {' | '}
+ <strong>Units entered: </strong>
+ {Object.values(countLines).reduce(
+   (sum,value)=>sum+(
+    value.trim()!==''&&
+    Number.isSafeInteger(Number(value))&&
+    Number(value)>=0
+     ?Number(value):0
+   ),0
+ )}
+</p>
+
+<div className="row">
+ <button
+  type="button"
+  className="secondary"
+  disabled={busy||!Object.keys(countLines).length}
+  onClick={()=>{
+   if(window.confirm('Clear the current physical count?')){
+    clearCountLines();
+   }
+  }}
+ >
+  Clear count
+ </button>
+
+ <button
+  type="button"
+  disabled={busy||!form.countLocation||
+   !Object.keys(countLines).length}
+  onClick={()=>void submitMultiProductCount()}
+ >
+  Create multi-product count
+ </button>
+</div>
+<Table rows={list('/stock-counts').map(c=>({id:c.id,reference:c.reference,status:c.status,locationId:c.locationId}))}/><StockCountVarianceReview
   counts={list('/stock-counts').filter((c): c is Any & { id: string; reference: string; locationId: string; status: string; lines: { id: string; variantId: string; expectedQty: number; countedQty: number }[] } => typeof c.id === 'string' && typeof c.reference === 'string' && typeof c.locationId === 'string' && typeof c.status === 'string' && Array.isArray(c.lines))}
   busy={busy}
   onPost={async id => {

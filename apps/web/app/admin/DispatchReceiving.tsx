@@ -1,4 +1,6 @@
 'use client';
+/* R14D2_SCAN_INTEGRATION */
+import InventoryBarcodeScanner,{ReceiptBarcodeScanner} from './InventoryBarcodeScanner';
 
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 
@@ -77,6 +79,14 @@ export default function DispatchReceiving() {
   const [transfers,setTransfers] = useState<Transfer[]>([]);
   const [locations,setLocations] = useState<Location[]>([]);
   const [skus,setSkus] = useState<Record<string,string>>({});
+
+  const [barcodeVariants,setBarcodeVariants]=useState<{
+   id:string;
+   barcode?:string;
+   sku?:string;
+   active?:boolean;
+   title?:string;
+  }[]>([]);
   const [selectedId,setSelectedId] = useState('');
   const [receipt,setReceipt] = useState<Receipt[]>([]);
   const [filter,setFilter] = useState('ALL');
@@ -86,6 +96,24 @@ export default function DispatchReceiving() {
   const [notice,setNotice] = useState('');
 
   const pendingKeys = useRef<Record<string,string>>({});
+
+  /* R14D5_DISPATCH_EVIDENCE */
+  const [dispatchScans,setDispatchScans]=
+    useState<Record<string,number>>({});
+
+  const dispatchScanRef=
+    useRef<Record<string,number>>({});
+
+  const dispatchLock=useRef(false);
+
+  function updateDispatchScans(next:Record<string,number>){
+    dispatchScanRef.current=next;
+    setDispatchScans(next);
+  }
+
+  function resetDispatchScans(){
+    updateDispatchScans({});
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -113,6 +141,16 @@ export default function DispatchReceiving() {
       setTransfers(ts);
       setLocations(ls);
       setSkus(map);
+
+      setBarcodeVariants(
+       ps.flatMap(p=>(p.variants||[]).map((v:any)=>({
+        id:v.id,
+        barcode:v.barcode,
+        sku:v.sku,
+        active:v.active,
+        title:p.title
+       })))
+      );
     } catch(e) {
       setError(e instanceof Error ? e.message : 'Load failed');
     } finally {
@@ -145,6 +183,66 @@ export default function DispatchReceiving() {
 
   const selected = active.find(t => t.id === selectedId);
 
+  const dispatchReady=Boolean(
+    selected?.status==='APPROVED'&&
+    selected.items.length>0&&
+    new Set(selected.items.map(item=>item.variantId)).size===
+      selected.items.length&&
+    selected.items.every(item=>
+      Number.isSafeInteger(item.requestedQty)&&
+      item.requestedQty>0&&
+      dispatchScans[item.variantId]===item.requestedQty
+    )
+  );
+
+  function scanDispatch(variantId:string):void|string{
+
+    if(
+      busy||loading||dispatchLock.current||
+      !selected||selected.status!=='APPROVED'
+    ){
+      return 'Dispatch verification is unavailable.';
+    }
+
+    const matches=selected.items.filter(
+      item=>item.variantId===variantId
+    );
+
+    if(matches.length!==1){
+      return 'Product does not uniquely belong to this transfer.';
+    }
+
+    const required=matches[0].requestedQty;
+    const current=dispatchScanRef.current[variantId]??0;
+
+    if(
+      !Number.isSafeInteger(required)||
+      required<1||
+      current>=required
+    ){
+      return 'Required dispatch quantity already reached or invalid.';
+    }
+
+    updateDispatchScans({
+      ...dispatchScanRef.current,
+      [variantId]:current+1
+    });
+
+  }
+
+  function undoDispatchScan(variantId:string){
+
+    if(busy||loading||dispatchLock.current)return;
+
+    updateDispatchScans({
+      ...dispatchScanRef.current,
+      [variantId]:Math.max(
+        0,(dispatchScanRef.current[variantId]??0)-1
+      )
+    });
+
+  }
+
   const summary = {
     ready:active.filter(t => t.status === 'APPROVED').length,
     transit:active.filter(t =>
@@ -158,13 +256,15 @@ export default function DispatchReceiving() {
   };
 
   function choose(t:Transfer) {
+    if(busy||loading||dispatchLock.current)return;
+    resetDispatchScans();
     setSelectedId(t.id);
     setError('');
     setNotice('');
 
     setReceipt(t.items.map(item => ({
       variantId:item.variantId,
-      receivedQty:outstanding(item),
+      receivedQty:0,
       damagedQty:0
     })));
   }
@@ -182,7 +282,31 @@ export default function DispatchReceiving() {
   }
 
   async function dispatch() {
-    if (!selected || selected.status !== 'APPROVED' || busy) return;
+    if(
+      !selected||selected.status!=='APPROVED'||
+      busy||loading||dispatchLock.current
+    )return;
+
+    if(!dispatchReady){
+      setError('Scan every approved dispatch unit first.');
+      return;
+    }
+
+    const items=selected.items.map(item=>({
+      variantId:item.variantId,
+      scannedQty:dispatchScanRef.current[item.variantId]??0
+    })).sort((a,b)=>a.variantId.localeCompare(b.variantId));
+
+    if(
+      items.some(line=>
+        line.scannedQty!==selected.items.find(
+          item=>item.variantId===line.variantId
+        )?.requestedQty
+      )
+    ){
+      setError('Dispatch evidence is incomplete.');
+      return;
+    }
 
     if (!window.confirm(
       `Dispatch ${selected.transferNumber}? ` +
@@ -193,7 +317,12 @@ export default function DispatchReceiving() {
     setError('');
     setNotice('');
 
-    const actionKey = `dispatch:${selected.id}`;
+    dispatchLock.current=true;
+
+    const actionKey='dispatch:'+JSON.stringify({
+      transferId:selected.id,
+      items
+    });
     const idempotencyKey =
       pendingKeys.current[actionKey] || crypto.randomUUID();
 
@@ -203,10 +332,12 @@ export default function DispatchReceiving() {
       await api(
         `/transfers/${encodeURIComponent(selected.id)}/dispatch`,
         'POST',
-        {idempotencyKey}
+        {items,idempotencyKey}
       );
 
       delete pendingKeys.current[actionKey];
+
+      resetDispatchScans();
 
       setNotice(
         `${selected.transferNumber} dispatched successfully.`
@@ -216,6 +347,7 @@ export default function DispatchReceiving() {
     } catch(e) {
       setError(e instanceof Error ? e.message : 'Dispatch failed');
     } finally {
+      dispatchLock.current=false;
       setBusy(false);
     }
   }
@@ -410,7 +542,10 @@ export default function DispatchReceiving() {
             <button
               className="secondary right"
               disabled={busy}
-              onClick={() => setSelectedId('')}
+              onClick={()=>{
+                resetDispatchScans();
+                setSelectedId('');
+              }}
             >
               Close
             </button>
@@ -423,6 +558,54 @@ export default function DispatchReceiving() {
             {locationMap.get(selected.destinationId)?.name ||
               selected.destinationId}
           </p>
+
+          {['DISPATCHED','PARTIALLY_RECEIVED']
+           .includes(selected.status)&&
+           <ReceiptBarcodeScanner
+            key={selected.id}
+            variants={barcodeVariants}
+            disabled={busy||loading}
+            onScan={(variant,damaged)=>{
+
+             const original=selected.items.find(
+              item=>item.variantId===variant.id
+             );
+
+             if(!original){
+              return 'Product does not belong to this transfer.';
+             }
+
+             const entered=receipt.find(
+              line=>line.variantId===variant.id
+             );
+
+             const limit=outstanding(original);
+
+             if(
+              !entered||
+              !Number.isSafeInteger(entered.receivedQty)||
+              !Number.isSafeInteger(entered.damagedQty)||
+              entered.receivedQty<0||
+              entered.damagedQty<0||
+              entered.receivedQty+entered.damagedQty>=limit
+             ){
+              return 'Outstanding quantity reached or invalid receipt quantities.';
+             }
+
+             setReceipt(old=>old.map(line=>
+              line.variantId===variant.id&&
+              line.receivedQty+line.damagedQty<limit
+               ?{
+                ...line,
+                receivedQty:line.receivedQty+(damaged?0:1),
+                damagedQty:line.damagedQty+(damaged?1:0)
+               }
+               :line
+             ));
+
+            }}
+           />
+          }
 
           <div className="tablewrap">
             <table>
@@ -497,10 +680,109 @@ export default function DispatchReceiving() {
             </table>
           </div>
 
-          {selected.status === 'APPROVED' && (
-            <button disabled={busy} onClick={() => void dispatch()}>
-              {busy ? 'Processing...' : 'Confirm dispatch'}
-            </button>
+          {selected.status==='APPROVED'&&(
+            <div className="card stack">
+
+              <h3>Physical dispatch verification</h3>
+
+              <p className="muted">
+                Scan every approved physical unit before dispatch.
+                Quantities must reconcile with the transfer.
+              </p>
+
+              <InventoryBarcodeScanner
+                key={'dispatch:'+selected.id}
+                variants={barcodeVariants}
+                disabled={busy||loading}
+                label="Scan physical dispatch unit (+1)"
+                onMatch={variant=>scanDispatch(variant.id)}
+              />
+
+              <div className="tablewrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>SKU</th>
+                      <th>Required</th>
+                      <th>Scanned</th>
+                      <th>Remaining</th>
+                      <th>Correction</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {selected.items.map(item=>{
+
+                      const scanned=
+                        dispatchScans[item.variantId]??0;
+
+                      return <tr key={item.variantId}>
+
+                        <td>
+                          {skus[item.variantId]||item.variantId}
+                        </td>
+
+                        <td>{item.requestedQty}</td>
+                        <td>{scanned}</td>
+                        <td>{item.requestedQty-scanned}</td>
+
+                        <td>
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={busy||loading||scanned===0}
+                            onClick={()=>undoDispatchScan(
+                              item.variantId
+                            )}
+                          >
+                            Undo one
+                          </button>
+                        </td>
+
+                      </tr>;
+
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <p role="status" style={{
+                fontWeight:600,
+                color:dispatchReady?'#15803d':'#b45309'
+              }}>
+                {dispatchReady
+                  ?'All approved quantities reconciled.'
+                  :'Physical dispatch verification incomplete.'}
+              </p>
+
+              <div className="row">
+
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy||loading}
+                  onClick={()=>{
+                    if(window.confirm('Clear dispatch verification?')){
+                      resetDispatchScans();
+                    }
+                  }}
+                >
+                  Reset verification
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busy||loading||!dispatchReady}
+                  onClick={()=>void dispatch()}
+                >
+                  {busy
+                    ?'Processing...'
+                    :'Dispatch verified stock'}
+                </button>
+
+              </div>
+
+            </div>
           )}
 
           {['DISPATCHED','PARTIALLY_RECEIVED']

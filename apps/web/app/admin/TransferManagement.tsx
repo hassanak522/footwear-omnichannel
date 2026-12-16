@@ -1,4 +1,7 @@
 'use client';
+/* R14D2_SCAN_INTEGRATION */
+import InventoryBarcodeScanner,{ReceiptBarcodeScanner}
+ from './InventoryBarcodeScanner';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -264,6 +267,80 @@ export default function TransferManagement() {
   const canCloseShortage=
     isHQ || (isWarehouse && sourceAssigned);
 
+  /* R14D4_WAREHOUSE_BARCODE */
+  const [dispatchScans,setDispatchScans]=
+    useState<Record<string,number>>({});
+
+  const dispatchScanRef=useRef<Record<string,number>>({});
+
+  function resetDispatchScans(){
+    dispatchScanRef.current={};
+    setDispatchScans({});
+  }
+
+  const dispatchItems=asArray(details?.items);
+
+  const dispatchReady=Boolean(
+    details?.status==='APPROVED' &&
+    dispatchItems.length>0 &&
+    new Set(dispatchItems.map(x=>x.variantId)).size===
+      dispatchItems.length &&
+    dispatchItems.every(item=>
+      Number.isSafeInteger(Number(item.requestedQty)) &&
+      Number(item.requestedQty)>0 &&
+      dispatchScans[item.variantId]===Number(item.requestedQty)
+    )
+  );
+
+  function scanDispatch(variantId:string):void|string{
+
+    if(busy||!canManageSource||
+       !details||details.status!=='APPROVED'){
+      return 'Dispatch verification is unavailable.';
+    }
+
+    const matches=asArray(details.items).filter(
+      item=>item.variantId===variantId
+    );
+
+    if(matches.length!==1){
+      return 'Product does not uniquely belong to this transfer.';
+    }
+
+    const required=Number(matches[0].requestedQty);
+    const current=dispatchScanRef.current[variantId]??0;
+
+    if(!Number.isSafeInteger(required)||required<1||
+       current>=required){
+      return 'Required dispatch quantity already reached or invalid.';
+    }
+
+    const next={
+      ...dispatchScanRef.current,
+      [variantId]:current+1
+    };
+
+    dispatchScanRef.current=next;
+    setDispatchScans(next);
+
+  }
+
+  function undoDispatchScan(variantId:string){
+
+    if(busy)return;
+
+    const current=dispatchScanRef.current[variantId]??0;
+
+    const next={
+      ...dispatchScanRef.current,
+      [variantId]:Math.max(0,current-1)
+    };
+
+    dispatchScanRef.current=next;
+    setDispatchScans(next);
+
+  }
+
   const [receipt, setReceipt] = useState<ReceiptLine[]>([]);
   const [shortageReason, setShortageReason] = useState('');
   const [cancelReason, setCancelReason] = useState('');
@@ -353,6 +430,7 @@ export default function TransferManagement() {
         `/transfers/${encodeURIComponent(id)}`,
       );
 
+      resetDispatchScans();
       setSelectedId(id);
       setDetails(transfer);
 
@@ -406,6 +484,7 @@ export default function TransferManagement() {
           `/transfers/${encodeURIComponent(selectedId)}`,
         );
 
+        resetDispatchScans();
         setDetails(updated);
 
         setReceipt(
@@ -517,6 +596,18 @@ export default function TransferManagement() {
   ) {
     if (!selectedId || !details || busy) return;
 
+    if(name==='dispatch'&&(
+      !canManageSource||
+      !dispatchReady||
+      !asArray(details.items).every(item=>
+        dispatchScanRef.current[item.variantId]===
+          Number(item.requestedQty)
+      )
+    )){
+      setError('Scan and reconcile every requested unit before dispatch.');
+      return;
+    }
+
     const allowed: Record<string, string[]> = {
       approve: ['REQUESTED'],
       dispatch: ['APPROVED'],
@@ -529,7 +620,17 @@ export default function TransferManagement() {
 
     perform(
       `/transfers/${encodeURIComponent(selectedId)}/${name}`,
-      { idempotencyKey: crypto.randomUUID() },
+      {
+        idempotencyKey:crypto.randomUUID(),
+
+        /* R14D5_DISPATCH_EVIDENCE */
+        ...(name==='dispatch'?{
+          items:asArray(details.items).map(item=>({
+            variantId:item.variantId,
+            scannedQty:dispatchScanRef.current[item.variantId]??0
+          })).sort((a,b)=>a.variantId.localeCompare(b.variantId))
+        }:{})
+      },
       confirmation,
     );
   }
@@ -830,6 +931,61 @@ export default function TransferManagement() {
         </div>
 
         <h4>Products to transfer</h4>
+
+        <InventoryBarcodeScanner
+         variants={variants
+ .filter(v=>typeof v.id==='string'&&v.id.length>0)
+ .map(v=>({
+  id:String(v.id),
+  barcode:typeof v.barcode==='string'?v.barcode:undefined,
+  sku:typeof v.sku==='string'?v.sku:undefined,
+  active:v.active!==false
+ }))}
+         disabled={busy||!sourceId||!destinationId}
+         label="Scan product into transfer (+1)"
+         onMatch={variant=>{
+
+          const existing=lines.find(
+           line=>line.variantId===variant.id
+          );
+
+          if(existing&&(
+           !Number.isSafeInteger(existing.quantity)||
+           existing.quantity<1||
+           existing.quantity>=2147483647
+          )){
+           return 'Invalid transfer quantity.';
+          }
+
+          setLines(old=>{
+
+           if(old.some(line=>line.variantId===variant.id)){
+            return old.map(line=>
+             line.variantId===variant.id
+              ?{...line,quantity:line.quantity+1}
+              :line
+            );
+           }
+
+           const empty=old.findIndex(line=>!line.variantId);
+
+           if(empty>=0){
+            return old.map((line,index)=>
+             index===empty
+              ?{variantId:variant.id,quantity:1}
+              :line
+            );
+           }
+
+           return [
+            ...old,
+            {variantId:variant.id,quantity:1}
+           ];
+
+          });
+
+         }}
+        />
 
         {lines.map((line, index) => (
           <div key={index} style={row}>
@@ -1502,16 +1658,109 @@ export default function TransferManagement() {
           )}
 
           {canManageSource && details.status === 'APPROVED' && (
-            <button
-              style={button}
-              disabled={busy}
-              onClick={() => action(
-                'dispatch',
-                'Confirm that all requested units have been dispatched?',
-              )}
-            >
-              Dispatch stock
-            </button>
+            <div style={panel}>
+
+              <h4>Physical dispatch verification</h4>
+
+              <p className="muted">
+                Scan every physical unit before confirming dispatch.
+                All requested quantities must match.
+              </p>
+
+              <InventoryBarcodeScanner
+                key={details.id}
+                variants={variants
+                  .filter(v=>typeof v.id==='string')
+                  .map(v=>({
+                    id:String(v.id),
+                    barcode:typeof v.barcode==='string'
+                      ?v.barcode:undefined,
+                    sku:typeof v.sku==='string'
+                      ?v.sku:undefined,
+                    active:v.active!==false
+                  }))}
+                disabled={busy}
+                label="Scan physical dispatch unit (+1)"
+                onMatch={variant=>scanDispatch(variant.id)}
+              />
+
+              <div style={{overflowX:'auto'}}>
+                <table style={{width:'100%',textAlign:'left'}}>
+                  <thead>
+                    <tr>
+                      <th>Product</th>
+                      <th>Required</th>
+                      <th>Scanned</th>
+                      <th>Remaining</th>
+                      <th>Correction</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dispatchItems.map(item=>{
+
+                      const required=Number(item.requestedQty);
+                      const scanned=dispatchScans[item.variantId]??0;
+
+                      return <tr key={item.id}>
+                        <td>{variantLabel(
+                          variantMap.get(item.variantId)||
+                          {sku:item.variantId}
+                        )}</td>
+                        <td>{required}</td>
+                        <td>{scanned}</td>
+                        <td>{required-scanned}</td>
+                        <td>
+                          <button
+                            type="button"
+                            style={button}
+                            disabled={busy||scanned===0}
+                            onClick={()=>undoDispatchScan(item.variantId)}
+                          >
+                            Undo one
+                          </button>
+                        </td>
+                      </tr>;
+
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <p role="status" style={{
+                fontWeight:600,
+                color:dispatchReady?'#15803d':'#b45309'
+              }}>
+                {dispatchReady
+                  ?'All requested units reconciled.'
+                  :'Physical dispatch verification incomplete.'}
+              </p>
+
+              <button
+                type="button"
+                style={button}
+                disabled={busy}
+                onClick={()=>{
+                  if(window.confirm('Clear all dispatch scans?')){
+                    resetDispatchScans();
+                  }
+                }}
+              >
+                Reset verification
+              </button>
+
+              <button
+                type="button"
+                style={button}
+                disabled={busy||!dispatchReady}
+                onClick={()=>action(
+                  'dispatch',
+                  'Confirm dispatch of all physically verified units?'
+                )}
+              >
+                Dispatch verified stock
+              </button>
+
+            </div>
           )}
 
           {canReceiveDestination && ['DISPATCHED', 'PARTIALLY_RECEIVED'].includes(
@@ -1519,6 +1768,58 @@ export default function TransferManagement() {
           ) && (
             <div style={panel}>
               <h4>Receive stock at destination</h4>
+
+              <ReceiptBarcodeScanner
+               key={details.id}
+               variants={variants
+ .filter(v=>typeof v.id==='string'&&v.id.length>0)
+ .map(v=>({
+  id:String(v.id),
+  barcode:typeof v.barcode==='string'?v.barcode:undefined,
+  sku:typeof v.sku==='string'?v.sku:undefined,
+  active:v.active!==false
+ }))}
+               disabled={busy}
+               onScan={(variant,damaged)=>{
+
+                const original=asArray(details.items).find(
+                 item=>item.variantId===variant.id
+                );
+
+                if(!original){
+                 return 'Product does not belong to this transfer.';
+                }
+
+                const entered=receipt.find(
+                 line=>line.variantId===variant.id
+                );
+
+                const limit=remaining(original);
+
+                if(
+                 !entered||
+                 !Number.isSafeInteger(entered.receivedQty)||
+                 !Number.isSafeInteger(entered.damagedQty)||
+                 entered.receivedQty<0||
+                 entered.damagedQty<0||
+                 entered.receivedQty+entered.damagedQty>=limit
+                ){
+                 return 'Outstanding quantity reached or invalid receipt quantities.';
+                }
+
+                setReceipt(old=>old.map(line=>
+                 line.variantId===variant.id&&
+                 line.receivedQty+line.damagedQty<limit
+                  ?{
+                   ...line,
+                   receivedQty:line.receivedQty+(damaged?0:1),
+                   damagedQty:line.damagedQty+(damaged?1:0)
+                  }
+                  :line
+                ));
+
+               }}
+              />
 
               <p className="muted">
                 Good quantities increase available physical stock.
@@ -1635,6 +1936,7 @@ export default function TransferManagement() {
           <button
             style={button}
             onClick={() => {
+              resetDispatchScans();
               setDetails(null);
               setSelectedId('');
               setReceipt([]);

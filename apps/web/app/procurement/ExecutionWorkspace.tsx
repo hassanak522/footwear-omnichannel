@@ -1,4 +1,5 @@
 'use client';
+/* R14D3_OPERATIONAL_CONTROLS */
 
 import React,{useEffect,useState} from 'react';
 import ExecutionForms from './ExecutionForms';
@@ -107,9 +108,7 @@ function Table({
  </div>;
 }
 
-export default function ExecutionWorkspace({
- roles=[]
-}:{roles?:string[]}){
+export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[];catalog?:any[]}){
 
  const [orders,setOrders]=useState<any[]>([]);
  const [selected,setSelected]=useState('');
@@ -372,6 +371,7 @@ export default function ExecutionWorkspace({
    key={selected+':'+tab}
    order={order}
    receipts={receipts}
+   catalog={catalog}
    roles={roles}
    busy={busy}
    reason={reason}
@@ -827,12 +827,66 @@ export default function ExecutionWorkspace({
            disabled={busy}
           />
          }
+         {['PENDING','PRINTED'].includes(row.status)&&
+          <button style={button} disabled={busy}
+           onClick={()=>{
+            const input=window.prompt(
+             'Enter the number of labels physically printed',
+             String(Math.min(Number(row.labelQuantity),500))
+            );
+
+            if(input===null)return;
+
+            const quantity=Number(input);
+
+            if(
+             !Number.isSafeInteger(quantity)||
+             quantity<1||
+             quantity>Math.min(Number(row.labelQuantity),500)
+            ){
+             window.alert('Invalid printed quantity');
+             return;
+            }
+
+            let reason='';
+
+            if(row.status==='PRINTED'){
+             const value=window.prompt(
+              'Reason for replacement or reprinted labels'
+             );
+
+             if(value===null)return;
+
+             reason=value.trim();
+
+             if(reason.length<5||reason.length>500){
+              window.alert('Enter a reason of 5-500 characters');
+              return;
+             }
+            }
+
+            void action(
+             'barcode-jobs/'+row.id+'/print-batches',
+             {
+              expectedVersion:row.version,
+              quantity,
+              reason
+             },
+             'Confirm this quantity was physically printed'
+            );
+           }}
+          >
+           {row.status==='PRINTED'
+            ?'Record reprint'
+            :'Record printed batch'}
+          </button>
+         }
          {row.status==='PENDING'&&
           <button style={button} disabled={busy}
            onClick={()=>action(
             'barcode-jobs/'+row.id+'/printed',
             {expectedVersion:row.version},
-            'Confirm all required labels were physically printed'
+            'Complete job using previously confirmed physical print batches'
            )}
           >Confirm printed</button>
          }
