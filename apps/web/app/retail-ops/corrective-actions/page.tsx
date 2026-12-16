@@ -124,7 +124,7 @@ export default function CorrectiveActionsPage(){
 
  async function advance(row:Action){
 
-  if(busy)return;
+  if(busy||loading||error)return;
 
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -191,17 +191,15 @@ export default function CorrectiveActionsPage(){
  );
 
  return (
-  <main style={{padding:24}}>
-   <h1>Corrective Action Workspace</h1>
-   <p><a href="/retail-ops">Back to retail operations</a></p>
+  <main className="wf-ui-corrective-actions">
+   <div className="wf-ui-heading">
+    <div className="wf-ui-eyebrow">Retail accountability</div>
+    <h1>Corrective Actions</h1>
+   </div>
+   <p><a className="wf-ui-text-link" href="/retail-ops">Back to retail operations</a></p>
    <p>Review assigned corrective work and record completion evidence.</p>
 
-   <div style={{
-    display:'grid',
-    gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',
-    gap:12,
-    margin:'20px 0'
-   }}>
+   <div className="wf-ui-metric-grid">
     {[
      ['Loaded actions',rows.length],
      ['Outstanding',outstanding.length],
@@ -215,11 +213,11 @@ export default function CorrectiveActionsPage(){
     ))}
    </div>
 
-   {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
-   {message&&<p role="status">{message}</p>}
+   {error&&<p role="alert" className="wf-ui-feedback">{error}</p>}
+   {message&&<p role="status" className="wf-ui-feedback">{message}</p>}
 
-   <div style={{display:'flex',gap:12,marginBottom:16}}>
-    <select value={filter}
+   <div className="wf-ui-toolbar">
+    <select aria-label="Action status" value={filter}
      onChange={e=>setFilter(e.target.value)}>
      <option value="ALL">All actions</option>
      <option value="OPEN">Open</option>
@@ -241,12 +239,16 @@ export default function CorrectiveActionsPage(){
    )}
 
    {visible.map(row=>(
-    <section className="card" key={row.id}
-     style={{marginBottom:16}}>
+    <section className="card wf-ui-action-card" key={row.id}>
      <h2>{row.title}</h2>
      <p>{row.description}</p>
      <p>Priority: <strong>{row.priority}</strong></p>
-     <p>Status: <strong>{row.status}</strong></p>
+     <p>
+      Status: <span
+       className="wf-ui-status"
+       data-status={row.status}
+      >{row.status.replace(/_/g,' ')}</span>
+     </p>
      <p>
       Deadline: {new Date(row.dueAt).toLocaleString()}
       {row.status!=='COMPLETED'&&
@@ -274,7 +276,7 @@ export default function CorrectiveActionsPage(){
      {row.status==='COMPLETED'
       ?<p>Evidence: {row.evidence}</p>
       :<button
-        disabled={busy||
+        disabled={busy||loading||!!error||
          (row.status==='IN_PROGRESS'&&
           (evidence[row.id]||'').trim().length<30)}
         onClick={()=>void advance(row)}>

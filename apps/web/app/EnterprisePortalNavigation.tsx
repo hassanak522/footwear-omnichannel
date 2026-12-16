@@ -14,8 +14,8 @@ const groups=[
  {
   title:'Retail & POS',
   links:[
-   ['Retail management','/admin/retail'],
-   ['Retail operations','/retail-ops'],
+   ['Sales and returns','/admin/retail'],
+   ['Retail overview','/retail-ops'],
    ['Corrective actions','/retail-ops/corrective-actions']
   ]
  },
@@ -107,6 +107,23 @@ export default function EnterprisePortalNavigation({
 
  const [roles,setRoles]=useState<string[]>([]);
  const [open,setOpen]=useState(false);
+ const [verifiedPath,setVerifiedPath]=useState('');
+ const [expanded,setExpanded]=useState<string[]>([]);
+
+ useEffect(()=>{
+  setOpen(false);
+
+  const group=groups.find(group=>
+   group.links.some(link=>link[1]===pathname)
+  );
+
+  if(group){
+   setExpanded(previous=>
+    previous.includes(group.title)
+     ?previous:[...previous,group.title]
+   );
+  }
+ },[pathname]);
 
  useEffect(()=>{
 
@@ -134,6 +151,7 @@ export default function EnterprisePortalNavigation({
     if(!active||controller.signal.aborted)return;
 
     if(!response.ok){
+     setVerifiedPath('');
      setRoles([]);
      return;
     }
@@ -141,6 +159,8 @@ export default function EnterprisePortalNavigation({
     const session=await response.json();
 
     if(!active||controller.signal.aborted)return;
+
+    setVerifiedPath(pathname);
 
     setRoles(
      session.sessionPresent===true&&
@@ -154,6 +174,7 @@ export default function EnterprisePortalNavigation({
    }catch{
 
     if(active&&!controller.signal.aborted){
+     setVerifiedPath('');
      setRoles([]);
     }
 
@@ -163,6 +184,7 @@ export default function EnterprisePortalNavigation({
 
   const invalidate=()=>{
    request?.abort();
+   setVerifiedPath('');
    setRoles([]);
    setOpen(false);
   };
@@ -195,6 +217,7 @@ export default function EnterprisePortalNavigation({
  },[pathname]);
 
  const isHQ=
+  verifiedPath===pathname&&
   roles.includes('SUPER_ADMIN')&&
   !roles.some(role=>[
    'EMPLOYEE',
@@ -233,18 +256,32 @@ export default function EnterprisePortalNavigation({
     {groups.map(group=>(
      <details
       key={group.title}
-      open={group.links.some(
-       link=>link[1]===pathname
-      )||undefined}
+      open={expanded.includes(group.title)}
      >
 
-      <summary>{group.title}</summary>
+      <summary
+       className={
+        group.links.some(link=>link[1]===pathname)
+         ?'wf-portal-group-active':''
+       }
+       onClick={event=>{
+        event.preventDefault();
+        setExpanded(previous=>
+         previous.includes(group.title)
+          ?previous.filter(value=>value!==group.title)
+          :[...previous,group.title]
+        );
+       }}
+      >
+       {group.title}
+      </summary>
 
       {group.links.map(([label,href])=>(
        <Link
         key={href}
         href={href}
         prefetch={false}
+        onClick={()=>setOpen(false)}
         aria-current={
          href===pathname?'page':undefined
         }

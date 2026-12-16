@@ -64,7 +64,18 @@ export default function RetailOperations(){
   (async()=>{try{
    const r=await fetch('/api/admin-session/status',{credentials:'same-origin',cache:'no-store'});
    const session=await r.json();
-   if(!session.sessionPresent){window.location.replace('/admin/finance-login?next='+encodeURIComponent(window.location.pathname));return;}
+
+   if(!r.ok){
+    throw new Error(
+     session.message||'Session verification unavailable'
+    );
+   }
+
+   if(session.sessionPresent===false){window.location.replace('/admin/finance-login?next='+encodeURIComponent(window.location.pathname));return;}
+   if(session.sessionPresent!==true){
+    throw new Error('Invalid session verification response');
+   }
+
    const ls=await req('/retail-ops/locations','GET',undefined,'session');
    if(active){setToken('session');setLocations(ls);setLocation(ls[0]?.id||'');}
   }catch(e){if(active)setMessage('Unable to initialize session: '+String(e));}})();
@@ -118,6 +129,11 @@ export default function RetailOperations(){
    fontFamily:"system-ui",
    color:"#172b4d"
   }}>
+   <p>
+    <a href="/retail-ops" className="wf-ui-text-link">
+     Retail operations overview
+    </a>
+   </p>
    <FinanceUnifiedNav />
 
    <header style={{marginBottom:24}}>
@@ -130,8 +146,8 @@ export default function RetailOperations(){
      WALKIFY / RETAIL
     </div>
 
-    <h1 style={{color:"#104c72",margin:"8px 0"}}>
-     Retail Operations
+    <h1 style={{color:"#172438",margin:"8px 0"}}>
+     Sales and Merchandise Returns
     </h1>
 
     <p style={{color:"#64748b"}}>
@@ -143,8 +159,9 @@ export default function RetailOperations(){
    {!token?(
     <section style={panel}>
      <p role="status">
-      Loading your HQ session.
-      If this persists, return to{" "}
+      {message||'Verifying your authorized session.'}
+      {' '}
+      If sign-in is required, open{" "}
       <a href="/admin/finance-login">
        Finance Sign In
       </a>.

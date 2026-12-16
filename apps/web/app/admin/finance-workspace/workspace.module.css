@@ -195,3 +195,64 @@
  .metric strong{font-size:18px}
  .metrics{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
 }
+
+
+/* R15_UI_CORRECTED */
+
+:global(.wf-portal-refined) .shell {
+ min-height:0;
+ min-width:0;
+ background:transparent;
+}
+
+:global(.wf-portal-refined) .header {
+ background:#fff;
+ color:#172438;
+ border:1px solid #e2e8f0;
+ padding:20px;
+ box-shadow:0 2px 8px #14223806;
+}
+
+:global(.wf-portal-refined) .header h1 {
+ color:#172438;
+}
+
+:global(.wf-portal-refined) .header p {
+ color:#64748b;
+}
+
+:global(.wf-portal-refined) .header a,
+:global(.wf-portal-refined) .eyebrow {
+ color:#2563eb;
+}
+
+:global(.wf-portal-refined) .role {
+ color:#334155;
+ border-color:#e2e8f0;
+}
+
+:global(.wf-portal-refined) .metrics {
+ grid-template-columns:
+  repeat(auto-fit,minmax(min(100%,170px),1fr));
+}
+
+:global(.wf-portal-refined) .metric,
+:global(.wf-portal-refined) .panel {
+ min-width:0;
+ max-width:100%;
+}
+
+:global(.wf-portal-refined) .tableWrap {
+ max-width:100%;
+ min-width:0;
+ overflow-x:auto;
+}
+
+@media(max-width:700px){
+
+ :global(.wf-portal-refined) .header {
+  padding:15px;
+  flex-wrap:wrap;
+ }
+
+}

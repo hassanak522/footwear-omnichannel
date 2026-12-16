@@ -1,6 +1,7 @@
 'use client';
 
 import {usePathname} from 'next/navigation';
+import Link from 'next/link';
 import EnterprisePortalNavigation from './EnterprisePortalNavigation';
 import type {ReactNode} from 'react';
 import './enterprise-portals.css';
@@ -25,7 +26,20 @@ const TITLES:Record<string,string>={
  'branch':'Branch Operations',
  'employee':'Employee Workspace',
  'offline-pos':'Offline POS',
- 'advanced':'Advanced Administration'
+ 'advanced':'Advanced Administration',
+ 'corrective-actions':'Corrective Actions',
+ 'cases':'Finance Casework',
+ 'historical':'Historical Retail Finance',
+ 'employee-accounts':'Employee Accounts',
+ 'lifecycle':'Employee Lifecycle',
+ 'workforce':'Workforce Management',
+ 'amendments':'Workforce Amendments',
+ 'calendar':'Workforce Calendar',
+ 'leave-cancellation':'Leave Cancellation',
+ 'resolution':'Workforce Resolution',
+ 'performance':'Performance Management',
+ 'funding-operations':'Payroll Funding Operations',
+ 'release-controls':'Payroll Release Controls'
 
 };
 
@@ -54,6 +68,10 @@ function area(path:string){
  if(path.startsWith('/wholesale')||
     path.startsWith('/admin/commercial-settlements')){
   return 'Wholesale';
+ }
+
+ if(path.startsWith('/admin/retail-finance')){
+  return 'Finance';
  }
 
  if(path.startsWith('/retail-ops')||
@@ -104,7 +122,7 @@ export default function EnterprisePortalFrame({
    '/wholesale',
    '/retail-ops',
    '/branch',
-   '/employee',
+
    '/offline-pos'
   ].some(prefix=>
    pathname===prefix||
@@ -120,12 +138,20 @@ export default function EnterprisePortalFrame({
 
  const businessArea=area(pathname);
 
- const pageTitle=title(
-  segments[segments.length-1]||'Workspace'
- );
+ const routeTitles:Record<string,string>={
+  '/admin/hr/payroll/advanced':'Advanced Payroll',
+  '/admin/hr/payroll/accounts':'Payroll Accounts',
+  '/admin/hr/payroll/reporting':'Payroll Reporting',
+  '/admin/hr/payroll/settlements':'Payroll Settlements',
+  '/admin/hr/workforce/reporting':'Workforce Reporting',
+  '/admin/retail':'Sales and Merchandise Returns'
+ };
+
+ const pageTitle=routeTitles[pathname]||
+  title(segments[segments.length-1]||'Workspace');
 
  return <div className={
-  'wf-portal-frame'+(isLogin?' wf-portal-login':'')
+  'wf-portal-frame wf-portal-refined'+(isLogin?' wf-portal-login':'')
  }>
 
   <div className="wf-portal-topbar">
@@ -160,7 +186,7 @@ export default function EnterprisePortalFrame({
     aria-label="Workspace breadcrumb"
    >
 
-    <span>Workspace</span>
+    <Link href="/admin" prefetch={false}>Workspace</Link>
 
     <span aria-hidden="true">/</span>
 
@@ -180,7 +206,7 @@ export default function EnterprisePortalFrame({
 
    {!isLogin&&(
     <EnterprisePortalNavigation
-     key={pathname}
+
      pathname={pathname}
     />
    )}

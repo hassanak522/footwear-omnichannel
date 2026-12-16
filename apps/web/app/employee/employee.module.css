@@ -265,3 +265,89 @@
  .printSlip .metrics {display:grid}
  .printSlip .tableWrap {overflow:visible}
 }
+
+
+/* R15_UI_CORRECTED */
+
+.layout {
+ width:100%;
+ max-width:none;
+ margin:0;
+ padding:0;
+ min-width:0;
+ font-family:Inter,"Segoe UI",Arial,sans-serif;
+}
+
+.loginPage {
+ width:100%;
+ max-width:none;
+ margin:0;
+ font-family:Inter,"Segoe UI",Arial,sans-serif;
+}
+
+.sidebar {
+ background:#142238;
+}
+
+.content {
+ min-width:0;
+ max-width:none;
+}
+
+.header {
+ background:#fff;
+ color:#172438;
+ border:1px solid #e2e8f0;
+ border-radius:10px;
+ padding:20px;
+}
+
+.sidebar .activeNav {
+ background:#2563eb;
+ color:white;
+}
+
+.metrics {
+ grid-template-columns:
+  repeat(auto-fit,minmax(min(100%,170px),1fr));
+}
+
+.details {
+ grid-template-columns:
+  repeat(auto-fit,minmax(min(100%,220px),1fr));
+}
+
+.formGrid {
+ grid-template-columns:
+  repeat(auto-fit,minmax(min(100%,180px),1fr));
+}
+
+.panel {
+ min-width:0;
+ max-width:100%;
+}
+
+@media(max-width:800px){
+
+ .content {
+  padding:14px;
+ }
+
+ .header {
+  flex-wrap:wrap;
+  padding:15px;
+ }
+
+ .loginCard {
+  padding:22px;
+ }
+
+}
+
+@media print {
+
+ .layout {
+  min-height:0;
+ }
+
+}

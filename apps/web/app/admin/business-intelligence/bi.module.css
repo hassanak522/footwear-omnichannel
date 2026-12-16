@@ -194,3 +194,37 @@
  .barRow{grid-template-columns:90px 1fr}
  .barRow strong{grid-column:2}
 }
+
+
+/* R15_UI_CORRECTED */
+
+:global(.wf-portal-refined) .shell {
+ min-height:0;
+ min-width:0;
+ background:transparent;
+}
+
+:global(.wf-portal-refined) .header {
+ background:#fff;
+ color:#172438;
+ border:1px solid #e2e8f0;
+ padding:20px;
+}
+
+:global(.wf-portal-refined) .header h1 {
+ color:#172438;
+}
+
+:global(.wf-portal-refined) .header p {
+ color:#64748b;
+}
+
+:global(.wf-portal-refined) .header a {
+ color:#2563eb;
+}
+
+:global(.wf-portal-refined) .nav {
+ flex-wrap:wrap;
+ gap:8px;
+ min-width:0;
+}
