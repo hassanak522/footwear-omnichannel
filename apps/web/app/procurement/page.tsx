@@ -3,6 +3,7 @@
 
 import React,{useEffect,useState} from 'react';
 import PortalSignIn from '../PortalSignIn';
+import OperationalTable from '../admin/OperationalTable';
 import ExecutionWorkspace from './ExecutionWorkspace';
 import PurchaseConversion from './PurchaseConversion';
 
@@ -110,32 +111,13 @@ function DataTable({
  headers:string[];
  rows:React.ReactNode[][];
 }){
- return <div style={{overflowX:'auto'}}>
-  <table style={{
-   width:'100%',borderCollapse:'collapse',fontSize:13
-  }}>
-   <thead>
-    <tr style={{background:'#f1f5f9'}}>
-     {headers.map(h=>
-      <th key={h} style={{padding:12,textAlign:'left'}}>{h}</th>
-     )}
-    </tr>
-   </thead>
-   <tbody>
-    {rows.map((row,i)=>
-     <tr key={i}>
-      {row.map((cell,j)=>
-       <td key={j} style={{
-        padding:12,borderBottom:'1px solid #e2e8f0'
-       }}>{cell}</td>
-      )}
-     </tr>
-    )}
-   </tbody>
-  </table>
-  {!rows.length&&<p>No records available.</p>}
- </div>;
+ return <OperationalTable
+  headers={headers}
+  rows={rows}
+  scope="procurement"
+ />;
 }
+
 
 const blankSupplier={
  code:'',

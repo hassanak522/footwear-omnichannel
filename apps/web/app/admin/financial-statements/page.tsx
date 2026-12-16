@@ -190,7 +190,7 @@ function Table({
 
  }
 
- return <div style={{overflowX:'auto'}}>
+ return <div className="wf-financial-statement" style={{overflowX:"auto"}}>
 
   <table style={{
 

@@ -1,6 +1,7 @@
 'use client';
 
 import {useEffect,useState} from 'react';
+import OperationalTable from '../OperationalTable';
 
 type Row=Record<string,any>;
 
@@ -122,82 +123,45 @@ function Table({
 
  if(!rows.length)return <p>No matching records.</p>;
 
- return <div style={{overflowX:'auto'}}>
+ const headers=columns.map(column=>column.title);
 
-  <table style={{
-   width:'100%',
-   borderCollapse:'collapse',
-   fontSize:13
-  }}>
+ if(select)headers.push('Actions');
 
-   <thead>
-    <tr>
+ const cells=rows.map(row=>{
 
-     {columns.map(x=>
+  const values:React.ReactNode[]=columns.map(column=>
+   column.money
+    ?money(row[column.key])
+    :column.date&&row[column.key]
+     ?new Date(row[column.key]).toLocaleString()
+     :label(row[column.key])
+  );
 
-      <th key={x.key} style={{
-       background:'#f1f5f9',
-       textAlign:'left',
-       padding:10
-      }}>
-       {x.title}
-      </th>
+  if(select){
 
-     )}
+   values.push(
+    <button
+     type="button"
+     style={button}
+     onClick={()=>select(row)}
+    >
+     Inspect
+    </button>
+   );
 
-     {select&&<th>Details</th>}
+  }
 
-    </tr>
-   </thead>
+  return values;
 
-   <tbody>
+ });
 
-    {rows.map((row,index)=>
-
-     <tr key={
-      (row.eventType??'')+':'+
-      (row.sourceId??index)+':'+index
-     }>
-
-      {columns.map(x=>
-
-       <td key={x.key} style={{
-        padding:10,
-        borderBottom:'1px solid #e2e8f0'
-       }}>
-
-        {
-         x.money
-          ?money(row[x.key])
-          :x.date&&row[x.key]
-           ?new Date(row[x.key]).toLocaleString()
-           :label(row[x.key])
-        }
-
-       </td>
-
-      )}
-
-      {select&&<td>
-
-       <button
-        style={button}
-        onClick={()=>select(row)}
-       >
-        Inspect
-       </button>
-
-      </td>}
-
-     </tr>
-
-    )}
-
-   </tbody>
-
-  </table>
-
- </div>;
+ return (
+  <OperationalTable
+   headers={headers}
+   rows={cells}
+   scope="accounting-register"
+  />
+ );
 
 }
 

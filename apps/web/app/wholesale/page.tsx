@@ -2,6 +2,7 @@
 
 import {useEffect,useState} from 'react';
 import PortalSignIn from '../PortalSignIn';
+import OperationalTable from '../admin/OperationalTable';
 
 type Row=Record<string,any>;
 
@@ -93,47 +94,28 @@ function Table({
  columns:{key:string;label:string}[]
 }){
 
- return <div style={{overflowX:'auto'}}>
-  <table style={{
-   width:'100%',
-   borderCollapse:'collapse',
-   fontSize:13
-  }}>
-   <thead>
-    <tr>
-     {columns.map(c=>
-      <th key={c.key} style={{
-       textAlign:'left',
-       padding:12,
-       background:'#f1f5f9'
-      }}>
-       {c.label}
-      </th>
-     )}
-    </tr>
-   </thead>
-   <tbody>
-    {rows.map((r,i)=>
-     <tr key={r.id??r.invoiceId??i}>
-      {columns.map(c=>
-       <td key={c.key} style={{
-        padding:12,
-        borderBottom:'1px solid #e2e8f0',
-        overflowWrap:'anywhere'
-       }}>
-        {r[c.key]===null||r[c.key]===undefined
-         ?'Unavailable'
-         :typeof r[c.key]==='object'
-          ?JSON.stringify(r[c.key])
-          :String(r[c.key])}
-       </td>
-      )}
-     </tr>
-    )}
-   </tbody>
-  </table>
-  {!rows.length&&<p>No records available.</p>}
- </div>;
+ const cells=rows.map(row=>columns.map(column=>{
+
+  const value=row[column.key];
+
+  if(value===null||value===undefined){
+   return 'Unavailable';
+  }
+
+  if(typeof value==='object'){
+   try{return JSON.stringify(value);}
+   catch{return 'Unavailable';}
+  }
+
+  return String(value);
+
+ }));
+
+ return <OperationalTable
+  headers={columns.map(column=>column.label)}
+  rows={cells}
+  scope="wholesale"
+ />;
 
 }
 

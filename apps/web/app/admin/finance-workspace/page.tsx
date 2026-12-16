@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import styles from './workspace.module.css';
+import OperationalTable from '../OperationalTable';
 
 type PaymentRequest = {
  id:string;
@@ -169,22 +170,20 @@ function DataTable({rows}:{
   )
  );
 
- return <div className={styles.tableWrap}>
-  <table>
-   <thead><tr>
-    {keys.map(key=><th key={key}>
-     {key.replace(/([A-Z])/g,' $1')}
-    </th>)}
-   </tr></thead>
-   <tbody>
-    {rows.map((row,index)=><tr key={index}>
-     {keys.map(key=><td key={key}>
-      {String(row[key]??'-')}
-     </td>)}
-    </tr>)}
-   </tbody>
-  </table>
- </div>;
+ return (
+  <div className={styles.tableWrap}>
+   <OperationalTable
+    scope="finance-register"
+    headers={keys.map(key=>
+     key.replace(/([A-Z])/g,' $1')
+    )}
+    rows={rows.map(row=>
+     keys.map(key=>String(row[key]??'-'))
+    )}
+   />
+  </div>
+ );
+
 }
 
 function FinanceWorkflowControls({
