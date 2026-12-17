@@ -10,7 +10,7 @@ const panel:React.CSSProperties={
 };
 
 const grid:React.CSSProperties={
- display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',
+ display:'grid',gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,180px),1fr))",
  gap:12,alignItems:'end'
 };
 
@@ -167,34 +167,34 @@ export default function Workforce(){
   </option>)}
  </select>;
 
- return <main style={{
+ return <main data-wf-u2-page="admin/hr/workforce" style={{
   padding:24,background:'#f1f5f9',
   minHeight:'100vh',color:'#172b3a'
  }}>
-  <section style={{...panel,background:'#123344',color:'#fff'}}>
-   <a href="/admin/hr" style={{color:'#99f6e4'}}>
+  <section data-wf-u2-heading="true" style={{...panel,background:'#123344',color:'#fff'}}>
+   <a data-wf-u2-light-text="true" href="/admin/hr" style={{color:'#99f6e4'}}>
     HR management
    </a>
-   <h1>Workforce Management</h1>
+   <h1 data-wf-u2-title="true">Workforce Management</h1>
 <div style={{marginBottom:12}}>
- <a href="/admin/hr/workforce/amendments"
+ <a data-wf-u2-light-text="true" href="/admin/hr/workforce/amendments"
   style={{color:'#99f6e4'}}>
   Workforce Amendments
  </a>
 </div>
 <div style={{marginBottom:12}}>
- <a href="/admin/hr/workforce/calendar"
+ <a data-wf-u2-light-text="true" href="/admin/hr/workforce/calendar"
   style={{color:'#99f6e4'}}>
   Workforce Calendar and Employee Coverage
  </a>
 </div>
 <div style={{marginBottom:12}}>
- <a href="/admin/hr/workforce/reporting"
+ <a data-wf-u2-light-text="true" href="/admin/hr/workforce/reporting"
   style={{color:'#99f6e4'}}>
   Attendance Reports and Payroll Preparation
  </a>
 </div>
-<a href="/admin/hr/workforce/resolution"
+<a data-wf-u2-light-text="true" href="/admin/hr/workforce/resolution"
  style={{color:'#99f6e4'}}>
  Leave Management and Attendance Resolution
 </a>
@@ -202,7 +202,7 @@ export default function Workforce(){
    <p>Business timezone: Asia/Karachi</p>
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <div style={grid}>
     {[
      ['Scheduled',rosters.length],
@@ -220,14 +220,14 @@ export default function Workforce(){
    </div>
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <Field label="Working date">
     <input type="date" style={input}
      value={date} onChange={e=>setDate(e.target.value)}/>
    </Field>
    <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:16}}>
     {['Attendance','Scheduling','Shifts','Holidays','Day closure'].map(t=>
-     <button key={t} style={{
+     <button data-wf-u2-tab="true" data-wf-u2-active={tab===t} aria-pressed={tab===t} key={t} style={{
       ...button,background:tab===t?'#0f766e':'#475569'
      }} onClick={()=>setTab(t)}>{t}</button>
     )}
@@ -236,7 +236,7 @@ export default function Workforce(){
    {notice&&<p role="status" style={{color:'#166534'}}>{notice}</p>}
   </section>
 
-  {tab==='Shifts'&&<section style={panel}>
+  {tab==='Shifts'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Shift templates</h2>
    {data.canManage&&<div style={grid}>
     <Field label="Workplace">{locationSelect}</Field>
@@ -274,7 +274,7 @@ export default function Workforce(){
    </p>)}
   </section>}
 
-  {tab==='Scheduling'&&<section style={panel}>
+  {tab==='Scheduling'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Assign employee roster</h2>
    <div style={grid}>
     <Field label="Workplace">{locationSelect}</Field>
@@ -303,7 +303,7 @@ export default function Workforce(){
    </div>
   </section>}
 
-  {tab==='Attendance'&&<section style={panel}>
+  {tab==='Attendance'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Daily attendance</h2>
 
    {data.canManage&&<div style={grid}>
@@ -371,7 +371,7 @@ export default function Workforce(){
    })}
   </section>}
 
-  {tab==='Holidays'&&<section style={panel}>
+  {tab==='Holidays'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Workplace holidays</h2>
    {data.canManage&&<div style={grid}>
     <Field label="Workplace">{locationSelect}</Field>
@@ -389,7 +389,7 @@ export default function Workforce(){
    </p>)}
   </section>}
 
-  {tab==='Day closure'&&<section style={panel}>
+  {tab==='Day closure'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Attendance day closure</h2>
    <p>Closure is permanent and requires all scheduled attendance to be reviewed.</p>
    {data.canManage&&<div style={grid}>

@@ -1,5 +1,5 @@
 'use client';
-import FinanceUnifiedNav from '../finance-unified-nav';
+
 import {useEffect,useState} from 'react';
 type Row=Record<string,any>;
 const API='/api/v1';
@@ -122,7 +122,7 @@ export default function RetailOperations(){
   }catch(e){setMessage(String(e))}finally{setBusy(false)}
  }
  return (
-  <main style={{
+  <main data-wf-u2-page="admin/retail" style={{
    maxWidth:1200,
    margin:"0 auto",
    padding:"28px 20px 48px",
@@ -134,9 +134,9 @@ export default function RetailOperations(){
      Retail operations overview
     </a>
    </p>
-   <FinanceUnifiedNav />
 
-   <header style={{marginBottom:24}}>
+
+   <header data-wf-u2-heading="true" style={{marginBottom:24}}>
     <div style={{
      color:"#ef3321",
      fontSize:12,
@@ -146,7 +146,7 @@ export default function RetailOperations(){
      WALKIFY / RETAIL
     </div>
 
-    <h1 style={{color:"#172438",margin:"8px 0"}}>
+    <h1 data-wf-u2-title="true" style={{color:"#172438",margin:"8px 0"}}>
      Sales and Merchandise Returns
     </h1>
 
@@ -157,7 +157,7 @@ export default function RetailOperations(){
    </header>
 
    {!token?(
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <p role="status">
       {message||'Verifying your authorized session.'}
       {' '}
@@ -169,7 +169,7 @@ export default function RetailOperations(){
     </section>
    ):(
     <>
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
       <h2 style={{color:"#104c72"}}>
        Branch and Reporting Date
       </h2>
@@ -223,7 +223,7 @@ export default function RetailOperations(){
      </section>
 
      {summary&&(
-      <section style={panel}>
+      <section data-wf-u2-panel="true" style={panel}>
        <h2 style={{color:"#104c72"}}>
         Daily Reconciliation
        </h2>
@@ -236,7 +236,7 @@ export default function RetailOperations(){
        <div style={{
         display:"grid",
         gridTemplateColumns:
-         "repeat(auto-fit,minmax(160px,1fr))",
+         "repeat(auto-fit,minmax(min(100%,160px),1fr))",
         gap:12
        }}>
         {[
@@ -284,7 +284,7 @@ export default function RetailOperations(){
       </section>
      )}
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
       <h2 style={{color:"#104c72"}}>
        Recent Sales
       </h2>
@@ -294,8 +294,8 @@ export default function RetailOperations(){
        selected branch's sales API.
       </p>
 
-      <div style={{overflowX:"auto"}}>
-       <table style={{
+      <div data-wf-u2-tablewrap="true" style={{overflowX:"auto"}}>
+       <table data-wf-u2-table="true" style={{
         width:"100%",
         borderCollapse:"collapse",
         textAlign:"left"
@@ -362,7 +362,7 @@ export default function RetailOperations(){
       )}
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
       <h2 style={{color:"#104c72"}}>
        Approve Merchandise Return
       </h2>
@@ -381,7 +381,7 @@ export default function RetailOperations(){
       <div style={{
        display:"grid",
        gridTemplateColumns:
-        "repeat(auto-fit,minmax(240px,1fr))",
+        "repeat(auto-fit,minmax(min(100%,240px),1fr))",
        gap:16,
        marginBottom:16
       }}>
@@ -511,13 +511,13 @@ export default function RetailOperations(){
       </button>
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
       <h2 style={{color:"#104c72"}}>
        Recent Approved Returns
       </h2>
 
-      <div style={{overflowX:"auto"}}>
-       <table style={{
+      <div data-wf-u2-tablewrap="true" style={{overflowX:"auto"}}>
+       <table data-wf-u2-table="true" style={{
         width:"100%",
         borderCollapse:"collapse",
         textAlign:"left"

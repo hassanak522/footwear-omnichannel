@@ -37,10 +37,10 @@ const workspaces=[
 export default function RetailOperationsPage(){
 
  return (
-  <main>
-   <div className="wf-ui-heading">
+  <main data-wf-u2-page="retail-ops">
+   <div data-wf-u2-heading="true" className="wf-ui-heading">
     <div className="wf-ui-eyebrow">Retail and POS</div>
-    <h1>Retail Operations</h1>
+    <h1 data-wf-u2-title="true">Retail Operations</h1>
     <p>
      Access sales, returns, reconciliation,
      accountability and workforce workspaces.

@@ -16,7 +16,7 @@ const panel:CSSProperties={
 
 const grid:CSSProperties={
  display:'grid',
- gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',
+ gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,220px),1fr))",
  gap:16
 };
 
@@ -83,8 +83,8 @@ function Field({label,children}:{
 function Table({headers,children}:{
  headers:string[],children:ReactNode
 }){
- return <div style={{overflowX:'auto'}}>
-  <table style={{
+ return <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
+  <table data-wf-u2-table="true" style={{
    width:'100%',
    borderCollapse:'collapse',
    fontSize:14
@@ -299,7 +299,7 @@ export default function AdvancedCompensation(){
   'Final Settlements'
  ];
 
- return <main style={{
+ return <main data-wf-u2-page="admin/hr/payroll/advanced" style={{
   maxWidth:1500,
   margin:'0 auto',
   padding:24,
@@ -308,7 +308,7 @@ export default function AdvancedCompensation(){
   minHeight:'100vh'
  }}>
 
-  <div style={{
+  <div data-wf-u2-heading="true" style={{
    display:'flex',
    justifyContent:'space-between',
    alignItems:'center',
@@ -319,7 +319,7 @@ export default function AdvancedCompensation(){
     <a href="/admin/hr/payroll">
      Back to payroll
     </a>
-    <h1>Advanced Compensation</h1>
+    <h1 data-wf-u2-title="true">Advanced Compensation</h1>
     <p>
      Compensation policies, employee credit and
      salesperson attribution.
@@ -362,7 +362,7 @@ export default function AdvancedCompensation(){
     display:'flex',flexWrap:'wrap',gap:8,marginBottom:20
    }}>
     {tabs.map(t=>
-     <button key={t}
+     <button data-wf-u2-tab="true" data-wf-u2-active={tab===t} aria-pressed={tab===t} key={t}
       style={tab===t?primary:secondary}
       onClick={()=>{setTab(t);setSearch('');}}
      >{t}</button>
@@ -378,14 +378,14 @@ export default function AdvancedCompensation(){
       ['Pending decisions',
        pendingPolicies.length+pendingCredits.length]
      ].map(([label,value])=>
-      <section key={String(label)} style={panel}>
+      <section data-wf-u2-panel="true" key={String(label)} style={panel}>
        <div>{label}</div>
        <h2>{value}</h2>
       </section>
      )}
     </div>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Compensation controls</h2>
      <Table headers={['Control','Current status']}>
       {[
@@ -407,7 +407,7 @@ export default function AdvancedCompensation(){
    </>}
 
    {tab==='Policies'&&<>
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Create compensation policy</h2>
 
      <form onSubmit={savePolicy}>
@@ -651,7 +651,7 @@ export default function AdvancedCompensation(){
      </form>
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Policy register</h2>
 
      <input style={field}
@@ -695,7 +695,7 @@ export default function AdvancedCompensation(){
    </>}
 
    {tab==='Loans & Advances'&&<>
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Employee credit request</h2>
 
      <form onSubmit={e=>{
@@ -779,7 +779,7 @@ export default function AdvancedCompensation(){
      </p>
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Credit and repayment register</h2>
 
      <input style={field}
@@ -827,7 +827,7 @@ export default function AdvancedCompensation(){
    </>}
 
    {tab==='Sales Attribution'&&<>
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Attribute accepted POS sale</h2>
 
      <form onSubmit={e=>{
@@ -879,7 +879,7 @@ export default function AdvancedCompensation(){
      </p>
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Sales attribution register</h2>
 
      <input style={field}
@@ -908,7 +908,7 @@ export default function AdvancedCompensation(){
    </>}
 
    {tab==='Approval Queue'&&<>
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Pending policy decisions</h2>
 
      <Table headers={['Policy','Effective date','Decision']}>
@@ -946,7 +946,7 @@ export default function AdvancedCompensation(){
      {!pendingPolicies.length&&<p>No pending policies.</p>}
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Pending credit decisions</h2>
 
      <Table headers={[
@@ -984,7 +984,7 @@ export default function AdvancedCompensation(){
    </>}
 
    {tab==='Final Settlements'&&
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Final settlement evidence register</h2>
 
      <p>

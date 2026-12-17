@@ -745,13 +745,13 @@ export default function FundingOperationsPage(){
 
  return (
 
-  <main style={{
+  <main data-wf-u2-page="admin/payroll-financial-operations/funding-operations" style={{
    maxWidth:1500,
    margin:'0 auto',
    padding:24
   }}>
 
-   <h1>Payroll Funding Operations</h1>
+   <h1 data-wf-u2-title="true">Payroll Funding Operations</h1>
 
    <p>
     Funding authorization, monetary recording,
@@ -759,7 +759,7 @@ export default function FundingOperationsPage(){
     financial evidence reconciliation.
    </p>
 
-   <section style={panelStyle}>
+   <section data-wf-u2-panel="true" style={panelStyle}>
 
     <strong>Financial control notice</strong>
 
@@ -778,7 +778,7 @@ export default function FundingOperationsPage(){
 
    </section>
 
-   <section style={panelStyle}>
+   <section data-wf-u2-panel="true" style={panelStyle}>
 
     <h2>Authentication</h2>
 
@@ -828,7 +828,7 @@ export default function FundingOperationsPage(){
 
    </section>
 
-   <section style={panelStyle}>
+   <section data-wf-u2-panel="true" style={panelStyle}>
 
     <h2>Financial workflows</h2>
 
@@ -868,7 +868,7 @@ export default function FundingOperationsPage(){
      <div style={{
       display:'grid',
       gridTemplateColumns:
-       'repeat(auto-fit,minmax(260px,1fr))',
+       "repeat(auto-fit,minmax(min(100%,260px),1fr))",
       gap:16
      }}>
 
@@ -1044,7 +1044,7 @@ export default function FundingOperationsPage(){
 
    </section>
 
-   <section style={panelStyle}>
+   <section data-wf-u2-panel="true" style={panelStyle}>
 
     <h2>Financial registers</h2>
 
@@ -1085,9 +1085,9 @@ export default function FundingOperationsPage(){
      Funding instructions ({instructions.length})
     </h3>
 
-    <div style={{overflowX:'auto'}}>
+    <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-     <table style={{
+     <table data-wf-u2-table="true" style={{
       width:'100%',
       borderCollapse:'collapse',
       fontSize:13
@@ -1204,9 +1204,9 @@ export default function FundingOperationsPage(){
      Payment evidence ({reviews.length})
     </h3>
 
-    <div style={{overflowX:'auto'}}>
+    <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-     <table style={{
+     <table data-wf-u2-table="true" style={{
       width:'100%',
       borderCollapse:'collapse',
       fontSize:13

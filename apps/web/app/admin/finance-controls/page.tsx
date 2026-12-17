@@ -34,9 +34,9 @@ export default function FinanceControls(){
  function exportCsv(){if(!dashboard)return;const keys=['accountCode','debit','credit','netDebit'];const data=[keys.map(cell).join(','),...(dashboard.accountBalances||[]).map((r:Row)=>keys.map(k=>cell(r[k])).join(','))].join('\r\n');const blob=new Blob(['\ufeff'+data],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`walkify-manual-ledger-${from}-${to}.csv`;a.click();URL.revokeObjectURL(url);}
  const panel:React.CSSProperties={border:'1px solid #dbe3ed',padding:20,borderRadius:12,margin:'18px 0',background:'#fff'};
  const input:React.CSSProperties={padding:8,margin:4,maxWidth:'100%'};
- return <main style={{maxWidth:1180,margin:'0 auto',padding:'28px 20px 48px',fontFamily:'system-ui'}}>
+ return <main data-wf-u2-page="admin/finance-controls" style={{maxWidth:1180,margin:'0 auto',padding:'28px 20px 48px',fontFamily:'system-ui'}}>
 
-<header style={{marginBottom:20}}>
+<header data-wf-u2-heading="true" style={{marginBottom:20}}>
   <div style={{
     color:"#ef3321",
     fontSize:12,
@@ -45,7 +45,7 @@ export default function FinanceControls(){
   }}>
     WALKIFY / FINANCE
   </div>
-  <h1 style={{
+  <h1 data-wf-u2-title="true" style={{
     color:"#104c72",
     fontSize:28,
     margin:"8px 0"
@@ -61,11 +61,11 @@ export default function FinanceControls(){
   </p>
 </header><p>Imported settlements are not bank confirmation. Manual journals are separate from operational POS records; never double-count them as automatically posted sales.</p>
  {!token?<p role="status">Loading your HQ session. If this persists, return to <a href="/admin/finance-login">finance sign in</a>.</p>:<>
- <section style={panel}><h2 style={{color:"#104c72"}}>Branch and Reporting Period</h2><select style={input} value={location} onChange={e=>setLocation(e.target.value)}>{locations.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select><label>From UTC <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To UTC <input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label><button disabled={busy} onClick={()=>void refresh()}>View Accounting Records</button></section>
- {dashboard&&<section style={panel}><h2 style={{color:"#104c72"}}>Financial Overview</h2>
+ <section data-wf-u2-panel="true" style={panel}><h2 style={{color:"#104c72"}}>Branch and Reporting Period</h2><select style={input} value={location} onChange={e=>setLocation(e.target.value)}>{locations.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select><label>From UTC <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To UTC <input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label><button disabled={busy} onClick={()=>void refresh()}>View Accounting Records</button></section>
+ {dashboard&&<section data-wf-u2-panel="true" style={panel}><h2 style={{color:"#104c72"}}>Financial Overview</h2>
 <div style={{
   display:"grid",
-  gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",
+  gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,190px),1fr))",
   gap:12,
   marginBottom:20
 }}>
@@ -111,7 +111,7 @@ export default function FinanceControls(){
   </summary>
   <div style={{
     display:"grid",
-    gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",
+    gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,220px),1fr))",
     gap:12,
     marginTop:14
   }}>
@@ -139,9 +139,9 @@ export default function FinanceControls(){
     ))}
   </div>
 </details>
-<h3>Manual Ledger Balances</h3><button onClick={exportCsv}>Export balances CSV</button><table style={{width:'100%'}}><thead><tr><th>Account</th><th>Debit</th><th>Credit</th><th>Net debit</th></tr></thead><tbody>{(dashboard.accountBalances||[]).map((r:Row)=><tr key={r.accountCode}><td>{r.accountCode}</td><td>{r.debit}</td><td>{r.credit}</td><td>{r.netDebit}</td></tr>)}</tbody></table></section>}
- <section style={panel}><h2 style={{color:"#104c72"}}>Cash Movements</h2><p>Register a movement for an open shift. Manager approval is required.</p><input style={input} placeholder="Shift UUID" value={shiftId} onChange={e=>setShiftId(e.target.value)}/><select style={input} value={movementType} onChange={e=>setMovementType(e.target.value)}>{['CASH_IN','CASH_OUT','PETTY_CASH','CASH_REFUND','BANK_DEPOSIT'].map(t=><option key={t}>{t}</option>)}</select><input style={input} type="number" min="0.01" step="0.01" placeholder="Amount" value={amount} onChange={e=>setAmount(e.target.value)}/><input style={input} placeholder="Reason" value={reason} onChange={e=>setReason(e.target.value)}/><button disabled={busy} onClick={()=>void createMovement()}>Submit movement</button><div style={{overflowX:'auto'}}><table style={{width:'100%'}}><thead><tr><th>Type</th><th>Amount</th><th>Status</th><th>Reason</th><th>Review</th></tr></thead><tbody>{movements.map(m=><tr key={m.id}><td>{m.type}</td><td>{m.amount}</td><td>{m.status}</td><td>{m.reason}</td><td>{m.status==='PENDING'&&<><button onClick={()=>void reviewMovement(m.id,'APPROVED')}>Approve</button><button onClick={()=>void reviewMovement(m.id,'REJECTED')}>Reject</button></>}</td></tr>)}</tbody></table></div></section>
- <section style={panel}><h2 style={{color:"#104c72"}}>Settlement Records</h2><p>Import and match operations remain available through Milestone 38 APIs.</p><table style={{width:'100%'}}><thead><tr><th>Provider</th><th>Reference</th><th>Statement date</th><th>Entries</th></tr></thead><tbody>{batches.map(b=><tr key={b.id}><td>{b.provider}</td><td>{b.statementReference}</td><td>{String(b.statementDate).slice(0,10)}</td><td>{b._count?.entries}</td></tr>)}</tbody></table></section>
+<h3>Manual Ledger Balances</h3><button onClick={exportCsv}>Export balances CSV</button><div data-wf-u2-tablewrap="true"><table data-wf-u2-table="true" style={{width:'100%'}}><thead><tr><th>Account</th><th>Debit</th><th>Credit</th><th>Net debit</th></tr></thead><tbody>{(dashboard.accountBalances||[]).map((r:Row)=><tr key={r.accountCode}><td>{r.accountCode}</td><td>{r.debit}</td><td>{r.credit}</td><td>{r.netDebit}</td></tr>)}</tbody></table></div></section>}
+ <section data-wf-u2-panel="true" style={panel}><h2 style={{color:"#104c72"}}>Cash Movements</h2><p>Register a movement for an open shift. Manager approval is required.</p><input style={input} placeholder="Shift UUID" value={shiftId} onChange={e=>setShiftId(e.target.value)}/><select style={input} value={movementType} onChange={e=>setMovementType(e.target.value)}>{['CASH_IN','CASH_OUT','PETTY_CASH','CASH_REFUND','BANK_DEPOSIT'].map(t=><option key={t}>{t}</option>)}</select><input style={input} type="number" min="0.01" step="0.01" placeholder="Amount" value={amount} onChange={e=>setAmount(e.target.value)}/><input style={input} placeholder="Reason" value={reason} onChange={e=>setReason(e.target.value)}/><button disabled={busy} onClick={()=>void createMovement()}>Submit movement</button><div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}><table data-wf-u2-table="true" style={{width:'100%'}}><thead><tr><th>Type</th><th>Amount</th><th>Status</th><th>Reason</th><th>Review</th></tr></thead><tbody>{movements.map(m=><tr key={m.id}><td>{m.type}</td><td>{m.amount}</td><td>{m.status}</td><td>{m.reason}</td><td>{m.status==='PENDING'&&<><button onClick={()=>void reviewMovement(m.id,'APPROVED')}>Approve</button><button onClick={()=>void reviewMovement(m.id,'REJECTED')}>Reject</button></>}</td></tr>)}</tbody></table></div></section>
+ <section data-wf-u2-panel="true" style={panel}><h2 style={{color:"#104c72"}}>Settlement Records</h2><p>Import and match operations remain available through Milestone 38 APIs.</p><div data-wf-u2-tablewrap="true"><table data-wf-u2-table="true" style={{width:'100%'}}><thead><tr><th>Provider</th><th>Reference</th><th>Statement date</th><th>Entries</th></tr></thead><tbody>{batches.map(b=><tr key={b.id}><td>{b.provider}</td><td>{b.statementReference}</td><td>{String(b.statementDate).slice(0,10)}</td><td>{b._count?.entries}</td></tr>)}</tbody></table></div></section>
  <details style={panel}>
   <summary style={{
     color:"#104c72",
@@ -151,7 +151,7 @@ export default function FinanceControls(){
   }}>
     Manual Journal Posting and Reversals
   </summary>
-  <div style={{marginTop:16}}><p>Manager-entered ledger only. Posting a journal does not move cash, stock, or bank funds.</p><input style={input} placeholder="Unique journal key" value={externalKey} onChange={e=>setExternalKey(e.target.value)}/><input style={input} placeholder="Description" value={description} onChange={e=>setDescription(e.target.value)}/><input style={input} placeholder="Source type" value={sourceType} onChange={e=>setSourceType(e.target.value)}/><p>Journal lines (JSON)</p><textarea rows={5} style={{width:'100%'}} value={lines} onChange={e=>setLines(e.target.value)}/><button disabled={busy} onClick={()=>void createJournal()}>Post balanced journal</button><h3>Journal history</h3><table style={{width:'100%'}}><thead><tr><th>Key</th><th>Description</th><th>Status</th><th>Action</th></tr></thead><tbody>{journals.map(j=><tr key={j.id}><td>{j.externalKey}</td><td>{j.description}</td><td>{j.status}</td><td>{j.status==='POSTED'&&<button onClick={()=>void reverseJournal(j.id)}>Reverse</button>}</td></tr>)}</tbody></table>
+  <div style={{marginTop:16}}><p>Manager-entered ledger only. Posting a journal does not move cash, stock, or bank funds.</p><input style={input} placeholder="Unique journal key" value={externalKey} onChange={e=>setExternalKey(e.target.value)}/><input style={input} placeholder="Description" value={description} onChange={e=>setDescription(e.target.value)}/><input style={input} placeholder="Source type" value={sourceType} onChange={e=>setSourceType(e.target.value)}/><p>Journal lines (JSON)</p><textarea rows={5} style={{width:'100%'}} value={lines} onChange={e=>setLines(e.target.value)}/><button disabled={busy} onClick={()=>void createJournal()}>Post balanced journal</button><h3>Journal history</h3><div data-wf-u2-tablewrap="true"><table data-wf-u2-table="true" style={{width:'100%'}}><thead><tr><th>Key</th><th>Description</th><th>Status</th><th>Action</th></tr></thead><tbody>{journals.map(j=><tr key={j.id}><td>{j.externalKey}</td><td>{j.description}</td><td>{j.status}</td><td>{j.status==='POSTED'&&<button onClick={()=>void reverseJournal(j.id)}>Reverse</button>}</td></tr>)}</tbody></table></div>
   </div>
 </details>
  </>}{message&&<p role="status">{message}</p>}</main>;

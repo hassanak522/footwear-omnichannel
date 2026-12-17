@@ -89,7 +89,7 @@ function Metric({
  title:string;
  value:string;
 }){
- return <div style={panel}>
+ return <div data-wf-u2-panel="true" style={panel}>
   <div style={{color:"#475569",fontSize:13}}>
    {title}
   </div>
@@ -323,21 +323,21 @@ export default function HistoricalRetailFinance(){
 
  const totals=report?.totals;
 
- return <main style={{
+ return <main data-wf-u2-page="admin/retail-finance/historical" style={{
   maxWidth:1200,
   margin:"0 auto",
   padding:"28px 20px 48px",
   fontFamily:"system-ui",
   color:"#172b4d"
  }}>
-  
 
-  <div style={{marginBottom:20}}>
+
+  <div data-wf-u2-heading="true" style={{marginBottom:20}}>
    <a href="/admin/retail-finance"
     style={{color:"#104c72"}}>
     Retail Finance Dashboard
    </a>
-   
+
    <div style={{
   color:"#ef3321",
   fontSize:12,
@@ -346,7 +346,7 @@ export default function HistoricalRetailFinance(){
 }}>
   WALKIFY / FINANCE
 </div>
-<h1 style={{
+<h1 data-wf-u2-title="true" style={{
   color:"#104c72",
   fontSize:28,
   margin:"8px 0"
@@ -363,7 +363,7 @@ export default function HistoricalRetailFinance(){
    <div style={{
     display:"grid",
     gridTemplateColumns:
-     "repeat(auto-fit,minmax(190px,1fr))",
+     "repeat(auto-fit,minmax(min(100%,190px),1fr))",
     gap:14
    }}>
     <label style={{display:"grid",gap:6}}>
@@ -491,7 +491,7 @@ export default function HistoricalRetailFinance(){
    <section style={{
     display:"grid",
     gridTemplateColumns:
-     "repeat(auto-fit,minmax(215px,1fr))",
+     "repeat(auto-fit,minmax(min(100%,215px),1fr))",
     gap:12,
     marginBottom:24
    }}>
@@ -527,8 +527,8 @@ export default function HistoricalRetailFinance(){
 
    <section style={{...panel,marginBottom:22}}>
     <h2 style={{color:"#104c72"}}>Branch Comparison</h2>
-    <div style={{overflowX:"auto"}}>
-     <table style={{
+    <div data-wf-u2-tablewrap="true" style={{overflowX:"auto"}}>
+     <table data-wf-u2-table="true" style={{
       width:"100%",
       borderCollapse:"collapse"
      }}>
@@ -616,8 +616,8 @@ export default function HistoricalRetailFinance(){
      approved cash drawer movement.
     </p>
 
-    <div style={{overflowX:"auto"}}>
-     <table style={{
+    <div data-wf-u2-tablewrap="true" style={{overflowX:"auto"}}>
+     <table data-wf-u2-table="true" style={{
       width:"100%",
       borderCollapse:"collapse"
      }}>

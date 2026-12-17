@@ -216,3 +216,38 @@
  .barRow{grid-template-columns:1fr 60px}
  .barTrack{grid-row:2;grid-column:1/-1}
 }
+
+/* R15U2_PERFORMANCE_WORKSPACE */
+
+@media screen {
+
+ :global([data-wf-u2-page="admin/hr/performance"]) .header {
+  background:#fff;
+  color:#172438;
+  border:1px solid #e2e8f0;
+  padding:20px;
+  border-radius:10px;
+ }
+
+ :global([data-wf-u2-page="admin/hr/performance"]) .header h1 {
+  color:#172438;
+ }
+
+ :global([data-wf-u2-page="admin/hr/performance"]) .header p {
+  color:#64748b;
+ }
+
+ :global([data-wf-u2-page="admin/hr/performance"]) .header small {
+  color:#2563eb;
+ }
+
+ :global([data-wf-u2-page="admin/hr/performance"]) .filters label {
+  min-width:min(100%,200px);
+ }
+
+ :global([data-wf-u2-page="admin/hr/performance"]) .active {
+  background:#2563eb;
+  border-color:#2563eb;
+ }
+
+}

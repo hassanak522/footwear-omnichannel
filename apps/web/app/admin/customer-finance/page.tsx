@@ -233,14 +233,14 @@ export default function CustomerFinance(){
  }
 
  return (
-  <main style={{
+  <main data-wf-u2-page="admin/customer-finance" style={{
    maxWidth:1120,
    margin:"0 auto",
    padding:"28px 20px 48px",
    fontFamily:"system-ui",
    color:"#172b4d"
   }}>
-   <header style={{marginBottom:24}}>
+   <header data-wf-u2-heading="true" style={{marginBottom:24}}>
     <div style={{
      color:"#ef3321",
      fontSize:12,
@@ -250,7 +250,7 @@ export default function CustomerFinance(){
      WALKIFY / FINANCE
     </div>
 
-    <h1 style={{
+    <h1 data-wf-u2-title="true" style={{
      color:"#104c72",
      margin:"8px 0"
     }}>
@@ -355,7 +355,7 @@ export default function CustomerFinance(){
       </button>
      </div>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
       <h2 style={{color:"#104c72"}}>
        Customer Sales
       </h2>
@@ -368,7 +368,7 @@ export default function CustomerFinance(){
       <div style={{
        display:"grid",
        gridTemplateColumns:
-        "repeat(auto-fit,minmax(240px,1fr))",
+        "repeat(auto-fit,minmax(min(100%,240px),1fr))",
        gap:16
       }}>
        {field(
@@ -426,7 +426,7 @@ export default function CustomerFinance(){
       </div>
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
       <h2 style={{color:"#104c72"}}>
        Refund Management
       </h2>
@@ -445,7 +445,7 @@ export default function CustomerFinance(){
       <div style={{
        display:"grid",
        gridTemplateColumns:
-        "repeat(auto-fit,minmax(240px,1fr))",
+        "repeat(auto-fit,minmax(min(100%,240px),1fr))",
        gap:16
       }}>
        {field(
@@ -598,7 +598,7 @@ export default function CustomerFinance(){
 <RefundReconciliation call={call}/>
 {/* R10_3D24C_HQ_EXCHANGE_PANEL */}
 <ExchangeReconciliation call={call}/>
-<section style={panel}>
+<section data-wf-u2-panel="true" style={panel}>
       <h2 style={{color:"#104c72"}}>
        Draft Promotions
       </h2>
@@ -612,7 +612,7 @@ export default function CustomerFinance(){
       <div style={{
        display:"grid",
        gridTemplateColumns:
-        "repeat(auto-fit,minmax(240px,1fr))",
+        "repeat(auto-fit,minmax(min(100%,240px),1fr))",
        gap:16
       }}>
        {field(

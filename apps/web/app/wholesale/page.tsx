@@ -36,7 +36,7 @@ const button:React.CSSProperties={
 
 const grid:React.CSSProperties={
  display:'grid',
- gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',
+ gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,220px),1fr))",
  gap:12
 };
 
@@ -239,7 +239,7 @@ function PaymentVerificationWorkspace({
 
  }
 
- return <section style={panel}>
+ return <section data-wf-u2-panel="true" style={panel}>
 
   <h2>Independent payment verification</h2>
 
@@ -410,7 +410,7 @@ function CustomerExposureWorkspace({
 
  }
 
- return <section style={panel}>
+ return <section data-wf-u2-panel="true" style={panel}>
 
   <h2>Customer credit exposure</h2>
 
@@ -670,7 +670,7 @@ function WholesaleDispatchDocuments({
 
  }
 
- return <section style={panel}>
+ return <section data-wf-u2-panel="true" style={panel}>
 
   <h2>Dispatch documentation</h2>
 
@@ -1274,7 +1274,7 @@ function WholesaleReturnsWorkspace({
    }
   );
 
- return <section style={panel}>
+ return <section data-wf-u2-panel="true" style={panel}>
 
   <h2>Wholesale returns and credit notes</h2>
 
@@ -1355,9 +1355,9 @@ function WholesaleReturnsWorkspace({
 
    <h3>Original invoice entitlement</h3>
 
-   <div style={{overflowX:'auto'}}>
+   <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-    <table style={{
+    <table data-wf-u2-table="true" style={{
      width:'100%',
      borderCollapse:'collapse'
     }}>
@@ -1466,9 +1466,9 @@ function WholesaleReturnsWorkspace({
 
   {returns.length>0&&
 
-   <div style={{overflowX:'auto'}}>
+   <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-    <table style={{
+    <table data-wf-u2-table="true" style={{
      width:'100%',
      borderCollapse:'collapse'
     }}>
@@ -1624,9 +1624,9 @@ function WholesaleReturnsWorkspace({
        onChange={e=>setInspectionReference(e.target.value)}/>
      </Field>
 
-     <div style={{overflowX:'auto'}}>
+     <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-      <table style={{
+      <table data-wf-u2-table="true" style={{
        width:'100%',
        borderCollapse:'collapse'
       }}>
@@ -2098,9 +2098,9 @@ function WholesaleReturnsWorkspace({
 
   {credits.length>0&&
 
-   <div style={{overflowX:'auto'}}>
+   <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-    <table style={{
+    <table data-wf-u2-table="true" style={{
      width:'100%',
      borderCollapse:'collapse'
     }}>
@@ -2690,7 +2690,7 @@ export default function WholesalePage(){
   )}
  </select>;
 
- return <main style={{
+ return <main data-wf-u2-page="wholesale" style={{
   minHeight:'100vh',
   background:'#f5f7fa',
   color:'#1e293b',
@@ -2698,14 +2698,14 @@ export default function WholesalePage(){
   padding:24
  }}>
 
-  <header style={{
+  <header data-wf-u2-heading="true" style={{
    ...panel,
    background:'#172b3a',
    color:'#fff'
   }}>
-   <h1 style={{marginTop:0}}>Walkify Wholesale</h1>
+   <h1 data-wf-u2-title="true" style={{marginTop:0}}>Walkify Wholesale</h1>
    <p>Business sales, inventory and customer accounts</p>
-   <a href="/admin" style={{color:'#99f6e4'}}>
+   <a data-wf-u2-light-text="true" href="/admin" style={{color:'#99f6e4'}}>
     Administration
    </a>
   </header>
@@ -2720,7 +2720,7 @@ export default function WholesalePage(){
 
   {!session?<PortalSignIn portal="wholesale"/>:<>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
 
     <Field label="Operating warehouse">
      <select
@@ -2767,7 +2767,7 @@ export default function WholesalePage(){
       'Payment verification',
       'Profitability'
      ].map(t=>
-      <button
+      <button data-wf-u2-tab="true" data-wf-u2-active={t===tab} aria-pressed={t===tab}
        key={t}
        style={{
         ...button,
@@ -2786,7 +2786,7 @@ export default function WholesalePage(){
     border:0,padding:0,margin:0,minWidth:0
    }}>
 
-   {tab==='Overview'&&<section style={panel}>
+   {tab==='Overview'&&<section data-wf-u2-panel="true" style={panel}>
     <h2>Wholesale operations</h2>
     <div style={grid}>
      <article>
@@ -2817,7 +2817,7 @@ export default function WholesalePage(){
      />
     }
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Register business customer</h2>
      <div style={grid}>
       <Field label="Business name">
@@ -2848,7 +2848,7 @@ export default function WholesalePage(){
      </button>
     </section>
 
-    {canManage&&<section style={panel}>
+    {canManage&&<section data-wf-u2-panel="true" style={panel}>
      <h2>Credit authorization</h2>
      <div style={grid}>
       <Field label="Customer">{customerSelect}</Field>
@@ -2872,7 +2872,7 @@ export default function WholesalePage(){
      </button>
     </section>}
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Customer register</h2>
      <Table rows={customers} columns={[
       {key:'code',label:'Code'},
@@ -2887,7 +2887,7 @@ export default function WholesalePage(){
    </>}
 
    {['Catalog','Pricing','Orders'].includes(tab)&&
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Warehouse catalog</h2>
      <div style={grid}>
       <Field label="Search product or SKU">
@@ -2910,7 +2910,7 @@ export default function WholesalePage(){
     </section>
    }
 
-   {tab==='Pricing'&&<section style={panel}>
+   {tab==='Pricing'&&<section data-wf-u2-panel="true" style={panel}>
     <h2>Wholesale pricing tiers</h2>
     {canManage?<>
 
@@ -2939,7 +2939,7 @@ export default function WholesalePage(){
 
    {tab==='Orders'&&<>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Prepare quotation or order</h2>
      <div style={grid}>
       <Field label="Customer">{customerSelect}</Field>
@@ -2996,7 +2996,7 @@ export default function WholesalePage(){
 
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Order register</h2>
      <button style={button}
       onClick={()=>run(loadOrders)}>
@@ -3019,7 +3019,7 @@ export default function WholesalePage(){
 
     </section>
 
-    {selectedOrder&&<section style={panel}>
+    {selectedOrder&&<section data-wf-u2-panel="true" style={panel}>
 
      <h2>{selectedOrder.orderNumber}</h2>
      <p>Status: {selectedOrder.status}</p>
@@ -3142,7 +3142,7 @@ export default function WholesalePage(){
      canManage={canManage&&session.fulfillmentEnabled}
     />
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Invoice register</h2>
      <Field label="Filter by customer">
       {customerSelect}
@@ -3168,7 +3168,7 @@ export default function WholesalePage(){
      ]}/>
     </section>
 
-    {canFinance&&<section style={panel}>
+    {canFinance&&<section data-wf-u2-panel="true" style={panel}>
      <h2>Record customer payment</h2>
      <div style={grid}>
       <Field label="Invoice">
@@ -3225,7 +3225,7 @@ export default function WholesalePage(){
        ].includes(r)
       )===true}
      />:
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
       Finance authorization required.
      </section>
     )
@@ -3236,7 +3236,7 @@ export default function WholesalePage(){
      <WholesaleNetCommercialSummary profit={profit}/>
     }
 
-{tab==='Profitability'&&<section style={panel}>
+{tab==='Profitability'&&<section data-wf-u2-panel="true" style={panel}>
     <h2>Wholesale profitability</h2>
 
     {canFinance?<>

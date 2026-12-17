@@ -172,7 +172,7 @@ export default function EmployeeAccounts(){
  }
 
  return (
-  <main style={{
+  <main data-wf-u2-page="admin/hr/employee-accounts" style={{
    maxWidth:1400,
    margin:'0 auto',
    padding:24,
@@ -183,7 +183,7 @@ export default function EmployeeAccounts(){
     Back to HR administration
    </a>
 
-   <h1>Employee account administration</h1>
+   <h1 data-wf-u2-title="true">Employee account administration</h1>
 
    <p>
     Provision and manage dedicated employee self-service
@@ -198,7 +198,7 @@ export default function EmployeeAccounts(){
     {notice}
    </p>}
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
     <h2>Employee register</h2>
 
     <form onSubmit={event=>{
@@ -220,8 +220,8 @@ export default function EmployeeAccounts(){
      </div>
     </form>
 
-    <div style={{overflowX:'auto',marginTop:16}}>
-     <table style={{
+    <div data-wf-u2-tablewrap="true" style={{overflowX:'auto',marginTop:16}}>
+     <table data-wf-u2-table="true" style={{
       width:'100%',
       borderCollapse:'collapse',
       textAlign:'left'
@@ -270,7 +270,7 @@ export default function EmployeeAccounts(){
     <small>Up to 200 matching employees are displayed.</small>
    </section>
 
-   {selected&&<section style={panel}>
+   {selected&&<section data-wf-u2-panel="true" style={panel}>
 
     <h2>{selected.fullName}</h2>
 
@@ -287,7 +287,7 @@ export default function EmployeeAccounts(){
 
       <div style={{
        display:'grid',
-       gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',
+       gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,220px),1fr))",
        gap:16
       }}>
 

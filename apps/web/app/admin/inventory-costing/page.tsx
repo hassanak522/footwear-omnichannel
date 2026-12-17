@@ -41,7 +41,7 @@ const secondary:React.CSSProperties={
 
 const grid:React.CSSProperties={
  display:'grid',
- gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',
+ gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,220px),1fr))",
  gap:14
 };
 
@@ -142,8 +142,8 @@ function Table({
  rows:any[];
  columns:{key:string;label:string}[];
 }){
- return <div style={{overflowX:'auto'}}>
-  <table style={{
+ return <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
+  <table data-wf-u2-table="true" style={{
    width:'100%',
    borderCollapse:'collapse',
    fontSize:13
@@ -371,7 +371,7 @@ function CutoverWorkspace(){
 
  }
 
- return <section style={panel}>
+ return <section data-wf-u2-panel="true" style={panel}>
 
   <h2>Controlled costing cutover</h2>
 
@@ -782,7 +782,7 @@ export default function InventoryCostingPage(){
 
  const available=dashboard?.enabled===true;
 
- return <main style={{
+ return <main data-wf-u2-page="admin/inventory-costing" style={{
   background:'#f5f7fa',
   minHeight:'100vh',
   padding:24,
@@ -790,9 +790,9 @@ export default function InventoryCostingPage(){
   fontFamily:'Inter,Segoe UI,Arial,sans-serif'
  }}>
 
-  <div style={{maxWidth:1600,margin:'auto'}}>
+  <div data-wf-u2-container="true" style={{maxWidth:1600,margin:'auto'}}>
 
-   <header style={{
+   <header data-wf-u2-heading="true" style={{
     background:navy,
     color:'#fff',
     padding:24,
@@ -800,21 +800,21 @@ export default function InventoryCostingPage(){
     marginBottom:16
    }}>
 
-    <a href="/admin" style={{color:'#cbd5e1'}}>
+    <a data-wf-u2-light-text="true" href="/admin" style={{color:'#cbd5e1'}}>
      Administration
     </a>
 
-    <h1 style={{margin:'12px 0 6px'}}>
+    <h1 data-wf-u2-title="true" style={{margin:'12px 0 6px'}}>
      Inventory Valuation & Costing
     </h1>
 
-    <p style={{color:'#cbd5e1',margin:0}}>
+    <p data-wf-u2-light-text="true" style={{color:'#cbd5e1',margin:0}}>
      Walkify enterprise inventory cost control
     </p>
 
    </header>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
 
     <div style={grid}>
 
@@ -900,7 +900,7 @@ export default function InventoryCostingPage(){
     }}>
      {['Cutover','Overview','Valuation requests',
        'Approvals','Reports'].map(name=>
-      <button key={name}
+      <button data-wf-u2-tab="true" data-wf-u2-active={tab===name} aria-pressed={tab===name} key={name}
        style={tab===name?button:secondary}
        disabled={busy}
        onClick={()=>setTab(name)}>
@@ -913,7 +913,7 @@ export default function InventoryCostingPage(){
 
     {tab==='Overview'&&<>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Inventory valuation</h2>
 
@@ -948,7 +948,7 @@ export default function InventoryCostingPage(){
 
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Cumulative recognized cost activity</h2>
 
@@ -983,7 +983,7 @@ export default function InventoryCostingPage(){
 
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Costed wholesale invoices</h2>
 
@@ -1017,7 +1017,7 @@ export default function InventoryCostingPage(){
     </>}
 
     {tab==='Valuation requests'&&
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>New valuation authorization</h2>
 
@@ -1129,7 +1129,7 @@ export default function InventoryCostingPage(){
      </section>}
 
     {tab==='Approvals'&&
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Valuation authorization register</h2>
 
@@ -1224,7 +1224,7 @@ export default function InventoryCostingPage(){
      </section>}
 
     {tab==='Reports'&&
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Authoritative costing reports</h2>
 

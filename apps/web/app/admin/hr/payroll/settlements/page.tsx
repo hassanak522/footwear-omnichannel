@@ -223,11 +223,11 @@ export default function FinalSettlementWorkspace(){
  const grid:CSSProperties={
   display:'grid',
   gridTemplateColumns:
-   'repeat(auto-fit,minmax(230px,1fr))',
+   "repeat(auto-fit,minmax(min(100%,230px),1fr))",
   gap:16
  };
 
- return <main style={{
+ return <main data-wf-u2-page="admin/hr/payroll/settlements" style={{
   maxWidth:1400,
   margin:'0 auto',
   padding:24,
@@ -249,7 +249,7 @@ export default function FinalSettlementWorkspace(){
    </a>
   </div>
 
-  <h1>Final Settlement Calculations</h1>
+  <h1 data-wf-u2-title="true">Final Settlement Calculations</h1>
 
   <section style={{
    ...panel,
@@ -271,7 +271,7 @@ export default function FinalSettlementWorkspace(){
    color:'#991b1b'
   }}>{error}</section>}
 
-  <section style={panel}
+  <section data-wf-u2-panel="true" style={panel}
    className="settlement-no-print">
 
    <h2>Employment closure</h2>
@@ -315,7 +315,7 @@ export default function FinalSettlementWorkspace(){
 
   {evidence&&<>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
 
     <h2>{evidence.employee.fullName}</h2>
 
@@ -370,7 +370,7 @@ export default function FinalSettlementWorkspace(){
 
    </section>
 
-   <section style={panel}
+   <section data-wf-u2-panel="true" style={panel}
     className="settlement-no-print">
 
     <h2>Historical payroll evidence</h2>
@@ -380,9 +380,9 @@ export default function FinalSettlementWorkspace(){
      not proof of salary payment.
     </p>
 
-    <div style={{overflowX:'auto'}}>
+    <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-     <table style={{
+     <table data-wf-u2-table="true" style={{
       width:'100%',
       borderCollapse:'collapse'
      }}>
@@ -420,7 +420,7 @@ export default function FinalSettlementWorkspace(){
 
    </section>
 
-   <section style={panel}
+   <section data-wf-u2-panel="true" style={panel}
     className="settlement-no-print">
 
     <h2>Credit agreement evidence</h2>
@@ -434,7 +434,7 @@ export default function FinalSettlementWorkspace(){
        {' | '}{c.installments} installments
       </summary>
 
-      <table style={{
+      <div data-wf-u2-tablewrap="true"><table data-wf-u2-table="true" style={{
        width:'100%',
        borderCollapse:'collapse'
       }}>
@@ -458,7 +458,7 @@ export default function FinalSettlementWorkspace(){
          </tr>
         )}
        </tbody>
-      </table>
+      </table></div>
 
      </details>
     )}
@@ -474,7 +474,7 @@ export default function FinalSettlementWorkspace(){
 
    </section>
 
-   <section style={panel}
+   <section data-wf-u2-panel="true" style={panel}
     className="settlement-no-print">
 
     <h2>Settlement earnings</h2>
@@ -574,7 +574,7 @@ export default function FinalSettlementWorkspace(){
 
   </>}
 
-  {result&&<section style={panel}>
+  {result&&<section data-wf-u2-panel="true" style={panel}>
 
    <h2>Draft final settlement statement</h2>
 
@@ -595,7 +595,7 @@ export default function FinalSettlementWorkspace(){
 
    <p>{result.reason}</p>
 
-   <table style={{
+   <div data-wf-u2-tablewrap="true"><table data-wf-u2-table="true" style={{
     width:'100%',
     borderCollapse:'collapse'
    }}>
@@ -618,7 +618,7 @@ export default function FinalSettlementWorkspace(){
      )}
     </tbody>
 
-   </table>
+   </table></div>
 
    <div style={grid}>
 

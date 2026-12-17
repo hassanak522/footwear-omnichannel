@@ -39,7 +39,7 @@ const button:React.CSSProperties={
 
 const fieldGrid:React.CSSProperties={
  display:'grid',
- gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',
+ gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,200px),1fr))",
  gap:12
 };
 
@@ -301,13 +301,13 @@ export default function ProcurementPage(){
   ...(executionAccess?['Purchase execution']:[])
  ];
 
- return <main style={{
+ return <main data-wf-u2-page="procurement" style={{
   minHeight:'100vh',
   background:'#f5f7fa',
   color:'#1e293b',
   fontFamily:'Inter,Segoe UI,Arial,sans-serif'
  }}>
-  <header style={{
+  <header data-wf-u2-heading="true" style={{
    background:navy,color:'#fff',padding:'22px 28px'
   }}>
    <div style={{
@@ -316,8 +316,8 @@ export default function ProcurementPage(){
    }}>
     <div>
      <div style={{fontSize:12,letterSpacing:2}}>WALKIFY</div>
-     <h1 style={{margin:'6px 0'}}>Procurement workspace</h1>
-     <div style={{fontSize:13,color:'#cbd5e1'}}>
+     <h1 data-wf-u2-title="true" style={{margin:'6px 0'}}>Procurement workspace</h1>
+     <div data-wf-u2-light-text="true" style={{fontSize:13,color:'#cbd5e1'}}>
       Suppliers, commercial contracts and purchase approvals
      </div>
     </div>
@@ -328,7 +328,7 @@ export default function ProcurementPage(){
    </div>
   </header>
 
-  <div style={{maxWidth:1500,margin:'auto',padding:24}}>
+  <div data-wf-u2-container="true" style={{maxWidth:1500,margin:'auto',padding:24}}>
 
    {error&&<div role="alert" style={{
     ...panel,color:'#b91c1c',borderColor:'#fecaca'
@@ -345,7 +345,7 @@ export default function ProcurementPage(){
      display:'flex',gap:8,flexWrap:'wrap',marginBottom:20
     }}>
      {tabs.map(name=>
-      <button key={name} style={{
+      <button data-wf-u2-tab="true" data-wf-u2-active={tab===name} aria-pressed={tab===name} key={name} style={{
        ...button,
        background:tab===name?teal:'#fff',
        color:tab===name?'#fff':navy,
@@ -365,7 +365,7 @@ export default function ProcurementPage(){
        c=>c.status==='ACTIVE'&&new Date(c.endsAt)>new Date()
       ).length]
      ].map(([label,value])=>
-      <div key={label} style={panel}>
+      <div data-wf-u2-panel="true" key={label} style={panel}>
        <div style={{fontSize:13,color:'#64748b'}}>{label}</div>
        <strong style={{fontSize:28,color:navy}}>{value}</strong>
       </div>
@@ -384,7 +384,7 @@ export default function ProcurementPage(){
     }
 
     {tab==='Requisitions'&&<>
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
       <h2>Create purchase requisition</h2>
 
       <div style={fieldGrid}>
@@ -474,7 +474,7 @@ export default function ProcurementPage(){
       </button>
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
       <h2>Purchase requisition register</h2>
 
       <DataTable headers={[
@@ -544,7 +544,7 @@ export default function ProcurementPage(){
     </>}
 
     {tab==='Suppliers'&&<>
-     {session.canManageCommercial&&<section style={panel}>
+     {session.canManageCommercial&&<section data-wf-u2-panel="true" style={panel}>
       <h2>Register supplier</h2>
       <div style={fieldGrid}>
        {['code','name','phone','email'].map(key=>
@@ -569,7 +569,7 @@ export default function ProcurementPage(){
       </button>
      </section>}
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
       <h2>Supplier commercial register</h2>
       <DataTable headers={[
        'Code','Supplier','Category','Payment days',
@@ -590,7 +590,7 @@ export default function ProcurementPage(){
       ])}/>
      </section>
 
-     {profile&&<section style={panel}>
+     {profile&&<section data-wf-u2-panel="true" style={panel}>
       <h2>Commercial profile: {profile.name}</h2>
 
       <div style={fieldGrid}>
@@ -642,7 +642,7 @@ export default function ProcurementPage(){
     </>}
 
     {tab==='Rate contracts'&&<>
-     {session.canManageCommercial&&<section style={panel}>
+     {session.canManageCommercial&&<section data-wf-u2-panel="true" style={panel}>
       <h2>Create rate contract</h2>
 
       <div style={fieldGrid}>
@@ -720,7 +720,7 @@ export default function ProcurementPage(){
       </div>
      </section>}
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
       <h2>Rate contract register</h2>
       <DataTable headers={[
        'Code','Supplier','Version','Validity','Tiers','Status','Action'
@@ -754,7 +754,7 @@ export default function ProcurementPage(){
      </section>
     </>}
 
-    {tab==='Reorder'&&<section style={panel}>
+    {tab==='Reorder'&&<section data-wf-u2-panel="true" style={panel}>
      <h2>Size-level reorder recommendations</h2>
      <p>Review suggested quantities before creating a requisition.</p>
 
@@ -821,7 +821,7 @@ export default function ProcurementPage(){
      </button>
     </section>}
 
-    {tab==='Scorecards'&&<section style={panel}>
+    {tab==='Scorecards'&&<section data-wf-u2-panel="true" style={panel}>
      <h2>Supplier performance evidence</h2>
 
      <DataTable headers={[

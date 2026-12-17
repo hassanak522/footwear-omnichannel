@@ -14,7 +14,7 @@ const panel:React.CSSProperties={
 
 const grid:React.CSSProperties={
  display:'grid',
- gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',
+ gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,210px),1fr))",
  gap:14
 };
 
@@ -119,11 +119,11 @@ function Table({
  onSelect?:(row:Row)=>void
 }){
 
- return <div style={{overflowX:'auto'}}>
+ return <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
   {!rows.length&&<p>No records available.</p>}
 
-  {!!rows.length&&<table style={{
+  {!!rows.length&&<table data-wf-u2-table="true" style={{
    width:'100%',
    borderCollapse:'collapse',
    fontSize:13
@@ -437,7 +437,7 @@ function GovernanceWorkspace({
 
  return <>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
 
    <h2>Expense governance and financial controls</h2>
 
@@ -467,7 +467,7 @@ function GovernanceWorkspace({
 
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
 
    <h2>Monthly expense reporting and budgets</h2>
 
@@ -531,7 +531,7 @@ function GovernanceWorkspace({
 
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
 
    <h2>Create governance proposal</h2>
 
@@ -754,7 +754,7 @@ function GovernanceWorkspace({
 
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
 
    <h2>Governance proposal register</h2>
 
@@ -773,7 +773,7 @@ function GovernanceWorkspace({
 
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
 
    <h2>Independent approval and posting</h2>
 
@@ -950,7 +950,7 @@ function GovernanceWorkspace({
 
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
 
    <h2>Posted expense reversals</h2>
 
@@ -1333,7 +1333,7 @@ export default function ExpensesPage(){
 
  }
 
- return <main style={{
+ return <main data-wf-u2-page="admin/expenses" style={{
   background:'#f8fafc',
   color:'#0f172a',
   minHeight:'100vh',
@@ -1341,9 +1341,9 @@ export default function ExpensesPage(){
   fontFamily:'Arial,sans-serif'
  }}>
 
-  <div style={{maxWidth:1500,margin:'0 auto'}}>
+  <div data-wf-u2-container="true" style={{maxWidth:1500,margin:'0 auto'}}>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" data-wf-u2-heading="true" style={panel}>
 
     <a href="/admin" style={{color:'#0f766e'}}>
      Return to administration
@@ -1362,7 +1362,7 @@ export default function ExpensesPage(){
 
     }
 
-    <h1>Expenses and Petty Cash</h1>
+    <h1 data-wf-u2-title="true">Expenses and Petty Cash</h1>
 
     <p style={{color:'#64748b'}}>
      Controlled operating expenses, cash funding,
@@ -1495,7 +1495,7 @@ export default function ExpensesPage(){
 
      ].map(([name,value])=>
 
-      <div key={String(name)} style={panel}>
+      <div data-wf-u2-panel="true" key={String(name)} style={panel}>
 
        <div style={{color:'#64748b',fontSize:13}}>
         {name}
@@ -1511,7 +1511,7 @@ export default function ExpensesPage(){
 
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <div style={{
       display:'flex',
@@ -1527,7 +1527,7 @@ export default function ExpensesPage(){
        'Governance'
       ].map(name=>
 
-       <button
+       <button data-wf-u2-tab="true" data-wf-u2-active={tab===name} aria-pressed={tab===name}
         key={name}
         style={{
          ...button,
@@ -1544,7 +1544,7 @@ export default function ExpensesPage(){
 
     </section>
 
-    {tab==='Overview'&&<section style={panel}>
+    {tab==='Overview'&&<section data-wf-u2-panel="true" style={panel}>
 
      <h2>Financial overview</h2>
 
@@ -1572,7 +1572,7 @@ export default function ExpensesPage(){
 
     </section>}
 
-    {tab==='New request'&&<section style={panel}>
+    {tab==='New request'&&<section data-wf-u2-panel="true" style={panel}>
 
      <h2>New financial request</h2>
 
@@ -1747,7 +1747,7 @@ export default function ExpensesPage(){
 
     {tab==='Requests'&&<>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Expense and cash movement register</h2>
 
@@ -1781,7 +1781,7 @@ export default function ExpensesPage(){
 
      </section>
 
-     {selected&&<section style={panel}>
+     {selected&&<section data-wf-u2-panel="true" style={panel}>
 
       <h2>Selected financial request</h2>
 
@@ -1967,7 +1967,7 @@ export default function ExpensesPage(){
 
     {tab==='Cash reconciliation'&&<>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Physical petty cash count</h2>
 
@@ -2039,7 +2039,7 @@ export default function ExpensesPage(){
 
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Posted monetary cash adjustments</h2>
 

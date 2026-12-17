@@ -15,7 +15,7 @@ const panel:React.CSSProperties={
 
 const grid:React.CSSProperties={
  display:'grid',
- gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',
+ gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,210px),1fr))",
  gap:14
 };
 
@@ -261,45 +261,45 @@ export default function HrWorkspace(){
 
  }
 
- return <main style={{
+ return <main data-wf-u2-page="admin/hr" style={{
   maxWidth:1500,
   margin:'0 auto',
   padding:24,
   color:'#172b3a'
  }}>
 
-  <header style={{
+  <header data-wf-u2-heading="true" style={{
    ...panel,
    background:'#172b3a',
    color:'#fff'
   }}>
 
-   <a href="/admin" style={{color:'#99f6e4'}}>
+   <a data-wf-u2-light-text="true" href="/admin" style={{color:'#99f6e4'}}>
     Return to administration
    </a>
 
-   <h1 style={{marginBottom:6}}>
+   <h1 data-wf-u2-title="true" style={{marginBottom:6}}>
     Human Resources
    </h1>
 
-   <p style={{color:'#cbd5e1'}}>
+   <p data-wf-u2-light-text="true" style={{color:'#cbd5e1'}}>
     Walkify workforce management and employee administration
    </p>
 
    <p style={{display:'flex',gap:18,flexWrap:'wrap'}}>
-    <a style={{color:'#99f6e4'}} href="/admin/hr/lifecycle">
+    <a data-wf-u2-light-text="true" style={{color:'#99f6e4'}} href="/admin/hr/lifecycle">
      Recruitment and lifecycle
     </a>
-    <a style={{color:'#99f6e4',marginRight:16}} href="/admin/hr/workforce">
+    <a data-wf-u2-light-text="true" style={{color:'#99f6e4',marginRight:16}} href="/admin/hr/workforce">
  Workforce Management
 </a>
-<a href="/admin/hr/payroll" style={{color:'#99f6e4',marginRight:16}}>
+<a data-wf-u2-light-text="true" href="/admin/hr/payroll" style={{color:'#99f6e4',marginRight:16}}>
  Salary &amp; Payroll
 </a>
-<a style={{color:'#99f6e4'}} href="/admin/hr/administration">
+<a data-wf-u2-light-text="true" style={{color:'#99f6e4'}} href="/admin/hr/administration">
      Workforce administration
     </a>
-    <a style={{color:'#99f6e4'}} href="/admin/hr/login">
+    <a data-wf-u2-light-text="true" style={{color:'#99f6e4'}} href="/admin/hr/login">
      HR sign-in
     </a>
    </p>
@@ -322,7 +322,7 @@ export default function HrWorkspace(){
    {message}
   </section>}
 
-  {!session?<section style={panel}>
+  {!session?<section data-wf-u2-panel="true" style={panel}>
 
    <h2>HR authorization required</h2>
 
@@ -350,7 +350,7 @@ export default function HrWorkspace(){
      ).length],
      ['Departments',organization.departments?.length??0]
     ].map(([label,value])=>
-     <section key={String(label)} style={panel}>
+     <section data-wf-u2-panel="true" key={String(label)} style={panel}>
       <div style={{color:'#64748b',fontSize:13}}>
        {label}
       </div>
@@ -373,7 +373,7 @@ export default function HrWorkspace(){
      'Organization',
      'Employment history'
     ].map(name=>
-     <button key={name}
+     <button data-wf-u2-tab="true" data-wf-u2-active={tab===name} aria-pressed={tab===name} key={name}
       onClick={()=>setTab(name)}
       style={{
        ...button,
@@ -392,7 +392,7 @@ export default function HrWorkspace(){
 
    </nav>
 
-   {tab==='Employees'&&<section style={panel}>
+   {tab==='Employees'&&<section data-wf-u2-panel="true" style={panel}>
 
     <h2>Employee directory</h2>
 
@@ -448,9 +448,9 @@ export default function HrWorkspace(){
      Filters and export apply to the loaded register.
     </p>}
 
-    <div style={{overflowX:'auto'}}>
+    <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-     <table style={{
+     <table data-wf-u2-table="true" style={{
       width:'100%',
       borderCollapse:'collapse',
       fontSize:13
@@ -529,7 +529,7 @@ export default function HrWorkspace(){
 
    </section>}
 
-   {tab==='Employee form'&&<section style={panel}>
+   {tab==='Employee form'&&<section data-wf-u2-panel="true" style={panel}>
 
     <h2>{editing?'Edit employee':'Register employee'}</h2>
 
@@ -712,7 +712,7 @@ export default function HrWorkspace(){
 
    {tab==='Organization'&&<>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>Departments</h2>
 
@@ -761,7 +761,7 @@ export default function HrWorkspace(){
 
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>Designations</h2>
 
@@ -821,7 +821,7 @@ export default function HrWorkspace(){
 
    </>}
 
-   {tab==='Employment history'&&canViewHistory&&<section style={panel}>
+   {tab==='Employment history'&&canViewHistory&&<section data-wf-u2-panel="true" style={panel}>
 
     <h2>Employment history {historyName&&'- '+historyName}</h2>
 

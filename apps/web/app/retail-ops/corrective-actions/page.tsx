@@ -191,10 +191,10 @@ export default function CorrectiveActionsPage(){
  );
 
  return (
-  <main className="wf-ui-corrective-actions">
-   <div className="wf-ui-heading">
+  <main data-wf-u2-page="retail-ops/corrective-actions" className="wf-ui-corrective-actions">
+   <div data-wf-u2-heading="true" className="wf-ui-heading">
     <div className="wf-ui-eyebrow">Retail accountability</div>
-    <h1>Corrective Actions</h1>
+    <h1 data-wf-u2-title="true">Corrective Actions</h1>
    </div>
    <p><a className="wf-ui-text-link" href="/retail-ops">Back to retail operations</a></p>
    <p>Review assigned corrective work and record completion evidence.</p>

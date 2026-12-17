@@ -34,7 +34,7 @@ const button={
 
 const grid={
  display:'grid',
- gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',
+ gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,220px),1fr))",
  gap:14
 };
 
@@ -198,7 +198,7 @@ function PayrollWorkspaceContent(){
  const rows:Row[]=register?.run?.employees||[];
  const slip=rows.find(r=>r.id===selectedSlip);
 
- return <main style={{
+ return <main data-wf-u2-page="admin/hr/payroll" style={{
   padding:24,
   maxWidth:1500,
   margin:'auto'
@@ -226,7 +226,7 @@ function PayrollWorkspaceContent(){
    HR administration
   </a>
 
-  <h1>Salary & Payroll Management</h1>
+  <h1 data-wf-u2-title="true">Salary & Payroll Management</h1>
 
   <div style={{
    ...panel,
@@ -259,7 +259,7 @@ function PayrollWorkspaceContent(){
     'Adjustments',
     'Calculate payroll',
     'Payroll register'
-   ].map(t=><button
+   ].map(t=><button data-wf-u2-tab="true" data-wf-u2-active={tab===t} aria-pressed={tab===t}
     key={t}
     style={{
      ...button,
@@ -275,7 +275,7 @@ function PayrollWorkspaceContent(){
     ['Salary revisions',structures.length],
     ['Payroll periods',periods.length],
     ['Draft calculations',runs.length]
-   ].map(([label,value])=><article
+   ].map(([label,value])=><article data-wf-u2-panel="true"
     key={label}
     style={panel}
    >
@@ -286,7 +286,7 @@ function PayrollWorkspaceContent(){
 
   {tab==='Salary structures'&&<>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
     <h2>Create compensation revision</h2>
 
     <div style={grid}>
@@ -363,7 +363,7 @@ function PayrollWorkspaceContent(){
     >Save salary revision</button>
    </section>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
     <h2>Compensation history</h2>
 
     {structures.map(s=><article
@@ -386,7 +386,7 @@ function PayrollWorkspaceContent(){
    </section>
   </>}
 
-  {tab==='Payroll periods'&&<section style={panel}>
+  {tab==='Payroll periods'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Monthly payroll periods</h2>
 
    <input
@@ -414,7 +414,7 @@ function PayrollWorkspaceContent(){
 
   {tab==='Adjustments'&&<>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
     <h2>Request additional earning or deduction</h2>
 
     <div style={grid}>
@@ -472,7 +472,7 @@ function PayrollWorkspaceContent(){
     >Submit adjustment request</button>
    </section>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
     <h2>Independent adjustment review</h2>
 
     {requests.map(r=>{
@@ -519,7 +519,7 @@ function PayrollWorkspaceContent(){
    </section>
   </>}
 
-  {tab==='Calculate payroll'&&<section style={panel}>
+  {tab==='Calculate payroll'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Generate draft payroll</h2>
 
    {periodSelect}
@@ -547,7 +547,7 @@ function PayrollWorkspaceContent(){
 
   {tab==='Payroll register'&&<>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
     <h2>Versioned payroll register</h2>
 
     <select
@@ -581,7 +581,7 @@ function PayrollWorkspaceContent(){
       ['Gross earnings',register.totals.grossPaisa],
       ['Deductions',register.totals.deductionPaisa],
       ['Draft net salary',register.totals.netPaisa]
-     ].map(([label,value])=><article
+     ].map(([label,value])=><article data-wf-u2-panel="true"
       key={label}
       style={panel}
      >
@@ -590,8 +590,8 @@ function PayrollWorkspaceContent(){
      </article>)}
     </section>
 
-    <section style={{...panel,overflowX:'auto'}}>
-     <table style={{
+    <section data-wf-u2-tablewrap="true" style={{...panel,overflowX:'auto'}}>
+     <table data-wf-u2-table="true" style={{
       width:'100%',
       borderCollapse:'collapse'
      }}>
@@ -626,7 +626,7 @@ function PayrollWorkspaceContent(){
     </section>
    </>}
 
-   {slip&&<section id="payroll-slip" style={panel}>
+   {slip&&<section data-wf-u2-panel="true" id="payroll-slip" style={panel}>
 
     <h2>Walkify - Draft Payslip</h2>
     <p>Not approved for payment</p>

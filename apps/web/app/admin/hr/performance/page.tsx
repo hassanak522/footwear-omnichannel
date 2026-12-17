@@ -5,13 +5,13 @@ import PerformanceWorkspace from './PerformanceWorkspace';
 export default function PerformanceManagementPage(){
 
  return (
-  <main style={{
+  <main data-wf-u2-page="admin/hr/performance" style={{
    minHeight:'100vh',
    background:'#f1f5f9',
    padding:24
   }}>
 
-   <div style={{
+   <div data-wf-u2-container="true" style={{
     maxWidth:1400,
     margin:'0 auto'
    }}>

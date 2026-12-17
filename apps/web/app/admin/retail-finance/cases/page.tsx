@@ -275,7 +275,7 @@ export default function RetailCaseworkPage(){
   marginBottom:20
  };
 
- return <main style={{
+ return <main data-wf-u2-page="admin/retail-finance/cases" style={{
   maxWidth:1300,
   margin:"0 auto",
   padding:20,
@@ -297,7 +297,7 @@ export default function RetailCaseworkPage(){
  WALKIFY / FINANCE
 </div>
 
-<h1 style={{
+<h1 data-wf-u2-title="true" style={{
  color:"#104c72",
  fontSize:28,
  margin:"8px 0 14px"
@@ -321,7 +321,7 @@ export default function RetailCaseworkPage(){
    Case resolution does not change financial records.
   </p>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <h2 style={{color:"#104c72"}}>Investigation Register</h2>
    <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
     <select
@@ -373,8 +373,8 @@ export default function RetailCaseworkPage(){
 
 <p>Showing {rows.length} of {total} cases</p>
 
-   <div style={{overflowX:"auto"}}>
-    <table style={{width:"100%",textAlign:"left"}}>
+   <div data-wf-u2-tablewrap="true" style={{overflowX:"auto"}}>
+    <table data-wf-u2-table="true" style={{width:"100%",textAlign:"left"}}>
      <thead><tr>
       {["Case","Branch","Source","Status","Summary","Action"]
        .map(x=><th key={x} style={{padding:8}}>{x}</th>)}
@@ -397,7 +397,7 @@ export default function RetailCaseworkPage(){
    </div>
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <h2 style={{color:"#104c72"}}>Create Investigation</h2>
    <p>Select the relevant branch above before creating a case.</p>
    <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
@@ -434,7 +434,7 @@ export default function RetailCaseworkPage(){
    </div>
   </section>
 
-  {selected&&<section style={panel}>
+  {selected&&<section data-wf-u2-panel="true" style={panel}>
    <h2 style={{color:"#104c72"}}>Investigation Details</h2>
    <p><strong>Case:</strong> {selected.id}</p>
    <p><strong>Status:</strong> {statusName(selected.status)}</p>

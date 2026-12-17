@@ -67,7 +67,7 @@ export default function CostingNavigation(){
 
  return (
 
-  <nav
+  <nav data-wf-u2-redundant-nav="true"
    aria-label="Inventory costing navigation"
    style={{
     display:'flex',

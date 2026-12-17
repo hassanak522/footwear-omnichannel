@@ -161,10 +161,10 @@ export default function FinanceCaseworkPage(){
   }
   const th={padding:9,textAlign:"left" as const,borderBottom:"1px solid #ccc"};
   const td={padding:9,borderBottom:"1px solid #e4e4e4",verticalAlign:"top" as const};
-  return <main style={{maxWidth:1150,margin:"28px auto",padding:24,fontFamily:"system-ui"}}>
+  return <main data-wf-u2-page="admin/finance-casework" style={{maxWidth:1150,margin:"28px auto",padding:24,fontFamily:"system-ui"}}>
 
 
-    <header style={{marginBottom:20}}>
+    <header data-wf-u2-heading="true" style={{marginBottom:20}}>
   <div style={{
     color:"#ef3321",
     fontSize:12,
@@ -173,7 +173,7 @@ export default function FinanceCaseworkPage(){
   }}>
     WALKIFY / FINANCE
   </div>
-  <h1 style={{
+  <h1 data-wf-u2-title="true" style={{
     color:"#104c72",
     fontSize:28,
     margin:"8px 0"
@@ -270,11 +270,11 @@ export default function FinanceCaseworkPage(){
         <button disabled={loading} onClick={createCase}>Open case</button>
       </div>
     </section>
-    <section style={{marginTop:25,overflowX:"auto"}}>
+    <section data-wf-u2-tablewrap="true" style={{marginTop:25,overflowX:"auto"}}>
       <h2 style={{color:"#104c72"}}>Investigation Register</h2>
       <label>Note for status change<textarea value={note} maxLength={1000}
         onChange={e=>setNote(e.target.value)} style={{display:"block",width:"100%",maxWidth:650,minHeight:65}}/></label>
-      <table style={{width:"100%",borderCollapse:"collapse"}}>
+      <table data-wf-u2-table="true" style={{width:"100%",borderCollapse:"collapse"}}>
         <thead><tr>{["Case","Status","Settlement","History","Actions"].map(h=><th key={h} style={th}>{h}</th>)}</tr></thead>
         <tbody>{cases.map(c=><tr key={c.id}>
           <td style={td}>{c.summary}<div style={{fontSize:12}}>{c.id}</div></td>
@@ -292,9 +292,9 @@ export default function FinanceCaseworkPage(){
       </table>
       {truncated.cases&&<p role="alert">Case list truncated. Not a complete export.</p>}
     </section>
-    <section style={{marginTop:25,overflowX:"auto"}}>
+    <section data-wf-u2-tablewrap="true" style={{marginTop:25,overflowX:"auto"}}>
       <h2 style={{color:"#104c72"}}>Supplier Invoice Records</h2>
-      <table style={{width:"100%",borderCollapse:"collapse"}}>
+      <table data-wf-u2-table="true" style={{width:"100%",borderCollapse:"collapse"}}>
         <thead><tr>{["Invoice","Date","Invoice amount","Reviewed evidence","Remaining"].map(h=><th key={h} style={th}>{h}</th>)}</tr></thead>
         <tbody>{invoices.map(i=><tr key={i.invoiceId}>
           {[i.invoiceNumber,i.invoiceDate,i.invoiceAmount,i.staffVerifiedEvidence,i.remainingAgainstEvidence]

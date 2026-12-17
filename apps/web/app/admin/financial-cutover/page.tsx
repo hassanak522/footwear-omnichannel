@@ -151,14 +151,14 @@ export default function FinancialCutover(){
   !busy&&reference.trim().length>=3&&
   note.trim().length>=20;
 
- return <main style={{
+ return <main data-wf-u2-page="admin/financial-cutover" style={{
   padding:24,
   color:'#0f172a',
   background:'#f8fafc',
   minHeight:'100vh'
  }}>
 
-  <h1>Financial Cutover Governance</h1>
+  <h1 data-wf-u2-title="true">Financial Cutover Governance</h1>
         <a
           href="/admin/financial-reconciliation"
           className="block text-sm text-blue-600 underline"
@@ -176,7 +176,7 @@ export default function FinancialCutover(){
    Financial statements
   </a>
 
-  <section style={box}>
+  <section data-wf-u2-panel="true" style={box}>
 
    <h2>Location and evidence</h2>
 
@@ -231,7 +231,7 @@ export default function FinancialCutover(){
 
   </section>
 
-  <section style={box}>
+  <section data-wf-u2-panel="true" style={box}>
 
    <h2>Opening balance declarations</h2>
 
@@ -255,7 +255,7 @@ export default function FinancialCutover(){
 
   </section>
 
-  <section style={box}>
+  <section data-wf-u2-panel="true" style={box}>
 
    <h2>Historical economic events</h2>
 
@@ -278,7 +278,7 @@ export default function FinancialCutover(){
 
   {['OPENING','HISTORICAL'].map(kind=>
 
-   <section style={box} key={kind}>
+   <section data-wf-u2-panel="true" style={box} key={kind}>
 
     <h2>{kind} decision register</h2>
 
@@ -335,7 +335,7 @@ export default function FinancialCutover(){
 
   )}
 
-  <section style={box}>
+  <section data-wf-u2-panel="true" style={box}>
 
    <h2>Financial activation restrictions</h2>
 

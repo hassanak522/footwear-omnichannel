@@ -115,7 +115,7 @@ export default function ItemClassifications(){
   background:'#fff'
  };
 
- return <main style={{
+ return <main data-wf-u2-page="admin/item-classifications" style={{
   minHeight:'100vh',
   background:'#f5f7fa',
   color:'#172b3a',
@@ -127,12 +127,12 @@ export default function ItemClassifications(){
    Back to HQ
   </a>
 
-  <h1>Product Classification</h1>
+  <h1 data-wf-u2-title="true">Product Classification</h1>
   <p>Manage trade and operational item classifications.</p>
 
   <section style={{
    display:'grid',
-   gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',
+   gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,150px),1fr))",
    gap:12,
    marginBottom:20
   }}>
@@ -142,7 +142,7 @@ export default function ItemClassifications(){
     ['Non-trade products',rows.filter(r=>!r.tradeEligible).length],
     ['Inactive products',rows.filter(r=>!r.active).length]
    ].map(([label,value])=>
-    <div key={label} style={panel}>
+    <div data-wf-u2-panel="true" key={label} style={panel}>
      <small>{label}</small>
      <h2 style={{marginBottom:0}}>{value}</h2>
     </div>
@@ -157,7 +157,7 @@ export default function ItemClassifications(){
    {success}
   </p>}
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
     <input
      style={field}
@@ -183,8 +183,8 @@ export default function ItemClassifications(){
 
    <p>{filtered.length} products</p>
 
-   <div style={{overflowX:'auto'}}>
-    <table style={{width:'100%',borderCollapse:'collapse'}}>
+   <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
+    <table data-wf-u2-table="true" style={{width:'100%',borderCollapse:'collapse'}}>
      <thead>
       <tr>
        {['Product','Classification','Variants','Status',

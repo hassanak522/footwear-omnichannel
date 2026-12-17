@@ -565,21 +565,21 @@ export default function BusinessIntelligence(){
 
  if(!ready){
 
-  return <main className={styles.shell}>
-   <section className={styles.panel}>
-    <h1>Business Intelligence</h1>
+  return <main data-wf-u2-page="admin/business-intelligence" className={styles.shell}>
+   <section data-wf-u2-panel="true" data-wf-u2-heading="true" className={styles.panel}>
+    <h1 data-wf-u2-title="true">Business Intelligence</h1>
     <p>{error||'Verifying reporting permissions...'}</p>
     <a href="/admin/finance-login">Sign in</a>
    </section>
   </main>;
  }
 
- return <main className={styles.shell}>
+ return <main data-wf-u2-page="admin/business-intelligence" className={styles.shell}>
 
-  <header className={styles.header}>
+  <header data-wf-u2-heading="true" className={styles.header}>
    <div>
     <small>WALKIFY</small>
-    <h1>Business Intelligence</h1>
+    <h1 data-wf-u2-title="true">Business Intelligence</h1>
     <p>Enterprise reporting and operational analytics</p>
    </div>
 
@@ -606,7 +606,7 @@ export default function BusinessIntelligence(){
    )}
   </nav>
 
-  <section className={styles.panel}>
+  <section data-wf-u2-panel="true" className={styles.panel}>
    <h2>Report filters</h2>
 
    <div className={styles.filters}>
@@ -724,7 +724,7 @@ export default function BusinessIntelligence(){
   </div>}
 
   {!report&&!busy&&!error&&
-   <section className={styles.panel}>
+   <section data-wf-u2-panel="true" className={styles.panel}>
     Select report filters and generate the report.
    </section>}
 
@@ -759,7 +759,7 @@ export default function BusinessIntelligence(){
 
    {area==='retail'&&
     report.tables.branchPerformance?.length>0&&
-    <section className={styles.panel}>
+    <section data-wf-u2-panel="true" className={styles.panel}>
      <h2>Branch net sales before returns</h2>
 
      {report.tables.branchPerformance.map((row,index)=>{
@@ -787,7 +787,7 @@ export default function BusinessIntelligence(){
 
     </section>}
 
-   <section className={styles.panel}>
+   <section data-wf-u2-panel="true" className={styles.panel}>
 
     <div className={styles.toolbar}>
      <h2>Detailed reporting registers</h2>
@@ -828,8 +828,8 @@ export default function BusinessIntelligence(){
      </span>
     </div>
 
-    <div className={styles.tableWrap}>
-     <table>
+    <div data-wf-u2-tablewrap="true" className={styles.tableWrap}>
+     <table data-wf-u2-table="true">
       <thead><tr>
        {columns.map(key=>
         <th key={key}>{human(key)}</th>
@@ -878,7 +878,7 @@ export default function BusinessIntelligence(){
 
    </section>
 
-   <section className={styles.panel}>
+   <section data-wf-u2-panel="true" className={styles.panel}>
     <h2>Reporting basis and limitations</h2>
     <ul>
      {report.notes.map((note,index)=>

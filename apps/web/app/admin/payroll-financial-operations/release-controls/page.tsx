@@ -280,7 +280,7 @@ export default function PayrollReleaseControls(){
 
  return (
 
-  <main style={{
+  <main data-wf-u2-page="admin/payroll-financial-operations/release-controls" style={{
    maxWidth:1100,
    margin:'0 auto',
    padding:24
@@ -290,7 +290,7 @@ export default function PayrollReleaseControls(){
     Back to payroll financial operations
    </a>
 
-   <h1 style={{fontSize:28,marginTop:20}}>
+   <h1 data-wf-u2-title="true" style={{fontSize:28,marginTop:20}}>
     Financial release and collection controls
    </h1>
 

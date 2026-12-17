@@ -11,7 +11,7 @@ const panel:React.CSSProperties={
 
 const grid:React.CSSProperties={
  display:'grid',
- gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',
+ gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,180px),1fr))",
  gap:12,alignItems:'end'
 };
 
@@ -172,18 +172,18 @@ export default function ResolutionWorkspace(){
   </option>)}
  </select>;
 
- return <main style={{
+ return <main data-wf-u2-page="admin/hr/workforce/resolution" style={{
   padding:24,background:'#f1f5f9',
   minHeight:'100vh',color:'#172b3a'
  }}>
-  <section style={{...panel,background:'#123344',color:'#fff'}}>
-   <a href="/admin/hr/workforce" style={{color:'#99f6e4'}}>
+  <section data-wf-u2-heading="true" style={{...panel,background:'#123344',color:'#fff'}}>
+   <a data-wf-u2-light-text="true" href="/admin/hr/workforce" style={{color:'#99f6e4'}}>
     Workforce management
    </a>
-   <h1>Leave and Attendance Resolution</h1>
+   <h1 data-wf-u2-title="true">Leave and Attendance Resolution</h1>
 {cancelledStatusError&&<p role="alert">{cancelledStatusError}</p>}
 <div style={{marginBottom:14}}>
- <a href="/admin/hr/workforce/leave-cancellation"
+ <a data-wf-u2-light-text="true" href="/admin/hr/workforce/leave-cancellation"
   style={{color:'#99f6e4'}}>
   Approved Leave Cancellation
  </a>
@@ -191,7 +191,7 @@ export default function ResolutionWorkspace(){
    <p>Leave allocations, independent approvals and attendance exceptions</p>
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <Field label="Working date">
     <input type="date" style={field} value={date}
      onChange={e=>setDate(e.target.value)}/>
@@ -200,7 +200,7 @@ export default function ResolutionWorkspace(){
    <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:16}}>
     {['Leave policies','Entitlements','Leave applications',
       'Attendance exceptions','Approval history'].map(t=>
-     <button key={t} style={{
+     <button data-wf-u2-tab="true" data-wf-u2-active={tab===t} aria-pressed={tab===t} key={t} style={{
       ...button,background:tab===t?'#0f766e':'#475569'
      }} onClick={()=>setTab(t)}>{t}</button>
     )}
@@ -210,7 +210,7 @@ export default function ResolutionWorkspace(){
    {notice&&<p role="status" style={{color:'#166534'}}>{notice}</p>}
   </section>
 
-  {tab==='Leave policies'&&<section style={panel}>
+  {tab==='Leave policies'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Leave types</h2>
 
    {data.canConfigure&&<div style={grid}>
@@ -240,7 +240,7 @@ export default function ResolutionWorkspace(){
    </p>)}
   </section>}
 
-  {tab==='Entitlements'&&<section style={panel}>
+  {tab==='Entitlements'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Annual leave allocations - {data.year}</h2>
 
    {data.canManage&&<div style={grid}>
@@ -274,7 +274,7 @@ export default function ResolutionWorkspace(){
    })}
   </section>}
 
-  {tab==='Leave applications'&&<section style={panel}>
+  {tab==='Leave applications'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Submit leave application</h2>
    <p>Leave is currently counted in calendar days.</p>
 
@@ -326,7 +326,7 @@ export default function ResolutionWorkspace(){
    })}
   </section>}
 
-  {tab==='Attendance exceptions'&&<section style={panel}>
+  {tab==='Attendance exceptions'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Attendance resolution requests</h2>
 
    <div style={grid}>
@@ -424,7 +424,7 @@ export default function ResolutionWorkspace(){
    })}
   </section>}
 
-  {tab==='Approval history'&&<section style={panel}>
+  {tab==='Approval history'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Leave decision history</h2>
    {leaveDecisions.map(d=><article key={d.id}>
     <p>{d.decision} - {d.reason}</p>

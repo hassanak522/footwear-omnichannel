@@ -235,13 +235,13 @@ export default function PaymentsPage(){
   ]:[];
 
   return (
-    <main style={{
+    <main data-wf-u2-page="admin/finance-reconciliation" style={{
       maxWidth:1180,
       margin:"0 auto",
       padding:"28px 20px 48px",
       fontFamily:"system-ui"
     }}>
-      <h1 style={{
+      <h1 data-wf-u2-title="true" style={{
         color:"#104c72",
         fontSize:28,
         margin:"0 0 8px"
@@ -336,12 +336,12 @@ export default function PaymentsPage(){
           <div style={{
             display:"grid",
             gridTemplateColumns:
-              "repeat(auto-fit,minmax(220px,1fr))",
+              "repeat(auto-fit,minmax(min(100%,220px),1fr))",
             gap:12,
             margin:"22px 0"
           }}>
             {cards.map(card=>(
-              <div key={card.label} style={panel}>
+              <div data-wf-u2-panel="true" key={card.label} style={panel}>
                 <div style={{
                   color:"#64748b",
                   fontSize:13
@@ -368,7 +368,7 @@ export default function PaymentsPage(){
             ))}
           </div>
 
-          <section style={panel}>
+          <section data-wf-u2-panel="true" style={panel}>
             <div style={{
               display:"flex",
               justifyContent:"space-between",
@@ -392,8 +392,8 @@ export default function PaymentsPage(){
               </button>
             </div>
 
-            <div style={{overflowX:"auto"}}>
-              <table style={{
+            <div data-wf-u2-tablewrap="true" style={{overflowX:"auto"}}>
+              <table data-wf-u2-table="true" style={{
                 width:"100%",
                 borderCollapse:"collapse",
                 fontSize:13

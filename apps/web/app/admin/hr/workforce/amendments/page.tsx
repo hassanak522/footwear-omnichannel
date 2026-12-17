@@ -127,21 +127,21 @@ export default function WorkforceAmendments(){
   e=>e.id===entitlementId
  );
 
- return <main style={{
+ return <main data-wf-u2-page="admin/hr/workforce/amendments" style={{
   padding:24,background:'#f1f5f9',
   color:'#172b3a',minHeight:'100vh'
  }}>
-  <section style={{
+  <section data-wf-u2-heading="true" style={{
    ...panel,background:'#123344',color:'#fff'
   }}>
-   <a href="/admin/hr/workforce" style={{color:'#99f6e4'}}>
+   <a data-wf-u2-light-text="true" href="/admin/hr/workforce" style={{color:'#99f6e4'}}>
     Workforce management
    </a>
-   <h1>Workforce Amendments</h1>
+   <h1 data-wf-u2-title="true">Workforce Amendments</h1>
    <p>Controlled changes with permanent revision history</p>
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <label>Workplace
     <select style={field}
      value={locationId||data.locationId||''}
@@ -158,7 +158,7 @@ export default function WorkforceAmendments(){
      'Leave entitlement amendments',
      'Revision history'
     ].map(t=>
-     <button key={t}
+     <button data-wf-u2-tab="true" data-wf-u2-active={tab===t} aria-pressed={tab===t} key={t}
       style={{
        ...button,
        background:tab===t?'#0f766e':'#475569'
@@ -178,7 +178,7 @@ export default function WorkforceAmendments(){
    {busy&&<p>Processing workforce request...</p>}
   </section>
 
-  {tab==='Roster rescheduling'&&<section style={panel}>
+  {tab==='Roster rescheduling'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Reschedule future roster</h2>
 
    <p>
@@ -232,7 +232,7 @@ export default function WorkforceAmendments(){
    </button>
   </section>}
 
-  {tab==='Leave entitlement amendments'&&<section style={panel}>
+  {tab==='Leave entitlement amendments'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Amend annual leave allocation</h2>
 
    <label>Employee entitlement
@@ -281,7 +281,7 @@ export default function WorkforceAmendments(){
    </button>
   </section>}
 
-  {tab==='Revision history'&&<section style={panel}>
+  {tab==='Revision history'&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Roster revision history</h2>
 
    {(data.rosterRevisions||[]).map((r:Row)=>

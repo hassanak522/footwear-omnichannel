@@ -24,7 +24,7 @@ const grid:React.CSSProperties={
 
  gridTemplateColumns:
 
-  'repeat(auto-fit,minmax(215px,1fr))',
+  "repeat(auto-fit,minmax(min(100%,215px),1fr))",
 
  gap:14
 
@@ -190,9 +190,9 @@ function Table({
 
  }
 
- return <div className="wf-financial-statement" style={{overflowX:"auto"}}>
+ return <div data-wf-u2-tablewrap="true" className="wf-financial-statement" style={{overflowX:"auto"}}>
 
-  <table style={{
+  <table data-wf-u2-table="true" style={{
 
    width:'100%',
 
@@ -635,7 +635,7 @@ function FinanceCompletionWorkspace({
 
   (!requiresJournal||journalId.trim());
 
- return <section style={panel}>
+ return <section data-wf-u2-panel="true" style={panel}>
 
   <h2>Financial completion and reconciliation</h2>
 
@@ -1676,7 +1676,7 @@ export default function FinancialStatementsPage(){
 
  }
 
- return <main style={{
+ return <main data-wf-u2-page="admin/financial-statements" style={{
 
   background:'#f8fafc',
 
@@ -1690,11 +1690,11 @@ export default function FinancialStatementsPage(){
 
  }}>
 
-  <div style={{maxWidth:1500,margin:'0 auto'}}>
+  <div data-wf-u2-container="true" style={{maxWidth:1500,margin:'0 auto'}}>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" data-wf-u2-heading="true" style={panel}>
 
-    <div style={{
+    <div data-wf-u2-redundant-nav="true" style={{
 
      display:'flex',
 
@@ -1720,7 +1720,7 @@ export default function FinancialStatementsPage(){
 
     </div>
 
-    <h1>Enterprise Financial Statements</h1>
+    <h1 data-wf-u2-title="true">Enterprise Financial Statements</h1>
 <p style={{marginBottom:16}}>
  <a href="/admin/financial-cutover"
     style={{color:'#2563eb',fontWeight:600}}>
@@ -1896,7 +1896,7 @@ export default function FinancialStatementsPage(){
 
    {data&&<>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>{
 
@@ -1996,7 +1996,7 @@ export default function FinancialStatementsPage(){
 
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <div style={{
 
@@ -2022,7 +2022,7 @@ export default function FinancialStatementsPage(){
 
       ].map(name=>
 
-       <button
+       <button data-wf-u2-tab="true" data-wf-u2-active={tab===name} aria-pressed={tab===name}
 
         key={name}
 
@@ -2052,7 +2052,7 @@ export default function FinancialStatementsPage(){
 
     </section>
 
-    {tab==='Overview'&&<section style={panel}>
+    {tab==='Overview'&&<section data-wf-u2-panel="true" style={panel}>
 
      <h2>Location accounting reconciliation</h2>
 
@@ -2100,7 +2100,7 @@ export default function FinancialStatementsPage(){
 
     </section>}
 
-    {tab==='Trial balance'&&<section style={panel}>
+    {tab==='Trial balance'&&<section data-wf-u2-panel="true" style={panel}>
 
      <h2>General ledger trial balance</h2>
 
@@ -2180,7 +2180,7 @@ export default function FinancialStatementsPage(){
 
     </section>}
 
-    {tab==='Profit and loss'&&<section style={panel}>
+    {tab==='Profit and loss'&&<section data-wf-u2-panel="true" style={panel}>
 
      <h2>Provisional profit and loss statement</h2>
 
@@ -2214,7 +2214,7 @@ export default function FinancialStatementsPage(){
 
     </section>}
 
-    {tab==='Balance sheet'&&<section style={panel}>
+    {tab==='Balance sheet'&&<section data-wf-u2-panel="true" style={panel}>
 
      <h2>Provisional balance sheet</h2>
 
@@ -2284,7 +2284,7 @@ export default function FinancialStatementsPage(){
 
      {scope==='enterprise'&&
 
-      <section style={panel}>
+      <section data-wf-u2-panel="true" style={panel}>
 
        Select an individual financial location to
 
@@ -2294,7 +2294,7 @@ export default function FinancialStatementsPage(){
 
      }
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Financial completion summary</h2>
 
@@ -2324,7 +2324,7 @@ export default function FinancialStatementsPage(){
 
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Financial period closing readiness</h2>
 
@@ -2378,7 +2378,7 @@ export default function FinancialStatementsPage(){
 
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Unposted economic events</h2>
 
@@ -2414,7 +2414,7 @@ export default function FinancialStatementsPage(){
 
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Unresolved accounting allocations</h2>
 
@@ -2438,7 +2438,7 @@ export default function FinancialStatementsPage(){
 
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Invalid journals</h2>
 
@@ -2502,7 +2502,7 @@ export default function FinancialStatementsPage(){
 
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Duplicate economic event identifiers</h2>
 
@@ -2526,7 +2526,7 @@ export default function FinancialStatementsPage(){
 
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Financial posting batches</h2>
 
@@ -2580,7 +2580,7 @@ export default function FinancialStatementsPage(){
 
      </section>
 
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Existing financial period locks</h2>
 

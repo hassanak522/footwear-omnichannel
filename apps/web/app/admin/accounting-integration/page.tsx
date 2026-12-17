@@ -35,7 +35,7 @@ const button:React.CSSProperties={
 
 const grid:React.CSSProperties={
  display:'grid',
- gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',
+ gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,210px),1fr))",
  gap:14
 };
 
@@ -549,7 +549,7 @@ export default function AccountingIntegrationPage(){
 
  }
 
- return <main style={{
+ return <main data-wf-u2-page="admin/accounting-integration" style={{
   background:'#f8fafc',
   color:'#0f172a',
   minHeight:'100vh',
@@ -557,11 +557,11 @@ export default function AccountingIntegrationPage(){
   fontFamily:'Arial,sans-serif'
  }}>
 
-  <div style={{maxWidth:1550,margin:'0 auto'}}>
+  <div data-wf-u2-container="true" style={{maxWidth:1550,margin:'0 auto'}}>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" data-wf-u2-heading="true" style={panel}>
 
-    <div style={{
+    <div data-wf-u2-redundant-nav="true" style={{
      display:'flex',
      gap:18,
      flexWrap:'wrap'
@@ -589,7 +589,7 @@ export default function AccountingIntegrationPage(){
 
     </div>
 
-    <h1>Enterprise Accounting Integration</h1>
+    <h1 data-wf-u2-title="true">Enterprise Accounting Integration</h1>
 
     <p>
      Consolidated operational evidence and proposed
@@ -699,7 +699,7 @@ export default function AccountingIntegrationPage(){
 
    {data&&<>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>Accounting readiness summary</h2>
 
@@ -752,7 +752,7 @@ export default function AccountingIntegrationPage(){
 
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>Existing financial journal evidence</h2>
 
@@ -780,7 +780,7 @@ export default function AccountingIntegrationPage(){
     </section>
 
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>General ledger trial balance</h2>
 
@@ -828,7 +828,7 @@ export default function AccountingIntegrationPage(){
 
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>Inventory costing reconciliation</h2>
 
@@ -856,7 +856,7 @@ export default function AccountingIntegrationPage(){
 
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>Procurement financial reconciliation</h2>
 
@@ -902,7 +902,7 @@ export default function AccountingIntegrationPage(){
     </section>
 
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>Retail returns and refund liabilities</h2>
 
@@ -962,7 +962,7 @@ export default function AccountingIntegrationPage(){
 
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>Posted retail and inventory transfer journals</h2>
 
@@ -991,7 +991,7 @@ export default function AccountingIntegrationPage(){
 
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>Unresolved procurement and valuation accounting</h2>
 
@@ -1021,7 +1021,7 @@ export default function AccountingIntegrationPage(){
 
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>Accounting review and posting register</h2>
 
@@ -1042,7 +1042,7 @@ export default function AccountingIntegrationPage(){
 
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>Economic event register</h2>
 
@@ -1113,7 +1113,7 @@ export default function AccountingIntegrationPage(){
 
     </section>
 
-    {selected&&<section style={panel}>
+    {selected&&<section data-wf-u2-panel="true" style={panel}>
 
      <h2>Accounting event inspection</h2>
 

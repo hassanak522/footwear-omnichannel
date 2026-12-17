@@ -93,13 +93,13 @@ export default function PayrollAccounts(){
   marginTop:6
  };
 
- return <main style={{
+ return <main data-wf-u2-page="admin/hr/payroll/accounts" style={{
   maxWidth:760,
   margin:'0 auto',
   padding:24
  }}>
 
-  <h1>Payroll Account Provisioning</h1>
+  <h1 data-wf-u2-title="true">Payroll Account Provisioning</h1>
 
   <p>
    Super Admin-only creation of dedicated

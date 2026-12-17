@@ -318,7 +318,7 @@ function PurchaseFinanceWorkspace(){
   whiteSpace:'nowrap'
  };
 
- return <section style={panel}>
+ return <section data-wf-u2-panel="true" style={panel}>
 
   <h2 style={{color:'#172b3a'}}>
    Purchasing & acquisition finance
@@ -331,7 +331,7 @@ function PurchaseFinanceWorkspace(){
 
   <div style={{
    display:'grid',
-   gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',
+   gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,170px),1fr))",
    gap:12,
    alignItems:'end',
    marginBottom:18
@@ -396,7 +396,7 @@ function PurchaseFinanceWorkspace(){
 
    <div style={{
     display:'grid',
-    gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',
+    gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,210px),1fr))",
     gap:12
    }}>
 
@@ -453,9 +453,9 @@ function PurchaseFinanceWorkspace(){
 
    <h3>Supplier acquisition summary</h3>
 
-   <div style={{overflowX:'auto'}}>
+   <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-    <table style={{
+    <table data-wf-u2-table="true" style={{
      width:'100%',
      borderCollapse:'collapse'
     }}>
@@ -513,12 +513,12 @@ function PurchaseFinanceWorkspace(){
     Export purchase finance CSV
    </button>
 
-   <div style={{
+   <div data-wf-u2-tablewrap="true" style={{
     overflowX:'auto',
     marginTop:12
    }}>
 
-    <table style={{
+    <table data-wf-u2-table="true" style={{
      width:'100%',
      borderCollapse:'collapse'
     }}>
@@ -763,14 +763,14 @@ export default function FinanceOperations() {
   }
 
   return (
-    <main style={{
+    <main data-wf-u2-page="admin/finance-operations" style={{
       maxWidth: 1200,
       margin: "0 auto",
       padding: "28px 20px 48px",
       fontFamily: "system-ui",
       color: "#172b4d"
     }}>
-      <header style={{ marginBottom: 24 }}>
+      <header data-wf-u2-heading="true" style={{ marginBottom: 24 }}>
         <div style={{
           color: "#ef3321",
           fontSize: 12,
@@ -780,7 +780,7 @@ export default function FinanceOperations() {
           WALKIFY / FINANCE
         </div>
 
-        <h1 style={{
+        <h1 data-wf-u2-title="true" style={{
           color: "#104c72",
           margin: "8px 0"
         }}>
@@ -796,14 +796,14 @@ export default function FinanceOperations() {
 
       <PurchaseFinanceWorkspace/>
 
-      <section style={panel}>
+      <section data-wf-u2-panel="true" style={panel}>
         <h2 style={{ color: "#104c72" }}>
           Reporting Filters
         </h2>
 
         <div style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))",
+          gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,220px),1fr))",
           gap: 18
         }}>
           <div>
@@ -934,13 +934,13 @@ export default function FinanceOperations() {
       )}
 
       {compare && (
-        <section style={panel}>
+        <section data-wf-u2-panel="true" style={panel}>
           <h2 style={{ color: "#104c72" }}>
             Branch Financial Comparison
           </h2>
 
-          <div style={{ overflowX: "auto" }}>
-            <table style={{
+          <div data-wf-u2-tablewrap="true" style={{ overflowX: "auto" }}>
+            <table data-wf-u2-table="true" style={{
               width: "100%",
               borderCollapse: "collapse"
             }}>
@@ -1027,14 +1027,14 @@ export default function FinanceOperations() {
       )}
 
       {statement && (
-        <section style={panel}>
+        <section data-wf-u2-panel="true" style={panel}>
           <h2 style={{ color: "#104c72" }}>
             Invoice Statement: {statement.invoice.invoiceNumber}
           </h2>
 
           <div style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))",
+            gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,180px),1fr))",
             gap: 12
           }}>
             {[
@@ -1068,7 +1068,7 @@ export default function FinanceOperations() {
       )}
 
       {(exceptions.length > 0 || exceptionWarning) && (
-        <section style={panel}>
+        <section data-wf-u2-panel="true" style={panel}>
           <h2 style={{ color: "#104c72" }}>
             Financial Exceptions ({exceptions.length})
           </h2>

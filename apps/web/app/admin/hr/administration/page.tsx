@@ -31,7 +31,7 @@ const button={
 
 const grid={
  display:'grid',
- gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',
+ gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,220px),1fr))",
  gap:12
 };
 
@@ -121,8 +121,8 @@ export default function WorkforceAdministration(){
  }
 
  if(!data){
-  return <main style={{padding:24}}>
-   <h1>Workforce administration</h1>
+  return <main data-wf-u2-page="admin/hr/administration" style={{padding:24}}>
+   <h1 data-wf-u2-title="true">Workforce administration</h1>
 <a
  href="/admin/hr/performance"
  style={{
@@ -177,25 +177,25 @@ export default function WorkforceAdministration(){
  }
 
  return (
-  <main style={{
+  <main data-wf-u2-page="admin/hr/administration" style={{
    minHeight:'100vh',
    padding:24,
    background:'#f1f5f9',
    color:'#0f172a'
   }}>
 
-   <header style={panel}>
-    <nav style={{display:'flex',gap:18,flexWrap:'wrap'}}>
+   <header data-wf-u2-heading="true" style={panel}>
+    <nav data-wf-u2-redundant-nav="true" style={{display:'flex',gap:18,flexWrap:'wrap'}}>
      <a href="/admin/hr">Employee management</a>
      <a href="/admin/hr/lifecycle">Recruitment and lifecycle</a>
     </nav>
 
-    <h1>Workforce administration</h1>
+    <h1 data-wf-u2-title="true">Workforce administration</h1>
     <p>Organization, employment decisions and protected records.</p>
 
     <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
      {tabs.map(name=>(
-      <button key={name}
+      <button data-wf-u2-tab="true" data-wf-u2-active={tab===name} aria-pressed={tab===name} key={name}
        disabled={busy}
        style={{
         ...button,
@@ -215,7 +215,7 @@ export default function WorkforceAdministration(){
    {message&&<p role="status" style={{color:'#047857'}}>{message}</p>}
 
    {tab==='Probation'&&(
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Formal probation review</h2>
      <div style={grid}>
       <label>Employee{employeeSelector()}</label>
@@ -259,7 +259,7 @@ export default function WorkforceAdministration(){
    )}
 
    {tab==='Organization'&&data.isAdmin&&(
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Organization administration</h2>
 
      <div style={grid}>
@@ -333,7 +333,7 @@ export default function WorkforceAdministration(){
    )}
 
    {tab==='Employment changes'&&data.isAdmin&&(
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Employment change authorization</h2>
 
      <div style={grid}>
@@ -401,7 +401,7 @@ export default function WorkforceAdministration(){
    )}
 
    {tab==='Secure documents'&&(
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Protected employee documents</h2>
 
      {!data.confidentialEnabled&&(
@@ -515,7 +515,7 @@ export default function WorkforceAdministration(){
    )}
 
    {tab==='History'&&data.isAdmin&&(
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Employment decision history</h2>
 
      {employeeSelector()}

@@ -31,7 +31,7 @@ const button={
 
 const grid={
  display:'grid',
- gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',
+ gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,200px),1fr))",
  gap:12
 };
 
@@ -162,8 +162,8 @@ export default function LifecycleWorkspace(){
  }
 
  if(!session){
-  return <main style={{padding:30}}>
-   <h1>HR lifecycle management</h1>
+  return <main data-wf-u2-page="admin/hr/lifecycle" style={{padding:30}}>
+   <h1 data-wf-u2-title="true">HR lifecycle management</h1>
    <p>{error||'Loading workspace...'}</p>
    <a href="/admin/hr/login">HR sign-in</a>
   </main>;
@@ -178,19 +178,19 @@ export default function LifecycleWorkspace(){
  ];
 
  return (
-  <main style={{
+  <main data-wf-u2-page="admin/hr/lifecycle" style={{
    padding:24,
    background:'#f1f5f9',
    minHeight:'100vh',
    color:'#0f172a'
   }}>
 
-   <header style={panel}>
-    <nav style={{display:'flex',gap:18,flexWrap:'wrap'}}>
+   <header data-wf-u2-heading="true" style={panel}>
+    <nav data-wf-u2-redundant-nav="true" style={{display:'flex',gap:18,flexWrap:'wrap'}}>
      <a href="/admin/hr">Employee management</a>
      <a href="/admin/hr/administration">Workforce administration</a>
     </nav>
-    <h1>Employee lifecycle management</h1>
+    <h1 data-wf-u2-title="true">Employee lifecycle management</h1>
     <p>
      Recruitment, onboarding, employee records and
      employment clearance.
@@ -199,7 +199,7 @@ export default function LifecycleWorkspace(){
      display:'flex',gap:8,flexWrap:'wrap'
     }}>
      {tabs.map(name=>(
-      <button
+      <button data-wf-u2-tab="true" data-wf-u2-active={tab===name} aria-pressed={tab===name}
        key={name}
        style={{
         ...button,
@@ -234,7 +234,7 @@ export default function LifecycleWorkspace(){
        (r:Row)=>r.phase==='OFFBOARDING'&&r.status==='PENDING'
       ).length]
      ].map(([name,value])=>(
-      <div key={name} style={panel}>
+      <div data-wf-u2-panel="true" key={name} style={panel}>
        <p>{name}</p>
        <h2>{value}</h2>
       </div>
@@ -243,7 +243,7 @@ export default function LifecycleWorkspace(){
    )}
 
    {tab==='Recruitment'&&<>
-    {canManage&&<section style={panel}>
+    {canManage&&<section data-wf-u2-panel="true" style={panel}>
      <h2>Create vacancy</h2>
      <div style={grid}>
       <input style={input} placeholder="Job title"
@@ -272,7 +272,7 @@ export default function LifecycleWorkspace(){
      </button>
     </section>}
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Vacancy register</h2>
      {data.vacancies.map((r:Row)=>(
       <div key={r.id} style={{padding:12,borderBottom:'1px solid #ddd'}}>
@@ -291,7 +291,7 @@ export default function LifecycleWorkspace(){
      ))}
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Register candidate</h2>
      <div style={grid}>
       <select style={input} value={candidate.vacancyId}
@@ -325,7 +325,7 @@ export default function LifecycleWorkspace(){
      </button>
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Candidate pipeline</h2>
      {data.candidates.map((r:Row)=>(
       <div key={r.id} style={{padding:12,borderBottom:'1px solid #ddd'}}>
@@ -404,7 +404,7 @@ export default function LifecycleWorkspace(){
    </>}
 
    {(tab==='Onboarding'||tab==='Offboarding')&&<>
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>{tab} checklist</h2>
      <div style={grid}>
       <select style={input} value={task.employeeId}
@@ -433,7 +433,7 @@ export default function LifecycleWorkspace(){
      </button>
     </section>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Checklist register</h2>
      {data.tasks.filter(
       (r:Row)=>r.phase===tab.toUpperCase()
@@ -456,7 +456,7 @@ export default function LifecycleWorkspace(){
     </section>
 
     {tab==='Offboarding'&&canManage&&(
-     <section style={panel}>
+     <section data-wf-u2-panel="true" style={panel}>
       <h2>Employment clearance review</h2>
       <select style={input} value={employeeId}
        onChange={e=>changeEmployee(e.target.value)}>
@@ -486,7 +486,7 @@ export default function LifecycleWorkspace(){
    </>}
 
    {tab==='Confidential records'&&canManage&&(
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Confidential employee records</h2>
 
      {!session.confidentialEnabled&&(
@@ -571,7 +571,7 @@ export default function LifecycleWorkspace(){
    )}
 
    {tab==='Activity'&&session.roles.includes('SUPER_ADMIN')&&(
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
      <h2>Lifecycle activity register</h2>
      <button style={button} disabled={busy}
       onClick={()=>run(async()=>{

@@ -284,12 +284,12 @@ export default function ClosingOversight(){
  ]:[];
 
  return (
-  <main style={{
+  <main data-wf-u2-page="admin/closing-oversight" style={{
    maxWidth:1250,
    margin:'0 auto',
    padding:24
   }}>
-   <div style={{
+   <div data-wf-u2-heading="true" style={{
     display:'flex',
     justifyContent:'space-between',
     alignItems:'center',
@@ -297,7 +297,7 @@ export default function ClosingOversight(){
     gap:12
    }}>
     <div>
-     <h1>HQ Closing Oversight</h1>
+     <h1 data-wf-u2-title="true">HQ Closing Oversight</h1>
      <p>
       Walkify — cross-branch financial closing controls
      </p>
@@ -329,7 +329,7 @@ export default function ClosingOversight(){
      <div style={{
       display:'grid',
       gridTemplateColumns:
-       'repeat(auto-fit,minmax(180px,1fr))',
+       "repeat(auto-fit,minmax(min(100%,180px),1fr))",
       gap:12,
       margin:'24px 0'
      }}>
@@ -461,8 +461,8 @@ export default function ClosingOversight(){
        </button>
       </div>
 
-      <div style={{overflowX:'auto'}}>
-       <table style={{width:'100%'}}>
+      <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
+       <table data-wf-u2-table="true" style={{width:'100%'}}>
         <thead>
          <tr>
           <th>Priority</th>
@@ -531,8 +531,8 @@ export default function ClosingOversight(){
        They do not change incident status or assign owners.
       </p>
 
-      <div style={{overflowX:'auto'}}>
-       <table style={{width:'100%'}}>
+      <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
+       <table data-wf-u2-table="true" style={{width:'100%'}}>
         <thead>
          <tr>
           <th>Branch</th>
@@ -625,8 +625,8 @@ export default function ClosingOversight(){
      <section className="card">
       <h2>Branch closing register</h2>
 
-      <div style={{overflowX:'auto'}}>
-       <table style={{width:'100%'}}>
+      <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
+       <table data-wf-u2-table="true" style={{width:'100%'}}>
         <thead>
          <tr>
           <th>Branch</th>

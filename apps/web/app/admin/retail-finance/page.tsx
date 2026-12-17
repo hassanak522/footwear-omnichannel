@@ -93,8 +93,8 @@ function Table({
   rows:(string|number)[][];
 }){
   return (
-    <div style={{overflowX:"auto"}}>
-      <table style={{
+    <div data-wf-u2-tablewrap="true" style={{overflowX:"auto"}}>
+      <table data-wf-u2-table="true" style={{
         width:"100%",
         borderCollapse:"collapse",
         fontSize:13
@@ -280,13 +280,13 @@ export default function BranchFinance(){
   );
 
   return (
-    <main style={{
+    <main data-wf-u2-page="admin/retail-finance" style={{
       maxWidth:1200,
       margin:"0 auto",
       padding:"28px 20px 48px",
       fontFamily:"system-ui"
     }}>
-      <h1 style={{
+      <h1 data-wf-u2-title="true" style={{
         color:"#104c72",
         fontSize:28,
         margin:"0 0 8px"
@@ -395,12 +395,12 @@ export default function BranchFinance(){
           <div style={{
             display:"grid",
             gridTemplateColumns:
-              "repeat(auto-fit,minmax(210px,1fr))",
+              "repeat(auto-fit,minmax(min(100%,210px),1fr))",
             gap:12,
             marginBottom:22
           }}>
             {metrics.map(item=>(
-              <div key={item.label} style={panel}>
+              <div data-wf-u2-panel="true" key={item.label} style={panel}>
                 <div style={{
                   color:"#64748b",
                   fontSize:13
@@ -435,7 +435,7 @@ export default function BranchFinance(){
             Not a complete historical accounting report.
           </p>
 
-          <section style={panel}>
+          <section data-wf-u2-panel="true" style={panel}>
             <h2 style={{
               fontSize:18,
               color:"#104c72",

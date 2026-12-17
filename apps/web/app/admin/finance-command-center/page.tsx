@@ -26,13 +26,13 @@ const actions = [
 
 export default function FinanceCommandCenter() {
   return (
-    <main style={{
+    <main data-wf-u2-page="admin/finance-command-center" style={{
       maxWidth:1180,
       margin:"0 auto",
       padding:"28px 20px 48px",
       fontFamily:"system-ui"
     }}>
-      <header style={{marginBottom:24}}>
+      <header data-wf-u2-heading="true" style={{marginBottom:24}}>
         <div style={{
           color:"#ef3321",
           fontSize:12,
@@ -42,7 +42,7 @@ export default function FinanceCommandCenter() {
           WALKIFY / FINANCE
         </div>
 
-        <h1 style={{
+        <h1 data-wf-u2-title="true" style={{
           color:"#104c72",
           fontSize:28,
           margin:"8px 0"
@@ -73,7 +73,7 @@ export default function FinanceCommandCenter() {
         <div style={{
           display:"grid",
           gridTemplateColumns:
-            "repeat(auto-fit,minmax(220px,1fr))",
+            "repeat(auto-fit,minmax(min(100%,220px),1fr))",
           gap:14
         }}>
           {actions.map(action=>(

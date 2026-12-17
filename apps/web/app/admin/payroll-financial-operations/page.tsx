@@ -373,9 +373,9 @@ function Evidence({
 
      <p>{rows.length} record(s)</p>
 
-     <div style={{overflowX:'auto'}}>
+     <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-      <table style={{
+      <table data-wf-u2-table="true" style={{
        width:'100%',
        borderCollapse:'collapse',
        fontSize:13
@@ -649,7 +649,7 @@ export default function PayrollFinancialOperations(){
 
  }
 
- return <main style={{
+ return <main data-wf-u2-page="admin/payroll-financial-operations" style={{
   background:'#f8fafc',
   color:'#0f172a',
   minHeight:'100vh',
@@ -657,20 +657,20 @@ export default function PayrollFinancialOperations(){
   fontFamily:'Arial,sans-serif'
  }}>
 
-  <div style={{
+  <div data-wf-u2-container="true" style={{
    maxWidth:1500,
    margin:'0 auto',
    display:'grid',
    gap:18
   }}>
 
-   <header style={panel}>
+   <header data-wf-u2-heading="true" style={panel}>
 
     <a href="/admin" style={{color:'#475569'}}>
      Back to administration
     </a>
 
-    <h1 style={{fontSize:28,marginBottom:8}}>
+    <h1 data-wf-u2-title="true" style={{fontSize:28,marginBottom:8}}>
      Payroll Financial Operations
     </h1>
 
@@ -748,7 +748,7 @@ export default function PayrollFinancialOperations(){
 
     {Object.keys(GROUPS).map(name=>
 
-     <button
+     <button data-wf-u2-tab="true" data-wf-u2-active={group===name} aria-pressed={group===name}
       key={name}
       disabled={busy}
       onClick={()=>{
@@ -776,7 +776,7 @@ export default function PayrollFinancialOperations(){
 
    </nav>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
 
     <h2 style={{fontSize:20}}>{group}</h2>
 
@@ -814,7 +814,7 @@ export default function PayrollFinancialOperations(){
 
    </section>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
 
     <h2 style={{fontSize:20}}>
      {operation.title}
@@ -887,7 +887,7 @@ export default function PayrollFinancialOperations(){
 
    <SettlementVerificationWorkspace key={'settlement-'+token} token={token}/>
 
-   {completed&&<section style={panel}>
+   {completed&&<section data-wf-u2-panel="true" style={panel}>
 
     <h2 style={{fontSize:20}}>
      Financial evidence

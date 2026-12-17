@@ -123,21 +123,21 @@ export default function WorkforceCalendar(){
   c=>c.coverage==='MISSING_ROSTER'
  );
 
- return <main style={{
+ return <main data-wf-u2-page="admin/hr/workforce/calendar" style={{
   padding:24,background:'#f1f5f9',
   color:'#172b3a',minHeight:'100vh'
  }}>
-  <section style={{
+  <section data-wf-u2-heading="true" style={{
    ...panel,background:'#123344',color:'#fff'
   }}>
-   <a href="/admin/hr/workforce" style={{color:'#99f6e4'}}>
+   <a data-wf-u2-light-text="true" href="/admin/hr/workforce" style={{color:'#99f6e4'}}>
     Workforce management
    </a>
-   <h1>Workforce Calendar and Coverage</h1>
+   <h1 data-wf-u2-title="true">Workforce Calendar and Coverage</h1>
    <p>Weekly rest policies and employee scheduling coverage</p>
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
     <label>Workplace<br/>
      <select style={input}
@@ -165,12 +165,12 @@ export default function WorkforceCalendar(){
    {busy&&<p>Loading workforce calendar...</p>}
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <h2>Employee coverage</h2>
 
    <div style={{
     display:'grid',
-    gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',
+    gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,150px),1fr))",
     gap:12
    }}>
     {[
@@ -198,8 +198,8 @@ export default function WorkforceCalendar(){
     Historical employment coverage is not certified.
    </p>
 
-   <div style={{overflowX:'auto'}}>
-    <table style={{width:'100%',borderCollapse:'collapse'}}>
+   <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
+    <table data-wf-u2-table="true" style={{width:'100%',borderCollapse:'collapse'}}>
      <thead>
       <tr>
        {[
@@ -232,7 +232,7 @@ export default function WorkforceCalendar(){
    </div>
   </section>
 
-  {data.canManage&&<section style={panel}>
+  {data.canManage&&<section data-wf-u2-panel="true" style={panel}>
    <h2>Configure weekly rest policy</h2>
 
    <p>
@@ -277,7 +277,7 @@ export default function WorkforceCalendar(){
    </button>
   </section>}
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <h2>Weekly rest policy history</h2>
 
    {!policies.length&&<p>No weekly rest policy configured.</p>}

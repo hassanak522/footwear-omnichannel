@@ -121,22 +121,22 @@ export default function LeaveCancellation(){
   ].join(' - ');
  }
 
- return <main style={{
+ return <main data-wf-u2-page="admin/hr/workforce/leave-cancellation" style={{
   padding:24,background:'#f1f5f9',
   color:'#172b3a',minHeight:'100vh'
  }}>
-  <section style={{
+  <section data-wf-u2-heading="true" style={{
    ...panel,background:'#123344',color:'#fff'
   }}>
-   <a href="/admin/hr/workforce/resolution"
+   <a data-wf-u2-light-text="true" href="/admin/hr/workforce/resolution"
     style={{color:'#99f6e4'}}>
     Leave and attendance resolution
    </a>
-   <h1>Approved Leave Cancellation</h1>
+   <h1 data-wf-u2-title="true">Approved Leave Cancellation</h1>
    <p>Independent approval and permanent cancellation history</p>
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <label>Workplace
     <select style={field}
      value={locationId||data.locationId||''}
@@ -162,7 +162,7 @@ export default function LeaveCancellation(){
    </label>
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <h2>Request cancellation</h2>
 
    <p>
@@ -191,7 +191,7 @@ export default function LeaveCancellation(){
    </button>
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <h2>Pending cancellation requests</h2>
 
    {!requests.some(c=>!c.decision)&&
@@ -232,7 +232,7 @@ export default function LeaveCancellation(){
    })}
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <h2>Effective leave status</h2>
 
    {applications.map(p=>
@@ -248,7 +248,7 @@ export default function LeaveCancellation(){
    )}
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <h2>Cancellation decision history</h2>
 
    {requests.filter(c=>c.decision).map(c=>{

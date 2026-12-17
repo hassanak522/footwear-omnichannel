@@ -406,7 +406,7 @@ function FinanceWorkflowControls({
 
  return <>
 
-  <section className={styles.panel}>
+  <section data-wf-u2-panel="true" className={styles.panel}>
    <h2>Supplier invoice preparation</h2>
 
    <p className={styles.muted}>
@@ -450,7 +450,7 @@ function FinanceWorkflowControls({
    </button>
   </section>
 
-  <section className={styles.panel}>
+  <section data-wf-u2-panel="true" className={styles.panel}>
    <h2>Supplier invoice review register</h2>
 
    <div className={styles.actions}>
@@ -474,8 +474,8 @@ function FinanceWorkflowControls({
     </button>
    </div>
 
-   <div className={styles.tableWrap}>
-    <table>
+   <div data-wf-u2-tablewrap="true" className={styles.tableWrap}>
+    <table data-wf-u2-table="true">
      <thead><tr>
       <th>Invoice</th>
       <th>Purchase order</th>
@@ -512,7 +512,7 @@ function FinanceWorkflowControls({
    </div>
   </section>
 
-  <section className={styles.panel}>
+  <section data-wf-u2-panel="true" className={styles.panel}>
    <h2>Financial period controls</h2>
 
    <p className={styles.muted}>
@@ -925,8 +925,8 @@ export default function FinanceWorkspace(){
  );
 
  if(!ready){
-  return <main className={styles.shell}>
-   <div className={styles.panel}>
+  return <main data-wf-u2-page="admin/finance-workspace" className={styles.shell}>
+   <div data-wf-u2-panel="true" className={styles.panel}>
     <h2>Finance workspace</h2>
     <p>{actionError||'Verifying financial access...'}</p>
     <a href="/admin/finance-login">Return to sign in</a>
@@ -934,12 +934,12 @@ export default function FinanceWorkspace(){
   </main>;
  }
 
- return <main className={styles.shell}>
+ return <main data-wf-u2-page="admin/finance-workspace" className={styles.shell}>
 
-  <header className={styles.header}>
+  <header data-wf-u2-heading="true" className={styles.header}>
    <div>
     <span className={styles.eyebrow}>WALKIFY</span>
-    <h1>Financial Operations</h1>
+    <h1 data-wf-u2-title="true">Financial Operations</h1>
     <p>Purchasing, supplier liabilities and cash controls</p>
    </div>
 
@@ -966,7 +966,7 @@ export default function FinanceWorkspace(){
     ['cash','Cash Variances'],
     ['purchases','Purchasing Finance']
    ].map(([key,label])=>
-    <button key={key}
+    <button data-wf-u2-tab="true" data-wf-u2-active={tab===key} aria-pressed={tab===key} key={key}
      className={tab===key?styles.active:''}
      onClick={()=>setTab(key)}>
      {label}
@@ -1034,7 +1034,7 @@ export default function FinanceWorkspace(){
      value={variances?.summary.submitted??'Unavailable'}/>
    </div>
 
-   <div className={styles.panel}>
+   <div data-wf-u2-panel="true" className={styles.panel}>
     <h3>Financial reporting basis</h3>
     <p>Supplier balances use reviewed invoices and
      recorded settlement evidence.</p>
@@ -1052,7 +1052,7 @@ export default function FinanceWorkspace(){
     onUpdated={refresh}
    />
 
-   <div className={styles.panel}>
+   <div data-wf-u2-panel="true" className={styles.panel}>
     <h2>Supplier balance summary</h2>
 
     <DataTable rows={
@@ -1083,7 +1083,7 @@ export default function FinanceWorkspace(){
     </p>}
 
    {invoiceRows.map(invoice=>
-    <section key={invoice.invoiceId}
+    <section data-wf-u2-panel="true" key={invoice.invoiceId}
      className={styles.panel}>
 
      <div className={styles.toolbar}>
@@ -1117,8 +1117,8 @@ export default function FinanceWorkspace(){
        {invoice.issues.join('; ')}
       </div>}
 
-     <div className={styles.tableWrap}>
-      <table>
+     <div data-wf-u2-tablewrap="true" className={styles.tableWrap}>
+      <table data-wf-u2-table="true">
        <thead><tr>
         <th>Reference</th>
         <th>Amount</th>
@@ -1201,9 +1201,9 @@ export default function FinanceWorkspace(){
      value={money(variances?.summary.unresolvedOverages)}/>
    </div>
 
-   <section className={styles.panel}>
-    <div className={styles.tableWrap}>
-     <table>
+   <section data-wf-u2-panel="true" className={styles.panel}>
+    <div data-wf-u2-tablewrap="true" className={styles.tableWrap}>
+     <table data-wf-u2-table="true">
       <thead><tr>
        <th>Branch</th>
        <th>Expected cash</th>
@@ -1306,7 +1306,7 @@ export default function FinanceWorkspace(){
     <p className={styles.muted}>{variances?.warning}</p>
    </section>
 
-   {history&&<section className={styles.panel}>
+   {history&&<section data-wf-u2-panel="true" className={styles.panel}>
     <div className={styles.toolbar}>
      <h3>Reconciliation audit history</h3>
      <button onClick={()=>setHistory(null)}>Close</button>
@@ -1329,7 +1329,7 @@ export default function FinanceWorkspace(){
 
   {tab==='purchases'&&<>
 
-   <section className={styles.panel}>
+   <section data-wf-u2-panel="true" className={styles.panel}>
     <h2>Purchasing financial summary</h2>
 
     <div className={styles.actions}>
@@ -1366,12 +1366,12 @@ export default function FinanceWorkspace(){
     </div>
    </section>
 
-   <section className={styles.panel}>
+   <section data-wf-u2-panel="true" className={styles.panel}>
     <h3>Supplier acquisition summary</h3>
     <DataTable rows={purchases?.suppliers??[]}/>
    </section>
 
-   <section className={styles.panel}>
+   <section data-wf-u2-panel="true" className={styles.panel}>
     <h3>Purchase order financial register</h3>
     <DataTable rows={purchases?.rows??[]}/>
    </section>

@@ -141,12 +141,12 @@ export default function PayrollLayout({
   return <main style={{padding:32}}>
    <h1>Access restricted</h1>
    <p>Only Super Admin can provision payroll accounts.</p>
-   <a href="/admin/hr/payroll">Return to payroll</a>
+   <a data-wf-u2-payroll-link="true" href="/admin/hr/payroll">Return to payroll</a>
   </main>;
 
  return <>
 
-  <header style={{
+  <header data-wf-u2-payroll-header="true" style={{
    background:'#0f172a',
    color:'#fff',
    padding:'14px 24px',
@@ -174,28 +174,28 @@ export default function PayrollLayout({
     flexWrap:'wrap'
    }}>
 
-    <a style={{color:'#fff'}}
+    <a data-wf-u2-payroll-link="true" style={{color:'#fff'}}
      href="/admin/hr/payroll">
      Payroll
     </a>
 
-    <a style={{color:'#fff'}}
+    <a data-wf-u2-payroll-link="true" style={{color:'#fff'}}
      href="/admin/hr/payroll/advanced">
      Compensation
     </a>
 
-    <a style={{color:'#fff'}}
+    <a data-wf-u2-payroll-link="true" style={{color:'#fff'}}
      href="/admin/hr/payroll/reporting">
      Reports
     </a>
 
-    <a style={{color:'#fff'}}
+    <a data-wf-u2-payroll-link="true" style={{color:'#fff'}}
      href="/admin/hr/payroll/settlements">
      Settlements
     </a>
 
     {session.canProvision&&
-     <a style={{color:'#99f6e4'}}
+     <a data-wf-u2-payroll-link="true" style={{color:'#99f6e4'}}
       href="/admin/hr/payroll/accounts">
       Payroll Accounts
      </a>

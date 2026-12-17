@@ -9,7 +9,7 @@ export default function PayrollFinancialOperationsLayout({
 
   <>
 
-   <nav
+   <nav data-wf-u2-redundant-nav="true"
     aria-label="Payroll financial navigation"
     style={{
      display:'flex',

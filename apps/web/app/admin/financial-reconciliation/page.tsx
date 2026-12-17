@@ -76,8 +76,8 @@ function Table({
       {rows.length === 0 ? (
         <p className="text-sm text-gray-500">{empty}</p>
       ) : (
-        <div className="max-h-[600px] overflow-auto">
-          <table className="w-full text-left text-sm">
+        <div data-wf-u2-tablewrap="true" className="max-h-[600px] overflow-auto">
+          <table data-wf-u2-table="true" className="w-full text-left text-sm">
             <thead>
               <tr className="border-b">
                 {columns.map(([key, label]) => (
@@ -429,9 +429,9 @@ export default function FinancialReconciliationPage() {
     .reduce((sum, r) => sum + Number(r.count ?? 0), 0);
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 p-6">
-      <header className="space-y-2">
-        <h1 className="text-2xl font-semibold">
+    <main data-wf-u2-page="admin/financial-reconciliation" className="mx-auto max-w-7xl space-y-6 p-6">
+      <header data-wf-u2-heading="true" className="space-y-2">
+        <h1 data-wf-u2-title="true" className="text-2xl font-semibold">
           Operational Financial Reconciliation
         </h1>
 
@@ -440,7 +440,7 @@ export default function FinancialReconciliationPage() {
           ledger reconciliation and historical accounting.
         </p>
 
-        <nav className="flex flex-wrap gap-4 text-sm">
+        <nav data-wf-u2-redundant-nav="true" className="flex flex-wrap gap-4 text-sm">
           <a className="underline" href="/admin/financial-cutover">
             Cutover governance
           </a>

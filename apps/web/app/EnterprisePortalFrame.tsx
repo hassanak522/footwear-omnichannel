@@ -9,6 +9,7 @@ import {
 import EnterprisePortalNavigation from './EnterprisePortalNavigation';
 import type {ReactNode} from 'react';
 import './enterprise-portals.css';
+import './enterprise-workspace-refinement.css';
 
 const TITLES:Record<string,string>={
 

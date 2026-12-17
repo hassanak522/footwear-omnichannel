@@ -290,7 +290,7 @@ export default function PayrollReporting(){
   );
  }
 
- return <main style={{
+ return <main data-wf-u2-page="admin/hr/payroll/reporting" style={{
   maxWidth:1600,
   margin:'0 auto',
   padding:24,
@@ -303,7 +303,7 @@ export default function PayrollReporting(){
    Back to payroll
   </a>
 
-  <h1>Payroll Cost & Contribution Reporting</h1>
+  <h1 data-wf-u2-title="true">Payroll Cost & Contribution Reporting</h1>
 
   <p>
    Confidential reporting from sealed draft
@@ -330,7 +330,7 @@ export default function PayrollReporting(){
    color:'#991b1b'
   }}>{error}</section>}
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
 
    <label>
     <strong>Payroll run</strong>
@@ -385,7 +385,7 @@ export default function PayrollReporting(){
     'Location Costs',
     'Version Comparison'
    ].map(t=>
-    <button key={t}
+    <button data-wf-u2-tab="true" data-wf-u2-active={tab===t} aria-pressed={tab===t} key={t}
      onClick={()=>setTab(t)}
      style={{
       ...button,
@@ -414,7 +414,7 @@ export default function PayrollReporting(){
    <div style={{
     display:'grid',
     gridTemplateColumns:
-     'repeat(auto-fit,minmax(220px,1fr))',
+     "repeat(auto-fit,minmax(min(100%,220px),1fr))",
     gap:16
    }}>
 
@@ -427,17 +427,17 @@ export default function PayrollReporting(){
      ['Employer contributions','employerContributionPaisa'],
      ['Employer payroll cost','employerCostPaisa']
     ].map(([label,key])=>
-     <section key={key} style={panel}>
+     <section data-wf-u2-panel="true" key={key} style={panel}>
       <div>{label}</div>
       <h2>PKR {money(report.total[key])}</h2>
      </section>
     )}
    </div>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
     <h2>Statutory contribution breakdown</h2>
 
-    <table style={{
+    <div data-wf-u2-tablewrap="true"><table data-wf-u2-table="true" style={{
      width:'100%',
      borderCollapse:'collapse'
     }}>
@@ -468,13 +468,13 @@ export default function PayrollReporting(){
        </tr>
       )}
      </tbody>
-    </table>
+    </table></div>
    </section>
 
   </>}
 
   {report&&tab==='Employee Register'&&
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
 
     <h2>Employee compensation register</h2>
 
@@ -509,9 +509,9 @@ export default function PayrollReporting(){
 
     </div>
 
-    <div style={{overflowX:'auto'}}>
+    <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-     <table style={{
+     <table data-wf-u2-table="true" style={{
       width:'100%',
       borderCollapse:'collapse'
      }}>
@@ -564,7 +564,7 @@ export default function PayrollReporting(){
   }
 
   {report&&tab==='Location Costs'&&
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
 
     <h2>Payroll costs by location</h2>
 
@@ -572,8 +572,8 @@ export default function PayrollReporting(){
      onClick={exportLocations}
     >Export location cost CSV</button>
 
-    <div style={{overflowX:'auto'}}>
-     <table style={{
+    <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
+     <table data-wf-u2-table="true" style={{
       width:'100%',
       borderCollapse:'collapse'
      }}>
@@ -618,7 +618,7 @@ export default function PayrollReporting(){
   }
 
   {tab==='Version Comparison'&&
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
 
     <h2>Historical payroll version comparison</h2>
 
@@ -667,8 +667,8 @@ export default function PayrollReporting(){
       {comparison.current.version}
      </p>
 
-     <div style={{overflowX:'auto'}}>
-      <table style={{
+     <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
+      <table data-wf-u2-table="true" style={{
        width:'100%',
        borderCollapse:'collapse'
       }}>
@@ -727,7 +727,7 @@ export default function PayrollReporting(){
   }
 
   {selected&&
-   <section style={panel}>
+   <section data-wf-u2-panel="true" style={panel}>
 
     <button style={button}
      onClick={()=>setSelected(null)}

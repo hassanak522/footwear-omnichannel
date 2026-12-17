@@ -133,23 +133,23 @@ export default function WorkforceReporting(){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
 
- return <main style={{
+ return <main data-wf-u2-page="admin/hr/workforce/reporting" style={{
   padding:24,
   minHeight:'100vh',
   background:'#f1f5f9',
   color:'#172b3a'
  }}>
-  <section style={{
+  <section data-wf-u2-heading="true" style={{
    ...panel,background:'#123344',color:'#fff'
   }}>
-   <a href="/admin/hr/workforce" style={{color:'#99f6e4'}}>
+   <a data-wf-u2-light-text="true" href="/admin/hr/workforce" style={{color:'#99f6e4'}}>
     Workforce management
    </a>
-   <h1>Attendance and Payroll Preparation</h1>
+   <h1 data-wf-u2-title="true">Attendance and Payroll Preparation</h1>
    <p>Authoritative roster-level attendance outcomes</p>
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <div style={{
     display:'flex',gap:12,flexWrap:'wrap',
     alignItems:'end'
@@ -187,10 +187,10 @@ export default function WorkforceReporting(){
    </p>}
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <div style={{
     display:'grid',
-    gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',
+    gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,150px),1fr))",
     gap:15
    }}>
     {[
@@ -215,7 +215,7 @@ export default function WorkforceReporting(){
    </p>
   </section>
 
-  <section style={panel}>
+  <section data-wf-u2-panel="true" style={panel}>
    <div style={{display:'flex',gap:8,marginBottom:16}}>
     {['Summary','Daily records'].map(t=>
      <button key={t} style={{
@@ -225,9 +225,9 @@ export default function WorkforceReporting(){
     )}
    </div>
 
-   <div style={{overflowX:'auto'}}>
+   <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
     {mode==='Summary'?
-     <table style={{width:'100%',borderCollapse:'collapse'}}>
+     <table data-wf-u2-table="true" style={{width:'100%',borderCollapse:'collapse'}}>
       <thead>
        <tr>
         {[
@@ -253,7 +253,7 @@ export default function WorkforceReporting(){
       </tbody>
      </table>
     :
-     <table style={{width:'100%',borderCollapse:'collapse'}}>
+     <table data-wf-u2-table="true" style={{width:'100%',borderCollapse:'collapse'}}>
       <thead>
        <tr>
         {[

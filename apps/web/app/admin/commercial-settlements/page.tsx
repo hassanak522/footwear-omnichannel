@@ -37,7 +37,7 @@ const button:React.CSSProperties={
 const grid:React.CSSProperties={
  display:'grid',
  gridTemplateColumns:
-  'repeat(auto-fit,minmax(220px,1fr))',
+  "repeat(auto-fit,minmax(min(100%,220px),1fr))",
  gap:15
 };
 
@@ -279,7 +279,7 @@ export default function CommercialSettlementsPage(){
 
  }
 
- return <main style={{
+ return <main data-wf-u2-page="admin/commercial-settlements" style={{
   minHeight:'100vh',
   background:'#f8fafc',
   padding:24,
@@ -287,11 +287,11 @@ export default function CommercialSettlementsPage(){
   fontFamily:'Arial,sans-serif'
  }}>
 
-  <div style={{maxWidth:1500,margin:'auto'}}>
+  <div data-wf-u2-container="true" style={{maxWidth:1500,margin:'auto'}}>
 
-   <section style={panel}>
+   <section data-wf-u2-panel="true" data-wf-u2-heading="true" style={panel}>
 
-    <div style={{
+    <div data-wf-u2-redundant-nav="true" style={{
      display:'flex',
      gap:20,
      flexWrap:'wrap'
@@ -313,7 +313,7 @@ export default function CommercialSettlementsPage(){
 
     </div>
 
-    <h1>Commercial Settlements and Supplier Credits</h1>
+    <h1 data-wf-u2-title="true">Commercial Settlements and Supplier Credits</h1>
 
     <p>
      Record supported supplier credit notes and completed
@@ -377,7 +377,7 @@ export default function CommercialSettlementsPage(){
 
    {data&&<>
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>Recognized payables</h2>
 
@@ -391,9 +391,9 @@ export default function CommercialSettlementsPage(){
       supplier liabilities remain in their existing workflow.
      </p>
 
-     <div style={{overflowX:'auto'}}>
+     <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-      <table style={{
+      <table data-wf-u2-table="true" style={{
        borderCollapse:'collapse',
        width:'100%',
        minWidth:900
@@ -478,7 +478,7 @@ export default function CommercialSettlementsPage(){
 
     </section>
 
-    {selected&&<section style={panel}>
+    {selected&&<section data-wf-u2-panel="true" style={panel}>
 
      <h2>Register commercial document</h2>
 
@@ -660,7 +660,7 @@ export default function CommercialSettlementsPage(){
 
     </section>}
 
-    <section style={panel}>
+    <section data-wf-u2-panel="true" style={panel}>
 
      <h2>Commercial document register</h2>
 
@@ -691,9 +691,9 @@ export default function CommercialSettlementsPage(){
 
      </label>
 
-     <div style={{overflowX:'auto'}}>
+     <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-      <table style={{
+      <table data-wf-u2-table="true" style={{
        borderCollapse:'collapse',
        width:'100%',
        minWidth:1000

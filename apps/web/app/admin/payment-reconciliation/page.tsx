@@ -58,11 +58,11 @@ export default function PaymentReconciliation(){
   const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`walkify-payment-exceptions-${from}-${to}.csv`;a.click();URL.revokeObjectURL(url);
  }
- return <main style={{maxWidth:1180,margin:'0 auto',padding:'28px 20px 48px',fontFamily:'system-ui',lineHeight:1.5}}>
+ return <main data-wf-u2-page="admin/payment-reconciliation" style={{maxWidth:1180,margin:'0 auto',padding:'28px 20px 48px',fontFamily:'system-ui',lineHeight:1.5}}>
 
 
-  <header style={{marginBottom:22}}>
-  <h1 style={{
+  <header data-wf-u2-heading="true" style={{marginBottom:22}}>
+  <h1 data-wf-u2-title="true" style={{
     color:"#104c72",
     fontSize:28,
     margin:"0 0 8px"
@@ -80,7 +80,7 @@ export default function PaymentReconciliation(){
 </header>
   <p>Recorded tenders and administrative exception decisions are not proof of bank settlement, refund disbursement, or cash receipt.</p>
   {!token?<p role="status">Loading your HQ session. If this persists, return to <a href="/admin/finance-login">finance sign in</a>.</p>:<>
-   <section style={styles.panel}><h2>Select Branch and Dates</h2><div style={styles.grid}>
+   <section data-wf-u2-panel="true" style={styles.panel}><h2>Select Branch and Dates</h2><div style={styles.grid}>
     <select value={location} onChange={e=>{setLocation(e.target.value);setCases([]);setSummary(null);setAudit([]);setSelected(null)}} style={styles.input}>
      {locations.map(l=><option key={l.id} value={l.id}>{l.name} ({l.code})</option>)}
     </select><label>From (UTC) <input type="date" value={from} onChange={e=>setFrom(e.target.value)} /></label>
@@ -90,7 +90,7 @@ export default function PaymentReconciliation(){
     </select><button disabled={busy||!location} onClick={()=>load()} style={styles.button}>View Issues</button>
     <button disabled={!audit.length} onClick={downloadCsv} style={styles.button}>Export CSV</button>
    </div>{truncated&&<p role="alert">Audit export capped at 1,000 records; shorten the date range.</p>}</section>
-   {summary&&<section style={styles.panel}><h2>POS records — {from} to {to} (UTC)</h2>
+   {summary&&<section data-wf-u2-panel="true" style={styles.panel}><h2>POS records — {from} to {to} (UTC)</h2>
     <div style={styles.grid}>{[
      ['Open Issues',summary.exceptions?.OPEN],
      ['Under Review',summary.exceptions?.UNDER_REVIEW],
@@ -98,7 +98,7 @@ export default function PaymentReconciliation(){
      ['Payment Difference (PKR)',summary.saleTenderDifference]
     ].map(([k,v])=><div key={String(k)} style={{border:'1px solid #ddd',padding:12,minWidth:170}}><small>{k}</small><div style={{fontSize:22,fontWeight:700}}>{v??'—'}</div></div>)}</div>
     <p>{summary.note}</p></section>}
-   <section style={styles.panel}><h2>Payment Issue Register</h2><p style={{color:'#64748b',fontSize:13}}>Select an issue to review its evidence and status. The latest 100 records for the selected branch are shown.</p><div style={{overflowX:'auto'}}><table cellPadding={8} border={1} style={{borderCollapse:'collapse',width:'100%'}}>
+   <section data-wf-u2-panel="true" style={styles.panel}><h2>Payment Issue Register</h2><p style={{color:'#64748b',fontSize:13}}>Select an issue to review its evidence and status. The latest 100 records for the selected branch are shown.</p><div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}><table data-wf-u2-table="true" cellPadding={8} border={1} style={{borderCollapse:'collapse',width:'100%'}}>
     <thead><tr><th>Created</th><th>Case</th><th>Status</th><th>Reason</th><th>Expected</th><th>Observed</th><th>Evidence</th><th>Action</th></tr></thead>
     <tbody>{cases.map(c=><tr key={c.id}><td>{new Date(c.createdAt).toLocaleString()}</td><td>{c.id.slice(0,8)}</td><td>{c.status}</td><td>{c.reason}</td><td>{c.expectedAmount??'—'}</td><td>{c.observedAmount??'—'}</td><td>{c._count?.evidences??0}</td><td><button disabled={busy} onClick={()=>open(c.id)}>View Case</button></td></tr>)}</tbody>
    </table></div></section>
@@ -122,7 +122,7 @@ export default function PaymentReconciliation(){
     </div>
   </div>
 </details>
-   {selected&&<section style={styles.panel}><h2>Issue Details — {selected.id.slice(0,8)}</h2><p><b>Status:</b> {selected.status} · <b>Device:</b> {selected.deviceId} · <b>Local sale:</b> {selected.localSaleId}</p>
+   {selected&&<section data-wf-u2-panel="true" style={styles.panel}><h2>Issue Details — {selected.id.slice(0,8)}</h2><p><b>Status:</b> {selected.status} · <b>Device:</b> {selected.deviceId} · <b>Local sale:</b> {selected.localSaleId}</p>
     <p>{selected.reason}</p><h3>Case Evidence</h3><ul>{(selected.evidences||[]).map((e:Row)=><li key={e.id}>{e.kind} — {e.reference} — {e.note} ({new Date(e.createdAt).toLocaleString()})</li>)}</ul>
     {['OPEN','UNDER_REVIEW'].includes(selected.status)?<>
      <h3>Add evidence</h3><div style={styles.grid}>
