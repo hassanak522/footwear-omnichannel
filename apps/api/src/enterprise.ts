@@ -41,9 +41,9 @@ export class PurchasingController {
   }
  }
  @Get('suppliers') suppliers(){return this.db.supplier.findMany({orderBy:{name:'asc'}});}
- @Post('suppliers') supplier(@Body() dto:SupplierDto){return this.db.supplier.create({data:dto});}
+ /* R16C_RETIRED_ROUTE: @Post('suppliers') */ supplier(@Body() dto:SupplierDto){return this.db.supplier.create({data:dto});}
  // R3-B1 SUPPLIER MANAGEMENT
- @Patch('suppliers/:id')
+ /* R16C_RETIRED_ROUTE: @Patch('suppliers/:id') */
  async updateSupplier(
   @Param('id') id:string,
   @Body() dto:UpdateSupplierDto
@@ -327,7 +327,7 @@ export class PurchasingController {
   };
  }
 
- @Post('orders') async order(@Body() dto:PoDto,@CurrentUser() u:Principal){
+ /* R16C_RETIRED_ROUTE: @Post('orders') */ async order(@Body() dto:PoDto,@CurrentUser() u:Principal){
   assertLocation(u,dto.warehouseId);
   if(new Set(dto.lines.map(l=>l.variantId)).size!==dto.lines.length)throw new BadRequestException('Duplicate variants');
   const loc=await this.db.location.findUniqueOrThrow({where:{id:dto.warehouseId}});
@@ -353,7 +353,7 @@ export class PurchasingController {
   return this.db.purchaseOrder.create({data:{supplierId:dto.supplierId,warehouseId:dto.warehouseId,reference:dto.reference,status:'SUBMITTED',lines:{create:dto.lines.map(l=>({variantId:l.variantId,orderedQty:l.quantity,unitCost:new Prisma.Decimal(l.unitCost.toFixed(2))}))}},include:{lines:true}});
  }
  // R3-B1 PURCHASE ORDER CANCELLATION
- @Post('orders/:id/cancel')
+ /* R16C_RETIRED_ROUTE: @Post('orders/:id/cancel') */
  async cancelOrder(
   @Param('id') id:string,
   @CurrentUser() u:Principal
@@ -476,7 +476,7 @@ export class PurchasingController {
    }
   };
  }
- @Post('orders/:id/receive') async receive(@Param('id') id:string,@Body() dto:ReceiveDto,@CurrentUser() u:Principal){
+ /* R16C_RETIRED_ROUTE: @Post('orders/:id/receive') */ async receive(@Param('id') id:string,@Body() dto:ReceiveDto,@CurrentUser() u:Principal){
   await this.assertLegacyPurchaseOrder(id);
 
   if(new Set(dto.lines.map(l=>l.variantId)).size!==dto.lines.length)throw new BadRequestException('Duplicate variants');

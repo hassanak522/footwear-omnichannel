@@ -381,6 +381,12 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
    refresh={async()=>{
     await loadOrders();
     await loadDetails(selected);
+
+    if(warehouse){
+     setBarcodes(
+      await request('barcode-jobs')
+     );
+    }
    }}
   />
 

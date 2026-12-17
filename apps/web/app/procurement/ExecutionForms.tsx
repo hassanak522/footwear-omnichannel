@@ -388,6 +388,36 @@ export default function ExecutionForms({
   </div>;
  }
 
+ function outstandingReceiptQuantity(line:any){
+
+  const pending=receipts
+   .filter(r=>[
+    'DRAFT','QC_PENDING','QC_COMPLETE'
+   ].includes(r.status))
+   .flatMap(r=>r.lines??[])
+   .filter(r=>r.orderLineId===line.id)
+   .reduce(
+    (sum,r)=>sum+Number(r.deliveredQty),
+    0
+   );
+
+  const remaining=
+   Number(line.orderedQty)-
+   Number(line.receivedQty)-
+   pending;
+
+  if(
+   !Number.isSafeInteger(remaining)||
+   remaining<0
+  ){
+   throw new Error(
+    'Outstanding receipt quantities require reconciliation.'
+   );
+  }
+
+  return remaining;
+ }
+
  function selectedQuantities(){
 
   const selected=lines
@@ -399,6 +429,26 @@ export default function ExecutionForms({
 
   if(!selected.length){
    throw new Error('Enter at least one line quantity.');
+  }
+
+  if(tab==='Receiving'){
+
+   for(const entry of selected){
+
+    const line=lines.find(
+     row=>row.id===entry.orderLineId
+    );
+
+    if(
+     !line||
+     entry.quantity>
+      outstandingReceiptQuantity(line)
+    ){
+     throw new Error(
+      'Delivered quantity exceeds the outstanding purchase order quantity.'
+     );
+    }
+   }
   }
 
   return selected;
@@ -462,7 +512,7 @@ export default function ExecutionForms({
        const line=matches[0];
 
        const pending=receipts
-        .filter(r=>['QC_PENDING','QC_COMPLETE'].includes(r.status))
+        .filter(r=>['DRAFT','QC_PENDING','QC_COMPLETE'].includes(r.status))
         .flatMap(r=>r.lines??[])
         .filter(r=>r.orderLineId===line.id)
         .reduce((sum,r)=>sum+Number(r.deliveredQty),0);
