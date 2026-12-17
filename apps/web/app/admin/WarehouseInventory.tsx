@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import StockCountControlSummary from './StockCountControlSummary';
 
 type Location = {
   id: string;
@@ -234,6 +235,8 @@ export default function WarehouseInventory() {
           />
         </label>
       </div>
+
+      {warehouseId&&<StockCountControlSummary locationId={warehouseId}/>}
 
       <div className="row" style={{flexWrap:'wrap',gap:16}}>
         <label>

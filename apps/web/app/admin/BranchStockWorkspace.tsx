@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import StockCountControlSummary from './StockCountControlSummary';
 
 type Row = Record<string, any>;
 
@@ -177,6 +178,7 @@ export default function BranchStockWorkspace(){
     </section>
 
     {location&&<>
+      <StockCountControlSummary locationId={location}/>
       <div className="grid">
         {[
           ['Physical stock',total('onHand')],

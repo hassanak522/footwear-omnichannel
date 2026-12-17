@@ -1,205 +1,333 @@
 'use client';
 
-import { useState } from 'react';
+import {useEffect,useRef,useState} from 'react';
 
-type CountLine = {
-  id: string;
-  variantId: string;
-  expectedQty: number;
-  countedQty: number;
+type Count={
+ id:string;
+ reference:string;
+ locationId:string;
+ status:string;
+ createdAt:string;
 };
 
-type Count = {
-  id: string;
-  reference: string;
-  locationId: string;
-  status: string;
-  createdAt?: string;
-  lines?: CountLine[];
+type Line={
+ id:string;
+ variantId:string;
+ sku:string;
+ productTitle:string;
+ size:string;
+ color:string;
+ expectedQty:number;
+ countedQty:number;
+ currentQty:number;
+ protectedQty:number;
+ variance:number;
+ issues:string[];
 };
 
-type Props = {
-  counts: Count[];
-  busy: boolean;
-  onPost: (id: string) => Promise<void>;
+type Preview={
+ id:string;
+ reference:string;
+ status:string;
+ locationName:string;
+ locationValid:boolean;
+ snapshotVerified:boolean;
+ checkedAt:string;
+ canPost:boolean;
+ lines:Line[];
 };
+
+type Props={
+ locations:{id:string;name:string}[];
+ busy:boolean;
+ onPost:(id:string)=>Promise<void>;
+ onCancel:(id:string)=>Promise<void>;
+};
+
+async function request<T>(url:string,signal:AbortSignal):Promise<T>{
+ const res=await fetch('/api/v1/stock-counts'+url,{
+  credentials:'same-origin',
+  cache:'no-store',
+  signal
+ });
+
+ const body=await res.json();
+
+ if(!res.ok){
+  throw Error(Array.isArray(body.message)?
+   body.message.join('; '):body.message||'HTTP '+res.status);
+ }
+
+ return body as T;
+}
 
 export default function StockCountVarianceReview({
-  counts,
-  busy,
-  onPost,
-}: Props) {
-  const [selectedId, setSelectedId] = useState('');
-  const [confirmed, setConfirmed] = useState(false);
-  const [posting, setPosting] = useState(false);
-  const [postError, setPostError] = useState('');
+ locations,busy,onPost,onCancel
+}:Props){
+ const [locationId,setLocationId]=useState('');
+ const [offset,setOffset]=useState(0);
+ const [queue,setQueue]=useState<Count[]|null>(null);
+ const [selectedId,setSelectedId]=useState('');
+ const [preview,setPreview]=useState<Preview|null>(null);
+ const [confirmed,setConfirmed]=useState(false);
+ const [varianceOnly,setVarianceOnly]=useState(false);
+ const [revision,setRevision]=useState(0);
+ const [working,setWorking]=useState(false);
+ const [queueError,setQueueError]=useState('');
+ const [previewError,setPreviewError]=useState('');
+ const [actionError,setActionError]=useState('');
+ const [notice,setNotice]=useState('');
+ const lock=useRef(false);
 
-  const openCounts = counts.filter(c => c.status === 'OPEN');
-  const selected = openCounts.find(c => c.id === selectedId);
+ useEffect(()=>{
+  const controller=new AbortController();
+  setQueue(null);
+  setQueueError('');
 
-  const lines = selected?.lines || [];
+  if(!busy){
+   const q=new URLSearchParams({
+    status:'OPEN',
+    offset:String(offset)
+   });
 
-  const validLines = lines.length > 0 && lines.every(l =>
-    Number.isSafeInteger(l.expectedQty) &&
-    Number.isSafeInteger(l.countedQty) &&
-    l.expectedQty >= 0 &&
-    l.countedQty >= 0
-  );
+   if(locationId)q.set('locationId',locationId);
 
-  const shortage = lines.reduce(
-    (sum,l) => sum + Math.max(0,l.expectedQty-l.countedQty),0
-  );
-
-  const surplus = lines.reduce(
-    (sum,l) => sum + Math.max(0,l.countedQty-l.expectedQty),0
-  );
-
-  const netVariance = surplus-shortage;
-
-  async function submit() {
-    if (!selected || !validLines || !confirmed || busy || posting) return;
-
-    setPostError('');
-    setPosting(true);
-
-    try {
-      await onPost(selected.id);
-      setSelectedId('');
-      setConfirmed(false);
-    } catch (error) {
-      setPostError(
-        error instanceof Error ? error.message : 'Posting failed'
-      );
-    } finally {
-      setPosting(false);
-    }
+   request<Count[]>('?'+q.toString(),controller.signal)
+    .then(result=>{
+     if(!Array.isArray(result))throw Error('Invalid count queue');
+     if(controller.signal.aborted)return;
+     setQueue(result);
+     setSelectedId(old=>result.some(c=>c.id===old)?old:'');
+    })
+    .catch(err=>{
+     if(!controller.signal.aborted)setQueueError(err.message);
+    });
   }
 
-  return (
-    <section className="card stack">
-      <h3>Physical count variance review</h3>
+  return ()=>controller.abort();
+ },[locationId,offset,busy,revision]);
 
-      <p className="muted">
-        Review recorded expected and counted quantities before posting.
-        Posting changes inventory and creates audited stock movements.
-      </p>
+ useEffect(()=>{
+  const controller=new AbortController();
+  setPreview(null);
+  setConfirmed(false);
+  setPreviewError('');
 
-      <label>
-        Open stock count
-        <select
-          value={selectedId}
-          disabled={busy || posting}
-          onChange={e => {
-            setSelectedId(e.target.value);
-            setConfirmed(false);
-          }}
-        >
-          <option value="">Select a count to review</option>
-          {openCounts.map(c => (
-            <option key={c.id} value={c.id}>
-              {c.reference} — {c.locationId}
-            </option>
-          ))}
-        </select>
-      </label>
+  if(selectedId&&!busy){
+   request<Preview>('/'+encodeURIComponent(selectedId)+'/reconciliation',
+    controller.signal)
+    .then(result=>{
+     if(result.id!==selectedId||!Array.isArray(result.lines))
+      throw Error('Invalid reconciliation response');
 
-      {postError && <p role="alert" className="error">{postError}</p>}
-      {selected && (
-        <>
-          <p>
-            <strong>Reference:</strong> {selected.reference}
-          </p>
+     if(!controller.signal.aborted)setPreview(result);
+    })
+    .catch(err=>{
+     if(!controller.signal.aborted)setPreviewError(err.message);
+    });
+  }
 
-          <p className="muted">
-            Location: {selected.locationId}
-          </p>
+  return ()=>controller.abort();
+ },[selectedId,busy,revision]);
 
-          {!validLines ? (
-            <p role="alert" className="error">
-              Count lines are missing or invalid. Posting is disabled.
-            </p>
-          ) : (
-            <>
-              <div className="tablewrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Variant ID</th>
-                      <th>Expected</th>
-                      <th>Counted</th>
-                      <th>Variance</th>
-                      <th>Result</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lines.map(line => {
-                      const delta = line.countedQty-line.expectedQty;
+ const found=queue?.some(x=>x.id===selectedId)===true;
+ const lines=preview?.lines??[];
 
-                      return (
-                        <tr key={line.id}>
-                          <td>{line.variantId}</td>
-                          <td>{line.expectedQty}</td>
-                          <td>{line.countedQty}</td>
-                          <td>{delta > 0 ? '+' : ''}{delta}</td>
-                          <td>
-                            {delta < 0 ? 'Shortage' :
-                             delta > 0 ? 'Surplus' : 'Matched'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+ const shortage=lines.reduce((n,l)=>n+Math.max(0,-l.variance),0);
+ const surplus=lines.reduce((n,l)=>n+Math.max(0,l.variance),0);
+ const blocked=lines.filter(l=>l.issues.length>0).length;
 
-              <div className="grid">
-                {[
-                  ['Shortage units',shortage],
-                  ['Surplus units',surplus],
-                  ['Net variance',netVariance],
-                  ['Count lines',lines.length],
-                ].map(([label,value]) => (
-                  <div className="card" key={String(label)}>
-                    <span className="muted">{label}</span>
-                    <div className="metric">{value}</div>
-                  </div>
-                ))}
-              </div>
+ const postable=found&&preview?.id===selectedId&&
+  preview.canPost&&confirmed&&!busy&&!working;
 
-              <p className="muted">
-                These quantities reflect the saved count. The server
-                checks current inventory again when posting. If stock
-                has changed since count creation, posting is rejected.
-              </p>
+ async function execute(action:'POST'|'CANCEL'){
+  if(lock.current||busy||working||!selectedId||!found)return;
+  if(action==='POST'&&!postable)return;
 
-              <label>
-                <input
-                  type="checkbox"
-                  checked={confirmed}
-                  disabled={busy || posting}
-                  onChange={e=>setConfirmed(e.target.checked)}
-                />
-                {' '}I have reviewed the physical count and understand
-                that posting updates stock quantities.
-              </label>
+  if(action==='CANCEL'&&
+     !window.confirm('Cancel this open count? No stock will be adjusted.')){
+   return;
+  }
 
-              <button
-                type="button"
-                className="danger"
-                disabled={!confirmed || busy || posting}
-                onClick={submit}
-              >
-                {posting ? 'Posting count...' :
-                  'Confirm and post physical count'}
-              </button>
-            </>
-          )}
-        </>
-      )}
+  lock.current=true;
+  setWorking(true);
+  setActionError('');
+  setNotice('');
 
-      {openCounts.length===0 && (
-        <p className="muted">No open stock counts to review.</p>
-      )}
-    </section>
-  );
+  try{
+   if(action==='POST')await onPost(selectedId);
+   else await onCancel(selectedId);
+
+   setSelectedId('');
+   setPreview(null);
+   setConfirmed(false);
+   setNotice(action==='POST'?
+    'Physical count posted successfully.':
+    'Physical count cancelled.');
+  }catch(e){
+   setActionError(e instanceof Error?e.message:'Action failed');
+   setConfirmed(false);
+  }finally{
+   lock.current=false;
+   setWorking(false);
+   setRevision(n=>n+1);
+  }
+ }
+
+ return <section className="card stack">
+  <div className="row">
+   <h3>Open counts and reconciliation</h3>
+   <button type="button" className="secondary"
+    disabled={busy||working}
+    onClick={()=>setRevision(n=>n+1)}>
+    Refresh stock checks
+   </button>
+  </div>
+
+  <label>Location
+   <select value={locationId} disabled={working||busy}
+    onChange={e=>{
+     setLocationId(e.target.value);
+     setOffset(0);
+     setSelectedId('');
+     setPreview(null);
+    }}>
+    <option value="">All authorized locations</option>
+    {locations.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}
+   </select>
+  </label>
+
+  <label>Open stock count
+   <select value={selectedId} disabled={!queue||working||busy}
+    onChange={e=>{
+     setSelectedId(e.target.value);
+     setPreview(null);
+     setConfirmed(false);
+     setActionError('');
+     setNotice('');
+    }}>
+    <option value="">Select a count</option>
+    {(queue??[]).map(c=><option key={c.id} value={c.id}>
+     {c.reference} - {
+      locations.find(l=>l.id===c.locationId)?.name??c.locationId
+     }
+    </option>)}
+   </select>
+  </label>
+
+  <div className="row">
+   <button type="button" className="secondary"
+    disabled={offset===0||busy||working}
+    onClick={()=>{setOffset(n=>Math.max(0,n-100));setSelectedId('')}}>
+    Previous
+   </button>
+
+   <span>Page {Math.floor(offset/100)+1}</span>
+
+   <button type="button" className="secondary"
+    disabled={queue?.length!==100||busy||working}
+    onClick={()=>{setOffset(n=>n+100);setSelectedId('')}}>
+    Next
+   </button>
+  </div>
+
+  {queue===null&&!queueError&&<p className="muted">Loading open counts...</p>}
+  {queue?.length===0&&<p className="muted">No open counts on this page.</p>}
+  {queueError&&<p role="alert" className="error">{queueError}</p>}
+  {previewError&&<p role="alert" className="error">{previewError}</p>}
+  {actionError&&<p role="alert" className="error">{actionError}</p>}
+  {notice&&<p role="status">{notice}</p>}
+
+  {found&&!preview&&!previewError&&
+   <p className="muted">Checking current inventory...</p>}
+
+  {found&&preview&&preview.id===selectedId&&<>
+   <p><strong>{preview.reference}</strong> - {preview.locationName}</p>
+
+   <div className="grid">
+    {[
+     ['Shortage units',shortage],
+     ['Surplus units',surplus],
+     ['Net variance',surplus-shortage],
+     ['Blocked lines',blocked]
+    ].map(([label,value])=><div className="card" key={String(label)}>
+     <span className="muted">{label}</span>
+     <div className="metric">{value}</div>
+    </div>)}
+   </div>
+
+   <p className={preview.canPost?'muted':'error'}>
+    {preview.canPost?
+     'Current reconciliation checks passed.':
+     'Posting is blocked. Resolve exceptions or cancel and recount.'}
+   </p>
+
+   {!preview.locationValid&&
+    <p className="error">Count location is no longer active or eligible.</p>}
+
+   {!preview.snapshotVerified&&
+    <p className="muted">
+     Historical count: original movement and quantity checks still apply.
+    </p>}
+
+   <label>
+    <input type="checkbox" checked={varianceOnly}
+     onChange={e=>setVarianceOnly(e.target.checked)}/>
+    Show variances and blocked lines only
+   </label>
+
+   <div className="tablewrap">
+    <table>
+     <thead><tr>
+      <th>Product / SKU</th>
+      <th>Expected</th>
+      <th>Counted</th>
+      <th>Current</th>
+      <th>Protected</th>
+      <th>Variance</th>
+      <th>Reconciliation</th>
+     </tr></thead>
+     <tbody>
+      {lines.filter(l=>!varianceOnly||l.variance!==0||l.issues.length>0)
+       .map(l=><tr key={l.id}>
+        <td>{[l.productTitle,l.sku,l.size,l.color].filter(Boolean).join(' / ')}</td>
+        <td>{l.expectedQty}</td>
+        <td>{l.countedQty}</td>
+        <td>{l.currentQty}</td>
+        <td>{l.protectedQty}</td>
+        <td>{l.variance>0?'+':''}{l.variance}</td>
+        <td>{l.issues.length?l.issues.join('; '):
+         l.variance===0?'Matched':'Variance ready for review'}</td>
+       </tr>)}
+     </tbody>
+    </table>
+   </div>
+
+   <p className="muted">
+    Checked {new Date(preview.checkedAt).toLocaleString()}.
+    The server repeats inventory checks when posting.
+   </p>
+
+   <label>
+    <input type="checkbox" checked={confirmed}
+     disabled={!preview.canPost||busy||working}
+     onChange={e=>setConfirmed(e.target.checked)}/>
+    I have reviewed this physical count and authorize the stock adjustment.
+   </label>
+  </>}
+
+  {found&&<div className="row">
+   <button type="button" className="secondary"
+    disabled={busy||working}
+    onClick={()=>void execute('CANCEL')}>
+    Cancel open count
+   </button>
+
+   <button type="button" className="danger"
+    disabled={!postable}
+    onClick={()=>void execute('POST')}>
+    {working?'Processing...':'Confirm and post physical count'}
+   </button>
+  </div>}
+ </section>;
 }

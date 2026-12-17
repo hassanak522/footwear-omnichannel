@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import StockCountControlSummary from './StockCountControlSummary';
 
 type StockRow = {
   locationId: string;
@@ -253,6 +254,7 @@ export default function BranchInventoryIntelligence() {
 
   return (
     <section style={{ margin: '26px 0' }}>
+      <StockCountControlSummary locationId={locationId||undefined}/>
       <div style={{
         display: 'flex',
         justifyContent: 'space-between',

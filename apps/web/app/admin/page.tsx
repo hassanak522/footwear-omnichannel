@@ -51,7 +51,7 @@ type Any=Record<string,any>;
 export default function Admin(){
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[token,setToken]=useState(''),[tab,setTab]=useState('Overview'),[data,setData]=useState<Any>({}),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [category,setCategory]=useState({name:'',slug:''}),[product,setProduct]=useState({title:'',slug:'',categoryId:'',description:''}),[variant,setVariant]=useState({productId:'',sku:'',barcode:'',size:'',color:'',price:'',cost:''});
- const [adjust,setAdjust]=useState({locationId:'',variantId:'',delta:'',reason:''}),[action,setAction]=useState({courierName:'Leopards',trackingNumber:''});
+ const [adjust,setAdjust]=useState({locationId:'',variantId:'',delta:'',reason:'',valuationAuthorizationId:''}),[action,setAction]=useState({courierName:'Leopards',trackingNumber:''});
   const [roles,setRoles]=useState<string[]>([]);
  const [identityReady,setIdentityReady]=useState(false);
 
@@ -143,6 +143,66 @@ const paths=isHQ?[
 
  const countLinesRef=useRef<Record<string,string>>({});
  const countSubmitLock=useRef(false);
+ const adjustmentLock=useRef(false);
+ const adjustmentKeys=useRef(new Map<string,string>());
+
+ const [countCapture,setCountCapture]=useState<{
+  locationId:string;
+  snapshotAt:string;
+  versions:Record<string,number>;
+ }|null>(null);
+
+ const [captureEpoch,setCaptureEpoch]=useState(0);
+ const [captureError,setCaptureError]=useState('');
+
+ const captureReady=!!countCapture&&
+  countCapture.locationId===form.countLocation;
+
+ useEffect(()=>{
+  let active=true;
+  setCountCapture(null);
+  setCaptureError('');
+
+  if(token&&identityReady&&form.countLocation){
+   const locationId=form.countLocation;
+
+   req('/stock-counts/snapshot?locationId='+encodeURIComponent(locationId))
+    .then(x=>{
+     if(!active)return;
+
+     if(x.locationId!==locationId||
+        typeof x.snapshotAt!=='string'||
+        !Array.isArray(x.balances)){
+      throw Error('Invalid stock baseline response');
+     }
+
+     const versions:Record<string,number>={};
+
+     for(const b of x.balances){
+      if(typeof b.variantId!=='string'||
+         !Number.isSafeInteger(b.version)){
+       throw Error('Invalid inventory version');
+      }
+      versions[b.variantId]=b.version;
+     }
+
+     setCountCapture({
+      locationId,
+      snapshotAt:x.snapshotAt,
+      versions
+     });
+    })
+    .catch(e=>{
+     if(active)setCaptureError(e instanceof Error?e.message:String(e));
+    });
+  }
+
+  return ()=>{active=false};
+ },[token,identityReady,form.countLocation,captureEpoch]);
+
+ useEffect(()=>{
+  adjustmentKeys.current.clear();
+ },[token,identityReady]);
 
  function updateCountLines(next:Record<string,string>){
    countLinesRef.current=next;
@@ -151,6 +211,8 @@ const paths=isHQ?[
 
  function clearCountLines(){
    updateCountLines({});
+   setCountCapture(null);
+   setCaptureEpoch(x=>x+1);
  }
 
  useEffect(()=>{
@@ -178,10 +240,14 @@ const paths=isHQ?[
 
  function scanCountVariant(variantId:string):void|string{
 
-   if(busy||countSubmitLock.current||!form.countLocation){
+   if(busy||countSubmitLock.current||!form.countLocation||!captureReady){
      return 'Select a stock count location first.';
    }
 
+   if(!Object.prototype.hasOwnProperty.call(countLinesRef.current,variantId)&&
+      Object.keys(countLinesRef.current).length>=250){
+    return 'Maximum 250 variants per count. Save this count first.';
+   }
    const raw=countLinesRef.current[variantId]??'0';
    const current=Number(raw);
 
@@ -200,7 +266,7 @@ const paths=isHQ?[
 
  function addManualCountVariant(){
 
-   if(busy||countSubmitLock.current||!form.countLocation){
+   if(busy||countSubmitLock.current||!form.countLocation||!captureReady){
      setError('Select a count location first.');
      return;
    }
@@ -221,6 +287,11 @@ const paths=isHQ?[
      return;
    }
 
+   if(Object.keys(countLinesRef.current).length>=250){
+    setError('Maximum 250 variants per count.');
+    return;
+   }
+
    updateCountLines({
      ...countLinesRef.current,
      [variant.id]:''
@@ -239,7 +310,7 @@ const paths=isHQ?[
 
    const entries=Object.entries(countLinesRef.current);
 
-   if(!locationId||!reference||!entries.length){
+   if(!locationId||reference.length<5||reference.length>120||!entries.length||entries.length>250){
      setError('Select location, enter reference and add count products.');
      return;
    }
@@ -259,9 +330,15 @@ const paths=isHQ?[
      return;
    }
 
+   if(!countCapture||!captureReady){
+    setError('A current stock baseline is required. Restart the count.');
+    return;
+   }
+
    const lines=entries.map(([variantId,value])=>({
-     variantId,
-     countedQty:Number(value)
+    variantId,
+    countedQty:Number(value),
+    observedVersion:countCapture.versions[variantId]??-1
    }));
 
    if(!window.confirm(
@@ -277,6 +354,7 @@ const paths=isHQ?[
      await req('/stock-counts','POST',{
        locationId,
        reference,
+       snapshotAt:countCapture.snapshotAt,
        lines
      });
 
@@ -299,6 +377,74 @@ const paths=isHQ?[
    }
 
  }
+ async function submitAdjustment(){
+  if(busy||adjustmentLock.current)return;
+
+  const delta=Number(adjust.delta);
+  const reason=adjust.reason.trim();
+  const authorization=delta>0?adjust.valuationAuthorizationId.trim():'';
+
+  if(!adjust.locationId||!adjust.variantId||
+     !Number.isSafeInteger(delta)||delta===0||
+     delta < -2147483647||delta>2147483647||
+     reason.length<3){
+   setError('Select location and SKU, signed integer quantity and a valid reason.');
+   return;
+  }
+
+  if(authorization&&(delta<=0||
+     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(authorization))){
+   setError('Provide a valid valuation authorization ID for a positive adjustment.');
+   return;
+  }
+
+  const body={
+   locationId:adjust.locationId,
+   variantId:adjust.variantId,
+   delta,
+   reason,
+   ...(authorization?{valuationAuthorizationId:authorization}:{})
+  };
+
+  if(!window.confirm('Record an audited inventory adjustment of '+delta+' units?'))
+   return;
+
+  const fingerprint=JSON.stringify(body);
+  let key=adjustmentKeys.current.get(fingerprint);
+
+  if(!key){
+   key=crypto.randomUUID();
+   adjustmentKeys.current.set(fingerprint,key);
+  }
+
+  adjustmentLock.current=true;
+  setBusy(true);
+  setError('');
+
+  try{
+   await req('/inventory/adjust','POST',{
+    ...body,
+    idempotencyKey:key
+   });
+
+   adjustmentKeys.current.delete(fingerprint);
+
+   setAdjust(old=>({
+    ...old,
+    delta:'',
+    reason:'',
+    valuationAuthorizationId:''
+   }));
+
+   await refresh();
+  }catch(e:any){
+   setError(e.message);
+  }finally{
+   adjustmentLock.current=false;
+   setBusy(false);
+  }
+ }
+
  const put=(key:string,value:string)=>setForm(old=>({...old,[key]:value}));
  const field=(name:string,label=name,type='text')=><label key={name}>{label}<input type={type} value={form[name]||''} onChange={e=>put(name,e.target.value)}/></label>;
  const pick=(name:string,rows:Any[],label:string)=><label>{label}<select value={form[name]||''} onChange={e=>put(name,e.target.value)}><option value="">Select</option>{rows.map(x=><option key={x.id} value={x.id}>{x.name||x.sku||x.title||x.code}</option>)}</select></label>;
@@ -370,6 +516,33 @@ const paths=isHQ?[
 
 {field('countReference','Count reference')}
 
+{form.countLocation&&
+ <div className="card stack">
+  <strong>Stock count baseline</strong>
+
+  {captureReady?
+   <p className="muted">
+    Captured {new Date(countCapture!.snapshotAt).toLocaleString()}.
+    Enter physically counted quantities without relying on system quantities.
+   </p>:
+   <p className="muted">
+    {captureError?'Stock baseline unavailable.':'Preparing stock baseline...'}
+   </p>}
+
+  {captureError&&<p role="alert" className="error">{captureError}</p>}
+
+  <button type="button" className="secondary"
+   disabled={busy}
+   onClick={()=>{
+    if(!Object.keys(countLinesRef.current).length||
+       window.confirm('Restart the physical count and discard entered quantities?')){
+      clearCountLines();
+    }
+   }}>
+   Restart stock count
+  </button>
+ </div>}
+
 <InventoryBarcodeScanner
  key={form.countLocation||'none'}
  variants={list('/catalog/products').flatMap((p:Any)=>
@@ -383,7 +556,7 @@ const paths=isHQ?[
     active:v.active!==false
    }))
  )}
- disabled={busy||!form.countLocation}
+ disabled={busy||!form.countLocation||!captureReady}
  label="Scan physical stock unit (+1)"
  onMatch={variant=>scanCountVariant(variant.id)}
 />
@@ -396,7 +569,7 @@ const paths=isHQ?[
  )}
  <button
   type="button"
-  disabled={busy||!form.countLocation||!form.countVariant}
+  disabled={busy||!form.countLocation||!form.countVariant||!captureReady}
   onClick={addManualCountVariant}
  >
   Add count line
@@ -495,16 +668,20 @@ const paths=isHQ?[
 
  <button
   type="button"
-  disabled={busy||!form.countLocation||
+  disabled={busy||!form.countLocation||!captureReady||
    !Object.keys(countLines).length}
   onClick={()=>void submitMultiProductCount()}
  >
   Create multi-product count
  </button>
 </div>
-<Table rows={list('/stock-counts').map(c=>({id:c.id,reference:c.reference,status:c.status,locationId:c.locationId}))}/><StockCountVarianceReview
-  counts={list('/stock-counts').filter((c): c is Any & { id: string; reference: string; locationId: string; status: string; lines: { id: string; variantId: string; expectedQty: number; countedQty: number }[] } => typeof c.id === 'string' && typeof c.reference === 'string' && typeof c.locationId === 'string' && typeof c.status === 'string' && Array.isArray(c.lines))}
+<StockCountVarianceReview
+  locations={list('/inventory/locations').map(l=>({id:String(l.id),name:String(l.name||l.code||l.id)}))}
   busy={busy}
+  onCancel={async id=>{
+    await req('/stock-counts/'+id+'/cancel','POST',{});
+    await refresh();
+  }}
   onPost={async id => {
     await req(`/stock-counts/${id}/post`, 'POST', {});
     await refresh();
@@ -681,7 +858,20 @@ const paths=isHQ?[
 </>}
 {identityReady&&tabs.includes(tab)&&tab==='Replenishment'&&<section className="card stack"><h2>Branch stock requests</h2><Table rows={list('/replenishment/requests')}/>{list('/replenishment/requests').filter(x=>x.status==='REQUESTED').map(x=><div className="row" key={x.id}><span>{x.quantity} × {variants().find(v=>v.id===x.variantId)?.sku||x.variantId}</span><button onClick={()=>mutate(`/replenishment/requests/${x.id}/approve`,{})}>Approve request</button><button className="secondary" onClick={()=>mutate(`/replenishment/requests/${x.id}/reject`,{})}>Reject</button></div>)}<p>Approval does not transfer inventory. Create and receive an audited transfer separately.</p></section>}
 {identityReady&&tabs.includes(tab)&&tab==='Online inventory'&&<section className="card stack"><h2>Dedicated online-store inventory</h2><p>The online storefront now reads only the ONLINE stock location, never the warehouse. Create the ONLINE location once in your database using the setup instructions, then transfer inventory from the warehouse to ONLINE using the transfer workflow.</p><Table rows={list('/inventory/locations').filter(x=>x.type==='ONLINE')}/></section>}
-{identityReady&&tabs.includes(tab)&&tab==='Stock adjustment'&&<section className="card"><h2>Audited stock adjustment</h2><form className="stack" style={{maxWidth:520}} onSubmit={e=>{e.preventDefault();mutate('/inventory/adjust',{...adjust,delta:Number(adjust.delta),idempotencyKey:crypto.randomUUID()})}}><label>Location<select required value={adjust.locationId} onChange={e=>setAdjust(x=>({...x,locationId:e.target.value}))}><option value="">Choose location</option>{list('/inventory/locations').map(l=><option value={l.id} key={l.id}>{l.name}</option>)}</select></label><label>Variant<select required value={adjust.variantId} onChange={e=>setAdjust(x=>({...x,variantId:e.target.value}))}><option value="">Choose SKU</option>{list('/catalog/products').flatMap(p=>p.variants||[]).map(v=><option key={v.id} value={v.id}>{v.sku}</option>)}</select></label><label>Quantity change (signed)<input required type="number" value={adjust.delta} onChange={e=>setAdjust(x=>({...x,delta:e.target.value}))}/></label><label>Reason<input required minLength={3} value={adjust.reason} onChange={e=>setAdjust(x=>({...x,reason:e.target.value}))}/></label><button disabled={busy}>Record adjustment</button></form></section>}</EnterpriseWorkspace>}{error&&<Feedback tone="danger">{error}</Feedback>}{token&&Object.entries(data).filter(([,v])=>v?.error).map(([k,v])=><p className="error" key={k}>{k}: {(v as Any).error}</p>)}</main></>
+{identityReady&&tabs.includes(tab)&&tab==='Stock adjustment'&&<section className="card"><h2>Audited stock adjustment</h2><form className="stack" style={{maxWidth:520}} onSubmit={e=>{e.preventDefault();void submitAdjustment()}}><label>Location<select required value={adjust.locationId} onChange={e=>setAdjust(x=>({...x,locationId:e.target.value}))}><option value="">Choose location</option>{list('/inventory/locations').map(l=><option value={l.id} key={l.id}>{l.name}</option>)}</select></label><label>Variant<select required value={adjust.variantId} onChange={e=>setAdjust(x=>({...x,variantId:e.target.value}))}><option value="">Choose SKU</option>{list('/catalog/products').flatMap(p=>p.variants||[]).map(v=><option key={v.id} value={v.id}>{v.sku}</option>)}</select></label><label>Quantity change (signed)<input required type="number" value={adjust.delta} onChange={e=>setAdjust(x=>({...x,delta:e.target.value}))}/></label><label>Reason<input required minLength={3} value={adjust.reason} onChange={e=>setAdjust(x=>({...x,reason:e.target.value}))}/></label>{Number(adjust.delta)>0&&
+ <label>
+  Approved valuation authorization ID (when costing controls require it)
+  <input
+   value={adjust.valuationAuthorizationId}
+   onChange={e=>setAdjust(x=>({...x,valuationAuthorizationId:e.target.value}))}
+  />
+ </label>
+}
+<p className="muted">
+ Existing inventory protections and valuation authorization requirements
+ are enforced by the server. Use physical stock counts for reconciliation.
+</p>
+<button disabled={busy}>Review and record adjustment</button></form></section>}</EnterpriseWorkspace>}{error&&<Feedback tone="danger">{error}</Feedback>}{token&&Object.entries(data).filter(([,v])=>v?.error).map(([k,v])=><p className="error" key={k}>{k}: {(v as Any).error}</p>)}</main></>
 }
 function Table({rows}:{rows:Any[]}){
  const scope=useId();

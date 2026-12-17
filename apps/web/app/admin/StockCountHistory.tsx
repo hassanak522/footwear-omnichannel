@@ -1,344 +1,279 @@
 'use client';
 
-
+import {useEffect,useMemo,useState} from 'react';
 import OperationalTable from './OperationalTable';
-import {
- RecordFocusBanner
-} from './EnterpriseRecordFocus';
+import {RecordFocusBanner} from './EnterpriseRecordFocus';
 import type {FocusProps} from './EnterpriseRecordFocus';
 
-
-import { useEffect, useMemo, useState } from 'react';
-
-type CountLine = {
-  id: string;
-  variantId: string;
-  expectedQty: number;
-  countedQty: number;
+type Count={
+ id:string;
+ reference:string;
+ locationId:string;
+ status:string;
+ createdAt?:string;
+ postedAt?:string|null;
+ lines:{
+  id:string;
+  variantId:string;
+  expectedQty:number;
+  countedQty:number;
+ }[];
 };
 
-type Count = {
-  id: string;
-  reference: string;
-  locationId: string;
-  status: string;
-  createdAt?: string;
-  postedAt?: string | null;
-  lines?: CountLine[];
-};
+type Location={id:string;name:string;code?:string};
 
-type Location = {
-  id: string;
-  name: string;
-  code?: string;
-};
-
-type HistoryRow = {
-  countId: string;
-  reference: string;
-  location: string;
-  status: string;
-  variantId: string;
-  expectedQty: number;
-  countedQty: number;
-  variance: number;
-  createdAt: string;
-  postedAt: string;
-};
-
-function csvCell(value: unknown): string {
-  const raw = String(value ?? '');
-  const safe = /^[\s]*[=+\-@\t\r]/.test(raw)
-    ? "'" + raw
-    : raw;
-
-  return '"' + safe.replace(/"/g, '""') + '"';
+function csvCell(value:unknown){
+ const raw=String(value??'');
+ const safe=/^[\s]*[=+\-@\t\r]/.test(raw)?"'"+raw:raw;
+ return '"'+safe.replace(/"/g,'""')+'"';
 }
 
-function dateText(value?: string | null): string {
-  if (!value) return '—';
-
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? '—'
-    : date.toLocaleString();
+function dateText(value?:string|null){
+ if(!value)return '-';
+ const d=new Date(value);
+ return Number.isNaN(d.getTime())?'-':d.toLocaleString();
 }
 
 export default function StockCountHistory({
-  recordFocus,onClearFocus
- }:FocusProps) {
-  const [counts, setCounts] = useState<Count[]>([]);
-  const [locations, setLocations] = useState<Location[]>([]);
-  const [locationId, setLocationId] = useState('');
-  const [status, setStatus] = useState('ALL');
-  const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+ recordFocus,onClearFocus
+}:FocusProps){
+ const [counts,setCounts]=useState<Count[]>([]);
+ const [locations,setLocations]=useState<Location[]>([]);
+ const [locationId,setLocationId]=useState('');
+ const [status,setStatus]=useState('ALL');
+ const [search,setSearch]=useState('');
+ const [variance,setVariance]=useState('ALL');
+ const [offset,setOffset]=useState(0);
+ const [loading,setLoading]=useState(false);
+ const [error,setError]=useState('');
+ const [revision,setRevision]=useState(0);
 
-  async function load() {
-    setLoading(true);
-    setError('');
+ const focusId=recordFocus?.kind==='stock-count'?recordFocus.id:'';
 
-    try {
-      const responses = await Promise.all([
-        fetch('/api/v1/stock-counts', {
-          credentials: 'same-origin',
-          cache: 'no-store'
-        }),
-        fetch('/api/v1/inventory/locations', {
-          credentials: 'same-origin',
-          cache: 'no-store'
-        })
-      ]);
+ useEffect(()=>{
+  const controller=new AbortController();
+  const signal=controller.signal;
 
-      for (const response of responses) {
-        if (!response.ok) {
-          throw new Error(
-            `Unable to load reconciliation data (HTTP ${response.status})`
-          );
-        }
-      }
+  setLoading(true);
+  setCounts([]);
+  setError('');
 
-      const [countData, locationData] =
-        await Promise.all(responses.map(r => r.json()));
+  const q=new URLSearchParams();
 
-      if (!Array.isArray(countData) ||
-          !Array.isArray(locationData)) {
-        throw new Error('Unexpected reconciliation response');
-      }
+  if(focusId){
+   q.set('id',focusId);
+  }else{
+   q.set('offset',String(offset));
+   if(locationId)q.set('locationId',locationId);
+   if(status!=='ALL')q.set('status',status);
+  }
 
-      setCounts(countData);
-      setLocations(locationData);
-    } catch (err) {
-      setCounts([]);
-      setLocations([]);
-      setError(
-        err instanceof Error ? err.message : 'Unable to load history'
-      );
-    } finally {
-      setLoading(false);
+  Promise.all([
+   fetch('/api/v1/stock-counts?'+q.toString(),{
+    signal,cache:'no-store',credentials:'same-origin'
+   }),
+   fetch('/api/v1/inventory/locations',{
+    signal,cache:'no-store',credentials:'same-origin'
+   })
+  ])
+   .then(async responses=>{
+    if(responses.some(r=>!r.ok)){
+     throw Error('Unable to load authorized reconciliation history');
     }
-  }
 
-  useEffect(() => {
-    void load();
-  }, []);
+    return Promise.all(responses.map(r=>r.json()));
+   })
+   .then(([c,l])=>{
+    if(signal.aborted)return;
+    if(!Array.isArray(c)||!Array.isArray(l)){
+     throw Error('Unexpected reconciliation response');
+    }
 
-  const rows = useMemo<HistoryRow[]>(() => {
-    const locationNames = new Map(
-      locations.map(l => [l.id, l.name || l.code || l.id])
-    );
+    setCounts(c);
+    setLocations(l);
+   })
+   .catch(e=>{
+    if(!signal.aborted)setError(e.message);
+   })
+   .finally(()=>{
+    if(!signal.aborted)setLoading(false);
+   });
 
-    return counts.flatMap(count =>
-      (count.lines || []).map(line => ({
-        countId: count.id,
-        reference: count.reference,
-        location:
-          locationNames.get(count.locationId) || count.locationId,
-        status: count.status,
-        variantId: line.variantId,
-        expectedQty: line.expectedQty,
-        countedQty: line.countedQty,
-        variance: line.countedQty - line.expectedQty,
-        createdAt: count.createdAt || '',
-        postedAt: count.postedAt || ''
-      }))
-    );
-  }, [counts, locations]);
+  return ()=>controller.abort();
+ },[locationId,status,offset,revision,focusId]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+ const rows=useMemo(()=>{
+  const q=search.trim().toLowerCase();
+  const names=new Map(locations.map(l=>[l.id,l.name||l.code||l.id]));
 
-    const allowedCounts = new Set(
-      counts
-        .filter(c => !locationId || c.locationId === locationId)
-        .map(c => c.id)
-    );
+  return counts.flatMap(c=>(c.lines??[]).map(l=>({
+   countId:c.id,
+   reference:c.reference,
+   location:names.get(c.locationId)??c.locationId,
+   status:c.status,
+   variantId:l.variantId,
+   expectedQty:l.expectedQty,
+   countedQty:l.countedQty,
+   variance:l.countedQty-l.expectedQty,
+   createdAt:c.createdAt,
+   postedAt:c.postedAt
+  }))).filter(r=>{
+   if(focusId&&r.countId!==focusId)return false;
+   if(focusId)return true;
 
-    return rows.filter(row =>
-      (recordFocus?.kind==='stock-count'
-       ?row.countId===recordFocus.id
-       :(
-        allowedCounts.has(row.countId) &&
-        (status === 'ALL' || row.status === status) &&
-        (
-         !q ||
-         row.reference.toLowerCase().includes(q) ||
-         row.variantId.toLowerCase().includes(q) ||
-         row.countId.toLowerCase().includes(q)
-        )
-       )) &&
-      true
-    );
-  }, [rows, counts, locationId, status, search,recordFocus]);
+   if(q&&![r.reference,r.variantId,r.countId,r.location]
+    .some(x=>x.toLowerCase().includes(q)))return false;
 
-  const summary = useMemo(() => ({
-    counts: new Set(filtered.map(r => r.countId)).size,
-    lines: filtered.length,
-    shortages: filtered.reduce(
-      (sum, r) => sum + Math.max(0, -r.variance), 0
-    ),
-    surpluses: filtered.reduce(
-      (sum, r) => sum + Math.max(0, r.variance), 0
-    ),
-    net: filtered.reduce(
-      (sum, r) => sum + r.variance, 0
-    )
-  }), [filtered]);
+   if(variance==='SHORTAGE')return r.variance<0;
+   if(variance==='SURPLUS')return r.variance>0;
+   if(variance==='MATCHED')return r.variance===0;
+   if(variance==='VARIANCE')return r.variance!==0;
 
-  function exportCSV() {
-    const headers = [
-      'Count ID', 'Reference', 'Location', 'Status',
-      'Variant ID', 'Expected Quantity', 'Counted Quantity',
-      'Variance', 'Created At', 'Posted At'
-    ];
+   return true;
+  });
+ },[counts,locations,search,variance,focusId]);
 
-    const data = filtered.map(r => [
-      r.countId, r.reference, r.location, r.status,
-      r.variantId, r.expectedQty, r.countedQty,
-      r.variance, r.createdAt, r.postedAt
-    ]);
+ const shortage=rows.reduce((n,r)=>n+Math.max(0,-r.variance),0);
+ const surplus=rows.reduce((n,r)=>n+Math.max(0,r.variance),0);
 
-    const csv = [headers, ...data]
-      .map(row => row.map(csvCell).join(','))
-      .join('\r\n');
+ function exportCSV(){
+  const headers=[
+   'Count ID','Reference','Location','Status','Variant ID',
+   'Expected','Counted','Variance','Created','Posted'
+  ];
 
-    const blob = new Blob(
-      ['\uFEFF' + csv],
-      { type: 'text/csv;charset=utf-8;' }
-    );
+  const data=rows.map(r=>[
+   r.countId,r.reference,r.location,r.status,r.variantId,
+   r.expectedQty,r.countedQty,r.variance,r.createdAt,r.postedAt
+  ]);
 
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
+  const csv=[headers,...data]
+   .map(r=>r.map(csvCell).join(',')).join('\r\n');
 
-    link.href = url;
-    link.download = 'walkify-stock-reconciliation.csv';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-  }
+  const url=URL.createObjectURL(new Blob(
+   ['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}
+  ));
 
-  return (
-    <section className="card stack">
-      <div className="row">
-        <div>
-          <h2>Stock reconciliation history</h2>
-          <p className="muted">
-            Physical stock count history across authorized locations.
-          </p>
-        </div>
+  const link=document.createElement('a');
+  link.href=url;
+  link.download='stock-reconciliation-page.csv';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+ }
 
-        <button
-          className="secondary"
-          onClick={() => void load()}
-          disabled={loading}
-        >
-          {loading ? 'Loading...' : 'Refresh'}
-        </button>
-      </div>
+ return <section className="card stack">
+  <div className="row">
+   <h2>Stock reconciliation history</h2>
+   <button className="secondary" disabled={loading}
+    onClick={()=>setRevision(x=>x+1)}>
+    {loading?'Loading...':'Refresh'}
+   </button>
+  </div>
 
-      {error && <p className="error" role="alert">{error}</p>}
+  {error&&<p className="error" role="alert">{error}</p>}
 
-      <div className="grid">
-        <label>
-          Location
-          <select
-            value={locationId}
-            onChange={e => setLocationId(e.target.value)}
-          >
-            <option value="">All locations</option>
-            {locations.map(l => (
-              <option key={l.id} value={l.id}>
-                {l.name || l.code || l.id}
-              </option>
-            ))}
-          </select>
-        </label>
+  <RecordFocusBanner active={!!focusId}
+   matched={rows.length>0} onClear={onClearFocus}/>
 
-        <label>
-          Status
-          <select
-            value={status}
-            onChange={e => setStatus(e.target.value)}
-          >
-            <option value="ALL">All statuses</option>
-            <option value="OPEN">Open</option>
-            <option value="POSTED">Posted</option>
-          </select>
-        </label>
+  <div className="grid">
+   <label>Location
+    <select value={locationId} disabled={!!focusId}
+     onChange={e=>{setLocationId(e.target.value);setOffset(0)}}>
+     <option value="">All authorized locations</option>
+     {locations.map(l=><option key={l.id} value={l.id}>
+      {l.name||l.code||l.id}
+     </option>)}
+    </select>
+   </label>
 
-        <label>
-          Search
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Reference, count ID, variant ID"
-          />
-        </label>
-      </div>
+   <label>Status
+    <select value={status} disabled={!!focusId}
+     onChange={e=>{setStatus(e.target.value);setOffset(0)}}>
+     <option value="ALL">All statuses</option>
+     <option value="OPEN">Open</option>
+     <option value="POSTED">Posted</option>
+     <option value="CANCELLED">Cancelled</option>
+    </select>
+   </label>
 
-      <div className="grid">
-        {[
-          ['Counts', summary.counts],
-          ['Count lines', summary.lines],
-          ['Shortage units', summary.shortages],
-          ['Surplus units', summary.surpluses],
-          ['Net variance', summary.net]
-        ].map(([label, value]) => (
-          <div className="card" key={String(label)}>
-            <span className="muted">{label}</span>
-            <div className="metric">{value}</div>
-          </div>
-        ))}
-      </div>
+   <label>Variance
+    <select value={variance} disabled={!!focusId}
+     onChange={e=>setVariance(e.target.value)}>
+     <option value="ALL">All lines</option>
+     <option value="VARIANCE">All variances</option>
+     <option value="SHORTAGE">Shortages</option>
+     <option value="SURPLUS">Surpluses</option>
+     <option value="MATCHED">Matched</option>
+    </select>
+   </label>
 
-      <div className="row">
-        <h3>Reconciliation records</h3>
+   <label>Search current page
+    <input value={search} disabled={!!focusId}
+     onChange={e=>setSearch(e.target.value)}
+     placeholder="Reference, location or variant ID"/>
+   </label>
+  </div>
 
- <RecordFocusBanner
-  active={recordFocus?.kind==='stock-count'}
-  matched={filtered.length>0}
-  onClear={onClearFocus}
- />
-        <button
-          className="secondary right"
-          disabled={!filtered.length}
-          onClick={exportCSV}
-        >
-          Export CSV
-        </button>
-      </div>
+  <div className="grid">
+   {[
+    ['Counts on this view',new Set(rows.map(r=>r.countId)).size],
+    ['Count lines',rows.length],
+    ['Shortage units',shortage],
+    ['Surplus units',surplus],
+    ['Net variance',surplus-shortage]
+   ].map(([label,value])=><div className="card" key={String(label)}>
+    <span className="muted">{label}</span>
+    <div className="metric">{value}</div>
+   </div>)}
+  </div>
 
-      <div className="tablewrap">
+  <div className="row">
+   {!focusId&&<>
+    <button className="secondary"
+     disabled={loading||offset===0}
+     onClick={()=>setOffset(n=>Math.max(0,n-100))}>
+     Previous
+    </button>
 
-<OperationalTable
- scope="stock-count-history"
- mode="presentation"
- headers={[
-  'Reference','Location','Status','Variant ID',
-  'Expected quantity','Counted quantity','Variance',
-  'Created','Posted'
- ]}
- rows={filtered.map(row=>[
-  row.reference,row.location,row.status,row.variantId,
-  row.expectedQty,row.countedQty,
-  (row.variance>0?'+':'')+row.variance,
-  dateText(row.createdAt),dateText(row.postedAt)
- ])}
-/>
-      </div>
+    <span>Page {Math.floor(offset/100)+1}</span>
 
-      {!loading && filtered.length === 0 && (
-        <p className="muted">No matching reconciliation records.</p>
-      )}
+    <button className="secondary"
+     disabled={loading||counts.length!==100}
+     onClick={()=>setOffset(n=>n+100)}>
+     Next
+    </button>
+   </>}
 
-      <p className="muted">
-        History is based on saved stock-count snapshots.
-        Open counts represent proposed adjustments; posted counts
-        represent finalized adjustments. The API currently returns
-        up to 100 recent counts.
-      </p>
-    </section>
-  );
+   <button className="secondary right" disabled={!rows.length||loading}
+    onClick={exportCSV}>
+    Export current view
+   </button>
+  </div>
+
+  <div className="tablewrap">
+   <OperationalTable scope="stock-count-history" mode="presentation"
+    headers={[
+     'Reference','Location','Status','Variant ID','Expected',
+     'Counted','Variance','Created','Posted'
+    ]}
+    rows={rows.map(r=>[
+     r.reference,r.location,r.status,r.variantId,
+     r.expectedQty,r.countedQty,
+     (r.variance>0?'+':'')+r.variance,
+     dateText(r.createdAt),dateText(r.postedAt)
+    ])}
+   />
+  </div>
+
+  {!loading&&!rows.length&&
+   <p className="muted">No matching reconciliation records.</p>}
+
+  <p className="muted">
+   Location and status filters apply on the server.
+   Each page contains up to 100 counts.
+   Variance metrics and CSV exports reflect the current displayed view.
+  </p>
+ </section>;
 }

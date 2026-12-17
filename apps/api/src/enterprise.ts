@@ -7,7 +7,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { ForbiddenException, BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsBoolean, IsEmail, IsInt, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsISO8601, Max, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsInt, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { Prisma } from '@prisma/client';
 import { Db } from './db';
 import { assertLocation, CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard } from './auth';
@@ -589,42 +589,462 @@ export class PurchasingController {
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:15000});
  }
 }
-class CountLine { @IsUUID() variantId!:string; @IsInt() @Min(0) countedQty!:number; }
-class CountDto { @IsUUID() locationId!:string; @IsString() @MinLength(5) reference!:string; @IsArray() @ArrayMinSize(1) @ValidateNested({each:true}) @Type(()=>CountLine) lines!:CountLine[]; }
-@Controller('stock-counts') @UseGuards(...guards) @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER')
+class CountLine {
+ @IsUUID() variantId!:string;
+ @IsInt() @Min(0) @Max(2147483647) countedQty!:number;
+ @IsOptional() @IsInt() @Min(-1) @Max(2147483647)
+ observedVersion?:number;
+}
+
+class CountDto {
+ @IsUUID() locationId!:string;
+ @IsString() @MinLength(5) @MaxLength(120) reference!:string;
+ @IsOptional() @IsISO8601() snapshotAt?:string;
+ @IsArray() @ArrayMinSize(1) @ArrayMaxSize(250)
+ @ValidateNested({each:true}) @Type(()=>CountLine)
+ lines!:CountLine[];
+}
+
+@Controller('stock-counts')
+@UseGuards(...guards)
+@Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER')
 export class StockCountsController {
  constructor(private db:Db){}
- @Get() list(@CurrentUser() u:Principal){return this.db.stockCount.findMany({where:u.roles.includes('SUPER_ADMIN')?{}:{locationId:{in:u.locations}},include:{lines:true},orderBy:{createdAt:'desc'},take:100});}
- @Post() async create(@Body() dto:CountDto,@CurrentUser() u:Principal){
-  assertLocation(u,dto.locationId);
-  if(new Set(dto.lines.map(x=>x.variantId)).size!==dto.lines.length)throw new BadRequestException('Duplicate variants');
-  const location=await this.db.location.findUnique({
-   where:{id:dto.locationId}
-  });
 
-  if(!location?.active||
-     !['WAREHOUSE','BRANCH'].includes(location.type))
-   throw new BadRequestException('Invalid stock-count location');
-
-  const variants=await this.db.productVariant.count({
-   where:{
-    id:{in:dto.lines.map(x=>x.variantId)},
-    active:true
-   }
-  });
-
-  if(variants!==dto.lines.length)
-   throw new BadRequestException('Unknown or inactive count variant');
-
-  const balances=await this.db.stockBalance.findMany({where:{locationId:dto.locationId,variantId:{in:dto.lines.map(x=>x.variantId)}}});
-  return this.db.stockCount.create({data:{locationId:dto.locationId,reference:dto.reference,lines:{create:dto.lines.map(x=>({variantId:x.variantId,countedQty:x.countedQty,expectedQty:balances.find(b=>b.variantId===x.variantId)?.onHand??0}))}},include:{lines:true}});
+ private scope(u:Principal,locationId?:string):Prisma.StockCountWhereInput{
+  if(locationId){
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(locationId))
+    throw new BadRequestException('Invalid location ID');
+   assertLocation(u,locationId);
+   return {locationId};
+  }
+  return u.roles.includes('SUPER_ADMIN')
+   ?{}:{locationId:{in:u.locations}};
  }
+
+ private async versionEvidence(tx:Prisma.TransactionClient,id:string){
+  const evidence=await tx.auditLog.findFirst({
+   where:{
+    entityType:'StockCount',
+    entityId:id,
+    action:'STOCK_COUNT_CAPTURED_R17'
+   },
+   select:{after:true},
+   orderBy:{createdAt:'desc'}
+  });
+
+  if(!evidence)return null;
+
+  const data=evidence.after as {versions?:Record<string,number>}|null;
+  const versions=data?.versions;
+
+  if(!versions||typeof versions!=='object'||Array.isArray(versions))
+   throw new ConflictException('Stock count baseline evidence is invalid');
+
+  return versions;
+ }
+
+ @Get()
+ async list(
+  @CurrentUser() u:Principal,
+  @Query('locationId') locationId?:string,
+  @Query('status') status?:string,
+  @Query('offset') offset?:string,
+  @Query('id') id?:string
+ ){
+  const where=this.scope(u,locationId);
+
+  if(status==='OPEN'||status==='POSTED'||status==='CANCELLED'){
+   where.status=status;
+  }else if(status){
+   throw new BadRequestException('Invalid count status');
+  }
+
+  if(id){
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+    throw new BadRequestException('Invalid count ID');
+   where.id=id;
+  }
+
+  const skip=offset===undefined?0:Number(offset);
+
+  if(!Number.isSafeInteger(skip)||skip<0||skip>1000000)
+   throw new BadRequestException('Invalid count offset');
+
+  return this.db.stockCount.findMany({
+   where,
+   include:{lines:true},
+   orderBy:[{createdAt:'desc'},{id:'desc'}],
+   skip:id?0:skip,
+   take:100
+  });
+ }
+
+ @Get('snapshot')
+ async snapshot(
+  @CurrentUser() u:Principal,
+  @Query('locationId') locationId:string
+ ){
+  if(!locationId)throw new BadRequestException('Select a location');
+  this.scope(u,locationId);
+
+  return this.db.$transaction(async tx=>{
+   const location=await tx.location.findUnique({
+    where:{id:locationId}
+   });
+
+   if(!location?.active||
+      !['WAREHOUSE','BRANCH'].includes(location.type)){
+    throw new BadRequestException('Invalid stock-count location');
+   }
+
+   const clock=await tx.$queryRaw<{snapshotAt:Date}[]>`
+    SELECT transaction_timestamp() AS "snapshotAt"
+   `;
+
+   const balances=await tx.stockBalance.findMany({
+    where:{locationId},
+    select:{variantId:true,version:true}
+   });
+
+   return {
+    locationId,
+    snapshotAt:clock[0].snapshotAt.toISOString(),
+    balances
+   };
+  },{
+   isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,
+   timeout:30000
+  });
+ }
+
+ @Get('overview')
+ async overview(
+  @CurrentUser() u:Principal,
+  @Query('locationId') locationId?:string
+ ){
+  const where=this.scope(u,locationId);
+
+  return this.db.$transaction(async tx=>{
+   const [groups,oldestOpen,latestPosted,postedLast30Days]=
+    await Promise.all([
+     tx.stockCount.groupBy({
+      by:['status'],
+      where,
+      _count:{_all:true}
+     }),
+     tx.stockCount.findFirst({
+      where:{...where,status:'OPEN'},
+      orderBy:{createdAt:'asc'},
+      select:{reference:true,createdAt:true}
+     }),
+     tx.stockCount.findFirst({
+      where:{...where,status:'POSTED',postedAt:{not:null}},
+      orderBy:{postedAt:'desc'},
+      select:{reference:true,postedAt:true}
+     }),
+     tx.stockCount.count({
+      where:{
+       ...where,
+       status:'POSTED',
+       postedAt:{gte:new Date(Date.now()-30*86400000)}
+      }
+     })
+    ]);
+
+   const total=(status:string)=>
+    groups.find(x=>x.status===status)?._count._all??0;
+
+   return {
+    open:total('OPEN'),
+    posted:total('POSTED'),
+    cancelled:total('CANCELLED'),
+    postedLast30Days,
+    oldestOpen,
+    latestPosted,
+    generatedAt:new Date().toISOString()
+   };
+  },{
+   isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,
+   timeout:30000
+  });
+ }
+
+ @Get(':id/reconciliation')
+ async reconciliation(
+  @Param('id') id:string,
+  @CurrentUser() u:Principal
+ ){
+  return this.db.$transaction(async tx=>{
+   const count=await tx.stockCount.findUniqueOrThrow({
+    where:{id},
+    include:{lines:true}
+   });
+
+   assertLocation(u,count.locationId);
+
+   const ids=count.lines.map(x=>x.variantId);
+   const stockWhere={
+    locationId:count.locationId,
+    variantId:{in:ids}
+   };
+
+   const [location,balances,variants,ownership,movements,versions]=
+    await Promise.all([
+     tx.location.findUnique({where:{id:count.locationId}}),
+     tx.stockBalance.findMany({where:stockWhere}),
+     tx.productVariant.findMany({
+      where:{id:{in:ids}},
+      select:{
+       id:true,sku:true,color:true,size:true,
+       product:{select:{title:true}}
+      }
+     }),
+     tx.enterpriseChannelStock.findMany({
+      where:{
+       ...stockWhere,
+       channel:{in:['WHOLESALE','NON_TRADE']}
+      },
+      select:{variantId:true,allocated:true,channel:true}
+     }),
+     tx.stockMovement.groupBy({
+      by:['variantId'],
+      where:{
+       ...stockWhere,
+       createdAt:{gte:count.createdAt},
+       quantityDelta:{not:0}
+      }
+     }),
+     this.versionEvidence(tx,id)
+    ]);
+
+   const balanceMap=new Map(balances.map(x=>[x.variantId,x]));
+   const variantMap=new Map(variants.map(x=>[x.id,x]));
+   const moved=new Set(movements.map(x=>x.variantId));
+   const ownershipMap=new Map<string,number>();
+
+   for(const row of ownership){
+    ownershipMap.set(row.variantId,
+     (ownershipMap.get(row.variantId)??0)+row.allocated);
+   }
+
+   const lines=count.lines.map(line=>{
+    const b=balanceMap.get(line.variantId);
+    const v=variantMap.get(line.variantId);
+    const currentQty=b?.onHand??0;
+
+    const protectedQty=
+     (b?.quarantined??0)+
+     (b?.reservedOnline??0)+
+     (b?.reservedReplenish??0)+
+     (b?.reservedOffline??0)+
+     (b?.safetyBuffer??0)+
+     (ownershipMap.get(line.variantId)??0);
+
+    const issues:string[]=[];
+
+    if(!Number.isSafeInteger(line.expectedQty)||
+       !Number.isSafeInteger(line.countedQty)||
+       line.expectedQty<0||line.countedQty<0){
+     issues.push('Invalid count quantity');
+    }
+
+    if(moved.has(line.variantId)){
+     issues.push('Inventory moved after count creation');
+    }
+
+    if(currentQty!==line.expectedQty){
+     issues.push('Current quantity differs from expected');
+    }
+
+    if(versions&&versions[line.variantId]!== (b?.version??-1)){
+     issues.push('Inventory or reservation version changed');
+    }
+
+    if(line.countedQty<protectedQty){
+     issues.push('Counted quantity is below protected inventory');
+    }
+
+    return {
+     ...line,
+     sku:v?.sku??line.variantId,
+     productTitle:v?.product.title??'',
+     size:v?.size??'',
+     color:v?.color??'',
+     currentQty,
+     protectedQty,
+     variance:line.countedQty-line.expectedQty,
+     issues
+    };
+   });
+
+   const locationValid=!!location?.active&&
+    ['WAREHOUSE','BRANCH'].includes(location.type);
+
+   return {
+    id:count.id,
+    status:count.status,
+    reference:count.reference,
+    locationId:count.locationId,
+    locationName:location?.name??count.locationId,
+    locationValid,
+    snapshotVerified:!!versions,
+    checkedAt:new Date().toISOString(),
+    canPost:count.status==='OPEN'&&locationValid&&
+     lines.length>0&&lines.every(x=>x.issues.length===0),
+    lines
+   };
+  },{
+   isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,
+   timeout:30000
+  });
+ }
+
+ @Post()
+ async create(@Body() dto:CountDto,@CurrentUser() u:Principal){
+  assertLocation(u,dto.locationId);
+
+  const reference=dto.reference.trim();
+
+  if(reference.length<5||reference.length>120)
+   throw new BadRequestException('Reference must be 5-120 characters');
+
+  if(new Set(dto.lines.map(x=>x.variantId)).size!==dto.lines.length)
+   throw new BadRequestException('Duplicate variants');
+
+  const hasSnapshot=typeof dto.snapshotAt==='string';
+
+  if(hasSnapshot&&dto.lines.some(x=>
+   typeof x.observedVersion!=='number'||
+   !Number.isInteger(x.observedVersion))){
+   throw new BadRequestException('Complete stock baseline required');
+  }
+
+  if(!hasSnapshot&&dto.lines.some(x=>x.observedVersion!==undefined)){
+   throw new BadRequestException('Stock baseline timestamp required');
+  }
+
+  return this.db.$transaction(async tx=>{
+   const location=await tx.location.findUnique({
+    where:{id:dto.locationId}
+   });
+
+   if(!location?.active||
+      !['WAREHOUSE','BRANCH'].includes(location.type))
+    throw new BadRequestException('Invalid stock-count location');
+
+   const ids=dto.lines.map(x=>x.variantId);
+
+   const variants=await tx.productVariant.count({
+    where:{id:{in:ids},active:true}
+   });
+
+   if(variants!==dto.lines.length)
+    throw new BadRequestException('Unknown or inactive count variant');
+
+   const balances=await tx.stockBalance.findMany({
+    where:{locationId:dto.locationId,variantId:{in:ids}}
+   });
+
+   const byId=new Map(balances.map(x=>[x.variantId,x]));
+
+   if(hasSnapshot){
+    const clock=await tx.$queryRaw<{now:Date}[]>`
+     SELECT transaction_timestamp() AS "now"
+    `;
+
+    const snapshotAt=new Date(dto.snapshotAt!);
+
+    if(!Number.isFinite(snapshotAt.getTime())||
+       snapshotAt.getTime()>clock[0].now.getTime()){
+     throw new BadRequestException('Invalid stock baseline timestamp');
+    }
+
+    for(const line of dto.lines){
+     const version=byId.get(line.variantId)?.version??-1;
+
+     if(version!==line.observedVersion){
+      throw new ConflictException(
+       'Stock or reservations changed during counting. Restart the count.'
+      );
+     }
+    }
+
+    const movement=await tx.stockMovement.findFirst({
+     where:{
+      locationId:dto.locationId,
+      variantId:{in:ids},
+      createdAt:{gte:snapshotAt},
+      quantityDelta:{not:0}
+     },
+     select:{id:true}
+    });
+
+    if(movement){
+     throw new ConflictException(
+      'Stock moved during counting. Restart the count.'
+     );
+    }
+   }
+
+   const existing=await tx.stockCount.findUnique({
+    where:{reference},
+    select:{id:true}
+   });
+
+   if(existing){
+    throw new ConflictException(
+     'This count reference already exists. Review the existing count.'
+    );
+   }
+
+   const count=await tx.stockCount.create({
+    data:{
+     locationId:dto.locationId,
+     reference,
+     lines:{
+      create:dto.lines.map(x=>({
+       variantId:x.variantId,
+       countedQty:x.countedQty,
+       expectedQty:byId.get(x.variantId)?.onHand??0
+      }))
+     }
+    },
+    include:{lines:true}
+   });
+
+   await tx.auditLog.create({
+    data:{
+     actorId:u.id,
+     action:'STOCK_COUNT_CAPTURED_R17',
+     entityType:'StockCount',
+     entityId:count.id,
+     after:{
+      locationId:dto.locationId,
+      reference,
+      snapshotAt:dto.snapshotAt??null,
+      lineCount:count.lines.length,
+      versions:Object.fromEntries(ids.map(id=>[
+       id,byId.get(id)?.version??-1
+      ]))
+     }
+    }
+   });
+
+   return count;
+  },{
+   isolationLevel:Prisma.TransactionIsolationLevel.Serializable,
+   timeout:30000
+  });
+ }
+
  @Post(':id/cancel')
  async cancelCount(
   @Param('id') id:string,
   @CurrentUser() u:Principal
  ){
   return this.db.$transaction(async tx=>{
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`count:${id}`}))`;
    const count=await tx.stockCount.findUniqueOrThrow({
     where:{id}
    });
@@ -659,6 +1079,7 @@ export class StockCountsController {
    const count=await tx.stockCount.findUniqueOrThrow({where:{id},include:{lines:true}});
    assertLocation(u,count.locationId);
    if(count.status!=='OPEN')throw new ConflictException('Count already finalized');
+   const baselineVersions=await this.versionEvidence(tx,id);
 
     const countLocation=await tx.location.findUnique({
      where:{id:count.locationId}
@@ -672,6 +1093,23 @@ export class StockCountsController {
     }
    for(const line of [...count.lines].sort((a,b)=>a.variantId.localeCompare(b.variantId))){
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${count.locationId+':'+line.variantId}))`;
+    if(baselineVersions){
+     const current=await tx.stockBalance.findUnique({
+      where:{
+       locationId_variantId:{
+        locationId:count.locationId,
+        variantId:line.variantId
+       }
+      },
+      select:{version:true}
+     });
+
+     if(baselineVersions[line.variantId]!== (current?.version??-1)){
+      throw new ConflictException(
+       'Stock or reservations changed since count capture; cancel and recount'
+      );
+     }
+    }
     const b=await tx.stockBalance.upsert({where:{locationId_variantId:{locationId:count.locationId,variantId:line.variantId}},create:{locationId:count.locationId,variantId:line.variantId},update:{}});
     // R10_3D28_STOCK_COUNT_MOVEMENT_FENCE
     const interveningMovement=await tx.stockMovement.findFirst({
@@ -740,7 +1178,7 @@ export class StockCountsController {
     }
    });
    return {id,status:'POSTED'};
-  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:15000});
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:60000});
  }
 }
 class CustomerDto { @IsString() @MinLength(5) phone!:string; @IsString() @MinLength(2) name!:string; @IsOptional() @IsEmail() email?:string; @IsOptional() @IsBoolean() consentMarketing?:boolean; }
