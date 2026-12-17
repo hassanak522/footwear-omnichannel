@@ -5,6 +5,7 @@ import {
  Body,
  Get,
  Post,
+ Query,
  Param,
  UseGuards
 } from '@nestjs/common';
@@ -23,6 +24,8 @@ import {
 import {
  IsString,
  IsUUID,
+ IsOptional,
+ isUUID,
  IsInt,
  IsIn,
  IsArray,
@@ -197,6 +200,11 @@ class PackLineDto {
 }
 
 class PackDto extends NamedDto {
+
+ @IsOptional()
+ @IsInt()
+ @Min(0)
+ expectedVersion?:number;
 
  @IsUUID()
  productId!:string;
@@ -914,11 +922,18 @@ export class EnterpriseConfigurationController {
   'PROCUREMENT_MANAGER',
   'PROCUREMENT_OFFICER'
  )
- async assortments(){
+ async assortments(@Query('productId') productId?:string){
+
+  if(productId!==undefined&&!isUUID(productId)){
+   throw new BadRequestException('Invalid product identifier');
+  }
 
   const rows=
    await this.db.enterpriseAssortment.findMany({
-    where:{active:true},
+    where:{
+     active:true,
+     ...(productId?{productId}:{})
+    },
     include:{
      lines:{
       include:{
@@ -1032,6 +1047,15 @@ export class EnterpriseConfigurationController {
      where:{code:packCode},
      orderBy:{version:'desc'}
     });
+
+   if(
+    dto.expectedVersion!==undefined&&
+    dto.expectedVersion!==(previous?.version??0)
+   ){
+    throw new ConflictException(
+     'Carton version changed. Refresh or use a new carton code.'
+    );
+   }
 
    if(
     previous&&

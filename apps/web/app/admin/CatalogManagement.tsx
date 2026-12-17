@@ -13,6 +13,8 @@ import BarcodeLabelPrinter,{
  generateInternalBarcode
 } from './BarcodeLabelPrinter';
 
+import BulkVariantCartons,{type BulkMode} from './BulkVariantCartons';
+
 type Any = Record<string,any>;
 
 type Variant = {
@@ -55,6 +57,10 @@ export default function CatalogManagement({
   productId:'',sku:'',barcode:'',size:'',color:'',price:'',cost:''
  });
  const [showCreate,setShowCreate]=useState(false);
+ const [bulkPanel,setBulkPanel]=useState<{
+  productId:string;
+  mode:BulkMode;
+ }|null>(null);
  const [products,setProducts]=useState<Product[]>([]);
  const [categories,setCategories]=useState<Option[]>([]);
  const [search,setSearch]=useState('');
@@ -374,6 +380,52 @@ export default function CatalogManagement({
   {error&&<p role="alert" className="error">{error}</p>}
   {success&&<p role="status">{success}</p>}
 
+
+  <div className="row">
+   <button type="button" disabled={busy}
+    onClick={()=>setBulkPanel({
+     productId:'',
+     mode:'variants'
+    })}>
+    Create multiple variants
+   </button>
+
+   <button type="button" className="secondary"
+    disabled={busy}
+    onClick={()=>setBulkPanel({
+     productId:'',
+     mode:'pricing'
+    })}>
+    Bulk price and cost editing
+   </button>
+
+   <button type="button" className="secondary"
+    disabled={busy}
+    onClick={()=>setBulkPanel({
+     productId:'',
+     mode:'cartons'
+    })}>
+    Carton configurations
+   </button>
+  </div>
+
+  {bulkPanel&&<BulkVariantCartons
+   key={bulkPanel.productId+'-'+bulkPanel.mode}
+   products={products}
+   initialProductId={bulkPanel.productId}
+   initialMode={bulkPanel.mode}
+   busy={busy}
+   onBusy={setBusy}
+   onClose={()=>setBulkPanel(null)}
+   onChanged={async ids=>{
+    await load();
+
+    if(ids.length){
+     setSelectedLabels(ids);
+    }
+   }}
+  />}
+
   {/* R2-C2 CREATE FORMS */}
   <div className="row">
    <h3>Catalog setup</h3>
@@ -508,6 +560,33 @@ export default function CatalogManagement({
     <strong>{p.title}</strong>
     <span>{p.category?.name||'Uncategorized'}</span>
     <span>{p.active?'Active':'Inactive'}</span>
+
+    <button type="button" className="secondary"
+     disabled={busy||!p.active}
+     onClick={()=>setBulkPanel({
+      productId:p.id,
+      mode:'variants'
+     })}>
+     Add variants
+    </button>
+
+    <button type="button" className="secondary"
+     disabled={busy||!p.active}
+     onClick={()=>setBulkPanel({
+      productId:p.id,
+      mode:'pricing'
+     })}>
+     Bulk pricing
+    </button>
+
+    <button type="button" className="secondary"
+     disabled={busy||!p.active}
+     onClick={()=>setBulkPanel({
+      productId:p.id,
+      mode:'cartons'
+     })}>
+     Cartons
+    </button>
     <button className="secondary" disabled={busy}
      onClick={()=>startProduct(p)}>Edit product</button>
     <button className="secondary" disabled={busy}

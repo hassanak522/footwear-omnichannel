@@ -505,6 +505,22 @@ export default function PurchaseConversion({
 
     <h4>Full cartons and assortments</h4>
 
+    <button type="button"
+     style={{...button,marginBottom:12}}
+     disabled={busy}
+     onClick={()=>{
+      setPacks({});
+      setUnitSelections({});
+      setUnitQuantities({});
+      setNotice(
+       'Carton and purchase unit selections cleared. Configuration refreshed on successful reload.'
+      );
+      void loadConfiguration();
+     }}>
+     Refresh carton configurations
+    </button>
+
+
     {!eligibleAssortments.length&&<p>
      No active assortment matches these requisition variants.
     </p>}
