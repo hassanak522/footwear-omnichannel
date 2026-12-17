@@ -1,5 +1,7 @@
 'use client';
 
+import OperationalTable from '../../../OperationalTable';
+
 import {useEffect,useState} from 'react';
 
 type Row=Record<string,any>;
@@ -227,56 +229,44 @@ export default function WorkforceReporting(){
 
    <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
     {mode==='Summary'?
-     <table data-wf-u2-table="true" style={{width:'100%',borderCollapse:'collapse'}}>
-      <thead>
-       <tr>
-        {[
-         'Employee','Workplace','Scheduled','Ready',
-         'Present','Absent','Paid leave','Unpaid leave',
-         'Cancelled','Outstanding','Worked hours','OT hours'
-        ].map(h=><th key={h} style={cell}>{h}</th>)}
-       </tr>
-      </thead>
-      <tbody>
-       {summaries.map(s=>
-        <tr key={s.employeeId+':'+s.locationId}>
-         {[
-          s.fullName,s.locationName,s.scheduledDays,
-          s.readyDays,s.presentDays,s.absentDays,
-          s.paidLeaveDays,s.unpaidLeaveDays,
-          s.cancelledDays,s.unresolvedDays,
-          hours(s.workedMinutes),
-          hours(s.approvedOvertimeMinutes)
-         ].map((v,i)=><td key={i} style={cell}>{v}</td>)}
-        </tr>
-       )}
-      </tbody>
-     </table>
+
+ <OperationalTable
+  scope="workforce-attendance-summary"
+  mode="presentation"
+  headers={[
+   'Employee','Workplace','Scheduled','Ready',
+   'Present','Absent','Paid leave','Unpaid leave',
+   'Cancelled','Outstanding','Worked hours','OT hours'
+  ]}
+  rows={summaries.map(s=>[
+   s.fullName,s.locationName,s.scheduledDays,
+   s.readyDays,s.presentDays,s.absentDays,
+   s.paidLeaveDays,s.unpaidLeaveDays,
+   s.cancelledDays,s.unresolvedDays,
+   hours(s.workedMinutes),
+   hours(s.approvedOvertimeMinutes)
+  ])}
+ />
+
     :
-     <table data-wf-u2-table="true" style={{width:'100%',borderCollapse:'collapse'}}>
-      <thead>
-       <tr>
-        {[
-         'Date','Employee','Workplace','Outcome',
-         'Worked hours','OT hours','Day locked','Ready'
-        ].map(h=><th key={h} style={cell}>{h}</th>)}
-       </tr>
-      </thead>
-      <tbody>
-       {rows.map(r=>
-        <tr key={r.rosterId}>
-         {[
-          String(r.workDate).slice(0,10),
-          r.fullName,r.locationName,r.outcome,
-          hours(r.workedMinutes),
-          hours(r.approvedOvertimeMinutes),
-          r.dayLocked?'Yes':'No',
-          r.payrollReady?'Yes':'No'
-         ].map((v,i)=><td key={i} style={cell}>{v}</td>)}
-        </tr>
-       )}
-      </tbody>
-     </table>
+
+ <OperationalTable
+  scope="workforce-attendance-daily"
+  mode="presentation"
+  headers={[
+   'Date','Employee','Workplace','Outcome',
+   'Worked hours','OT hours','Day locked','Ready'
+  ]}
+  rows={rows.map(r=>[
+   String(r.workDate).slice(0,10),
+   r.fullName,r.locationName,r.outcome,
+   hours(r.workedMinutes),
+   hours(r.approvedOvertimeMinutes),
+   r.dayLocked?'Yes':'No',
+   r.payrollReady?'Yes':'No'
+  ])}
+ />
+
     }
    </div>
 

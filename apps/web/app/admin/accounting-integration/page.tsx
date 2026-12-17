@@ -125,6 +125,15 @@ function Table({
 
  const headers=columns.map(column=>column.title);
 
+ const sourceDateColumn=columns.findIndex(
+  column=>column.date===true
+ );
+
+ const sourceDates=sourceDateColumn<0?undefined:
+  rows.map(row=>
+   String(row[columns[sourceDateColumn].key]??'')
+  );
+
  if(select)headers.push('Actions');
 
  const cells=rows.map(row=>{
@@ -160,6 +169,8 @@ function Table({
    headers={headers}
    rows={cells}
    scope="accounting-register"
+   dateColumn={sourceDateColumn}
+   sourceDates={sourceDates}
   />
  );
 

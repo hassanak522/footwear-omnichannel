@@ -1,4 +1,11 @@
 'use client';
+
+
+import {
+ RecordFocusBanner
+} from './EnterpriseRecordFocus';
+import type {FocusProps} from './EnterpriseRecordFocus';
+
 /* R14D2_SCAN_INTEGRATION */
 import {ReceiptBarcodeScanner} from './InventoryBarcodeScanner';
 import BarcodeLabelPrinter,{BarcodeLabel} from './BarcodeLabelPrinter';
@@ -72,7 +79,9 @@ function variantsFromProducts(products: Item[]): Item[] {
   );
 }
 
-export default function PurchasingManagement() {
+export default function PurchasingManagement({
+  recordFocus,onClearFocus
+ }:FocusProps) {
   const [suppliers, setSuppliers] = useState<Item[]>([]);
   const [orders, setOrders] = useState<Item[]>([]);
   const [warehouses, setWarehouses] = useState<Item[]>([]);
@@ -241,6 +250,10 @@ export default function PurchasingManagement() {
   const activeSuppliers = suppliers.filter(s => s.active);
 
   const filteredOrders = useMemo(() => orders.filter(o => {
+
+    if(recordFocus?.kind==='purchase-order'){
+     return o.id===recordFocus.id;
+    }
     const matchesStatus = status === 'ALL' || o.status === status;
     const query = search.trim().toLowerCase();
     const matchesSearch =
@@ -249,7 +262,7 @@ export default function PurchasingManagement() {
       String(o.supplier?.name || '').toLowerCase().includes(query);
 
     return matchesStatus && matchesSearch;
-  }), [orders, search, status]);
+  }), [orders, search, status,recordFocus]);
 
   const variantLabel = (id: string) => {
     const v = variants.find(x => x.id === id);
@@ -712,6 +725,12 @@ export default function PurchasingManagement() {
       <div style={panelStyle}>
         <h3>{supplierForm.id ? 'Edit supplier' : 'Add supplier'}</h3>
 
+ <RecordFocusBanner
+  active={recordFocus?.kind==='supplier'}
+  matched={suppliers.some(s=>s.id===recordFocus?.id)}
+  onClear={onClearFocus}
+ />
+
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10 }}>
           <input aria-label="Supplier code" style={inputStyle}
             placeholder="Supplier code"
@@ -765,7 +784,9 @@ export default function PurchasingManagement() {
               </tr>
             </thead>
             <tbody>
-              {suppliers.map(s => (
+              {suppliers.filter(s=>
+  recordFocus?.kind!=='supplier'||s.id===recordFocus.id
+ ).map(s => (
                 <tr key={s.id}>
                   <td>{s.code}</td><td>{s.name}</td>
                   <td>{s.phone || '-'}</td><td>{s.email || '-'}</td>
@@ -875,6 +896,12 @@ export default function PurchasingManagement() {
 
       <div style={panelStyle}>
         <h3>Purchase orders & receiving</h3>
+
+ <RecordFocusBanner
+  active={recordFocus?.kind==='purchase-order'}
+  matched={filteredOrders.length>0}
+  onClear={onClearFocus}
+ />
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
           <input aria-label="Search purchase orders" style={{ ...inputStyle, maxWidth: 320 }}

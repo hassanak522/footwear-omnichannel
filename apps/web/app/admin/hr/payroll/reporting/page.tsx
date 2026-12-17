@@ -1,5 +1,7 @@
 'use client';
 
+import OperationalTable from '../../../OperationalTable';
+
 import {useEffect,useState} from 'react';
 import type {CSSProperties} from 'react';
 
@@ -511,39 +513,20 @@ export default function PayrollReporting(){
 
     <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-     <table data-wf-u2-table="true" style={{
-      width:'100%',
-      borderCollapse:'collapse'
-     }}>
 
-      <thead>
-       <tr>
-        <th style={cell}>Employee</th>
-        <th style={cell}>Location</th>
-        {columns.map(c=>
-         <th key={c[0]} style={cell}>{c[1]}</th>
-        )}
-        <th style={cell}>Evidence</th>
-       </tr>
-      </thead>
-
-      <tbody>
-       {employees.map(e=>
-        <tr key={e.employeeId}>
-         <td style={cell}>
-          {e.employeeNumber} - {e.employeeName}
-         </td>
-         <td style={cell}>
-          {locationName(e.locationId)}
-         </td>
-
-         {columns.map(c=>
-          <td key={c[0]} style={cell}>
-           {money(e[c[0]])}
-          </td>
-         )}
-
-         <td style={cell}>
+ <OperationalTable
+  scope="payroll-compensation-register"
+  mode="presentation"
+  headers={[
+   'Employee','Location',
+   ...columns.map(c=>c[1]),
+   'Evidence'
+  ]}
+  rows={employees.map(e=>[
+   e.employeeNumber+' - '+e.employeeName,
+   locationName(e.locationId),
+   ...columns.map(c=>money(e[c[0]])),
+   <>
           <button style={button}
            onClick={()=>setSelected(e)}
           >View evidence</button>
@@ -551,11 +534,10 @@ export default function PayrollReporting(){
           {e.contributionEvidenceMissing&&
            <p>Contribution evidence missing</p>
           }
-         </td>
-        </tr>
-       )}
-      </tbody>
-     </table>
+         </>
+  ])}
+ />
+
     </div>
 
     <p>{employees.length} employee records</p>
@@ -573,46 +555,26 @@ export default function PayrollReporting(){
     >Export location cost CSV</button>
 
     <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
-     <table data-wf-u2-table="true" style={{
-      width:'100%',
-      borderCollapse:'collapse'
-     }}>
-      <thead>
-       <tr>
-        {[
-         'Location',
-         'Employees',
-         'Gross earnings',
-         'Net salaries',
-         'Employer contributions',
-         'Employer cost',
-         'Missing evidence'
-        ].map(h=>
-         <th key={h} style={cell}>{h}</th>
-        )}
-       </tr>
-      </thead>
 
-      <tbody>
-       {locations.map(l=>
-        <tr key={l.locationId}>
-         <td style={cell}>{l.locationName}</td>
-         <td style={cell}>{l.employees}</td>
-         <td style={cell}>{money(l.grossPaisa)}</td>
-         <td style={cell}>{money(l.netPaisa)}</td>
-         <td style={cell}>
-          {money(l.employerContributionPaisa)}
-         </td>
-         <td style={cell}>
-          {money(l.employerCostPaisa)}
-         </td>
-         <td style={cell}>
-          {l.contributionEvidenceMissing}
-         </td>
-        </tr>
-       )}
-      </tbody>
-     </table>
+ <OperationalTable
+  scope="payroll-location-costs"
+  mode="presentation"
+  headers={[
+   'Location','Employees','Gross earnings',
+   'Net salaries','Employer contributions',
+   'Employer cost','Missing evidence'
+  ]}
+  rows={locations.map(l=>[
+   l.locationName,
+   l.employees,
+   money(l.grossPaisa),
+   money(l.netPaisa),
+   money(l.employerContributionPaisa),
+   money(l.employerCostPaisa),
+   l.contributionEvidenceMissing
+  ])}
+ />
+
     </div>
    </section>
   }

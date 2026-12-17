@@ -1,5 +1,12 @@
 'use client';
 
+
+import OperationalTable from '../OperationalTable';
+import {
+ RecordFocusBanner,consumeEmployeeFocus
+} from '../EnterpriseRecordFocus';
+
+
 import {useEffect,useState} from 'react';
 
 type Row=Record<string,any>;
@@ -133,6 +140,12 @@ export default function HrWorkspace(){
   departmentId:'',name:''
  });
  const [search,setSearch]=useState('');
+
+ const [employeeFocus,setEmployeeFocus]=useState('');
+
+ useEffect(()=>{
+  setEmployeeFocus(consumeEmployeeFocus());
+ },[]);
  const [locationFilter,setLocationFilter]=useState('');
  const [statusFilter,setStatusFilter]=useState('');
  const [busy,setBusy]=useState(false);
@@ -207,6 +220,10 @@ export default function HrWorkspace(){
  }
 
  const filtered=employees.filter(employee=>{
+
+  if(employeeFocus){
+   return employee.id===employeeFocus;
+  }
 
   const matches=[
    employee.employeeNumber,
@@ -450,48 +467,30 @@ export default function HrWorkspace(){
 
     <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
-     <table data-wf-u2-table="true" style={{
-      width:'100%',
-      borderCollapse:'collapse',
-      fontSize:13
-     }}>
 
-      <thead>
-       <tr>
-        {[
-         'Employee ID','Name','Department','Designation',
-         'Location','Status','Account','Actions'
-        ].map(h=>
-         <th key={h} style={{
-          textAlign:'left',
-          padding:10,
-          background:'#f1f5f9'
-         }}>{h}</th>
-        )}
-       </tr>
-      </thead>
+ <>
+  <RecordFocusBanner
+   active={Boolean(employeeFocus)}
+   matched={filtered.length>0}
+   onClear={()=>setEmployeeFocus('')}
+  />
 
-      <tbody>
-
-       {filtered.map(employee=>
-        <tr key={employee.id}
-         style={{borderBottom:'1px solid #e2e8f0'}}>
-
-         {[
-          employee.employeeNumber,
-          employee.fullName,
-          employee.department?.name,
-          employee.designation?.name,
-          employee.location?.code,
-          employee.status,
-          employee.user?.email??'No login account'
-         ].map((value,i)=>
-          <td key={i} style={{padding:10}}>
-           {value}
-          </td>
-         )}
-
-         <td style={{padding:10}}>
+  <OperationalTable
+   scope="hr-employee-register"
+   mode="presentation"
+   headers={[
+    'Employee ID','Name','Department','Designation',
+    'Location','Status','Account','Actions'
+   ]}
+   rows={filtered.map(employee=>[
+    employee.employeeNumber,
+    employee.fullName,
+    employee.department?.name,
+    employee.designation?.name,
+    employee.location?.code,
+    employee.status,
+    employee.user?.email??'No login account',
+    <>
 
           <button
            disabled={!canEdit||['RESIGNED','TERMINATED'].includes(employee.status)}
@@ -514,14 +513,11 @@ export default function HrWorkspace(){
            History
           </button>
 
-         </td>
+         </>
+   ])}
+  />
+ </>
 
-        </tr>
-       )}
-
-      </tbody>
-
-     </table>
 
     </div>
 

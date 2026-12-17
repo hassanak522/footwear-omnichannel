@@ -1,5 +1,13 @@
 'use client';
 
+
+import OperationalTable from './OperationalTable';
+import {
+ RecordFocusBanner
+} from './EnterpriseRecordFocus';
+import type {FocusProps} from './EnterpriseRecordFocus';
+
+
 import { useEffect, useMemo, useState } from 'react';
 
 type CountLine = {
@@ -56,7 +64,9 @@ function dateText(value?: string | null): string {
     : date.toLocaleString();
 }
 
-export default function StockCountHistory() {
+export default function StockCountHistory({
+  recordFocus,onClearFocus
+ }:FocusProps) {
   const [counts, setCounts] = useState<Count[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [locationId, setLocationId] = useState('');
@@ -146,16 +156,21 @@ export default function StockCountHistory() {
     );
 
     return rows.filter(row =>
-      allowedCounts.has(row.countId) &&
-      (status === 'ALL' || row.status === status) &&
-      (
-        !q ||
-        row.reference.toLowerCase().includes(q) ||
-        row.variantId.toLowerCase().includes(q) ||
-        row.countId.toLowerCase().includes(q)
-      )
+      (recordFocus?.kind==='stock-count'
+       ?row.countId===recordFocus.id
+       :(
+        allowedCounts.has(row.countId) &&
+        (status === 'ALL' || row.status === status) &&
+        (
+         !q ||
+         row.reference.toLowerCase().includes(q) ||
+         row.variantId.toLowerCase().includes(q) ||
+         row.countId.toLowerCase().includes(q)
+        )
+       )) &&
+      true
     );
-  }, [rows, counts, locationId, status, search]);
+  }, [rows, counts, locationId, status, search,recordFocus]);
 
   const summary = useMemo(() => ({
     counts: new Set(filtered.map(r => r.countId)).size,
@@ -280,6 +295,12 @@ export default function StockCountHistory() {
 
       <div className="row">
         <h3>Reconciliation records</h3>
+
+ <RecordFocusBanner
+  active={recordFocus?.kind==='stock-count'}
+  matched={filtered.length>0}
+  onClear={onClearFocus}
+ />
         <button
           className="secondary right"
           disabled={!filtered.length}
@@ -290,40 +311,22 @@ export default function StockCountHistory() {
       </div>
 
       <div className="tablewrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Reference</th>
-              <th>Location</th>
-              <th>Status</th>
-              <th>Variant ID</th>
-              <th>Expected</th>
-              <th>Counted</th>
-              <th>Variance</th>
-              <th>Created</th>
-              <th>Posted</th>
-            </tr>
-          </thead>
 
-          <tbody>
-            {filtered.map((row, index) => (
-              <tr key={`${row.countId}-${row.variantId}-${index}`}>
-                <td title={row.countId}>{row.reference}</td>
-                <td>{row.location}</td>
-                <td>{row.status}</td>
-                <td>{row.variantId}</td>
-                <td>{row.expectedQty}</td>
-                <td>{row.countedQty}</td>
-                <td>
-                  {row.variance > 0 ? '+' : ''}
-                  {row.variance}
-                </td>
-                <td>{dateText(row.createdAt)}</td>
-                <td>{dateText(row.postedAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+<OperationalTable
+ scope="stock-count-history"
+ mode="presentation"
+ headers={[
+  'Reference','Location','Status','Variant ID',
+  'Expected quantity','Counted quantity','Variance',
+  'Created','Posted'
+ ]}
+ rows={filtered.map(row=>[
+  row.reference,row.location,row.status,row.variantId,
+  row.expectedQty,row.countedQty,
+  (row.variance>0?'+':'')+row.variance,
+  dateText(row.createdAt),dateText(row.postedAt)
+ ])}
+/>
       </div>
 
       {!loading && filtered.length === 0 && (

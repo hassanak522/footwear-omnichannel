@@ -1,6 +1,7 @@
+
 'use client';
 
-// R15D2_CORRECTED_OPERATIONAL_TABLE
+// R15U3_OPERATIONAL_REGISTER
 
 import React,{
  useState,useMemo,useEffect,useRef,
@@ -11,6 +12,9 @@ type Props={
  headers:string[];
  rows:ReactNode[][];
  scope:string;
+ mode?:'full'|'presentation';
+ dateColumn?:number;
+ sourceDates?:string[];
 };
 
 type Filters={
@@ -22,124 +26,35 @@ type Filters={
  size:number;
 };
 
-const defaults:Filters={
- query:'',
- status:'',
- location:'',
- from:'',
- to:'',
- size:25
+type Sort={
+ index:number;
+ direction:'asc'|'desc';
 };
 
-// R15D4_SHARED_REPORTING_PERIOD
+type Period={from:string;to:string};
 
-type ReportingPeriod={
- from:string;
- to:string;
+const defaults:Filters={
+ query:'',status:'',location:'',
+ from:'',to:'',size:25
 };
 
 const periodKey='walkify:reporting-period:v1';
 const periodEvent='walkify:reporting-period-changed';
 
-function normalizePeriod(value:unknown):ReportingPeriod{
+const collator=new Intl.Collator(
+ 'en-PK',{numeric:true,sensitivity:'base'}
+);
 
- if(!value||typeof value!=='object'){
-  return {from:'',to:''};
- }
+// Never persisted. Only compatible, loaded location IDs apply.
+let sharedLocationId='';
 
- const input=value as Partial<ReportingPeriod>;
-
- const from=typeof input.from==='string'
-  ?dateKey(input.from):'';
-
- const to=typeof input.to==='string'
-  ?dateKey(input.to):'';
-
- if(from&&to&&from>to){
-  return {from:'',to:''};
- }
-
- return {from,to};
-
+export function clearSharedOperationalLocation(){
+ sharedLocationId='';
 }
 
-function readPeriod():ReportingPeriod{
+function dateKey(value:unknown):string{
 
- try{
-
-  return normalizePeriod(JSON.parse(
-   sessionStorage.getItem(periodKey)||'{}'
-  ));
-
- }catch{
-
-  return {from:'',to:''};
-
- }
-
-}
-
-function publishPeriod(period:ReportingPeriod){
-
- const safe=normalizePeriod(period);
-
- try{
-
-  sessionStorage.setItem(
-   periodKey,JSON.stringify(safe)
-  );
-
- }catch{}
-
- window.dispatchEvent(
-  new CustomEvent(periodEvent,{detail:safe})
- );
-
-}
-
-function cellText(value:ReactNode):string{
-
- if(value===null||value===undefined)return '';
-
- if(typeof value==='string'||
-    typeof value==='number'||
-    typeof value==='bigint'){
-  return String(value);
- }
-
- if(Array.isArray(value)){
-  return value.map(cellText).join(' ');
- }
-
- if(isValidElement(value)){
-
-  const props=value.props as {
-   children?:ReactNode;
-   type?:string;
-  };
-
-  if(typeof value.type!=='string')return '';
-
-  if([
-   'button','input','select','textarea','form'
-  ].includes(value.type))return '';
-
-  return cellText(props.children);
-
- }
-
- return '';
-
-}
-
-function actionCell(header:string){
-
- return /^(actions?|operations?|controls?|manage|select|decision|approval)$/i
-  .test(header.trim());
-
-}
-
-function dateKey(value:string){
+ if(typeof value!=='string')return '';
 
  const match=value.trim().match(
   /^(\d{4})-(\d{2})-(\d{2})(?:$|T|\s)/
@@ -150,22 +65,115 @@ function dateKey(value:string){
  const key=match[1]+'-'+match[2]+'-'+match[3];
  const date=new Date(key+'T00:00:00Z');
 
- if(!Number.isFinite(date.getTime()))return '';
-
- return date.toISOString().slice(0,10)===key?key:'';
+ return Number.isFinite(date.getTime())&&
+  date.toISOString().slice(0,10)===key
+   ?key:'';
 
 }
 
-function csvCell(value:string){
+function normalizePeriod(value:unknown):Period{
 
- let safe=value;
-
- if(/^[\s\uFEFF]*[=+\-@]/.test(safe)||
-    /^[\t\r\n]/.test(safe)){
-  safe="'"+safe;
+ if(!value||typeof value!=='object'){
+  return {from:'',to:''};
  }
 
- return '"'+safe.replace(/"/g,'""')+'"';
+ const input=value as Partial<Period>;
+
+ const from=dateKey(input.from);
+ const to=dateKey(input.to);
+
+ return from&&to&&from>to
+  ?{from:'',to:''}
+  :{from,to};
+
+}
+
+function readPeriod():Period{
+
+ try{
+  return normalizePeriod(JSON.parse(
+   sessionStorage.getItem(periodKey)||'{}'
+  ));
+ }catch{
+  return {from:'',to:''};
+ }
+
+}
+
+function publishPeriod(period:Period){
+
+ const safe=normalizePeriod(period);
+
+ try{
+  sessionStorage.setItem(periodKey,JSON.stringify(safe));
+ }catch{}
+
+ window.dispatchEvent(
+  new CustomEvent(periodEvent,{detail:safe})
+ );
+
+}
+
+function actionHeader(header:string){
+
+ return /^(actions?|operations?|controls?|manage|select|decision|approval|evidence)$/i
+  .test(header.trim());
+
+}
+
+function interactiveCell(value:ReactNode):boolean{
+
+ if(Array.isArray(value)){
+  return value.some(interactiveCell);
+ }
+
+ if(!isValidElement(value))return false;
+
+ const children=(value.props as {
+  children?:ReactNode
+ }).children;
+
+ if(value.type===React.Fragment){
+  return interactiveCell(children);
+ }
+
+ if(typeof value.type!=='string')return true;
+
+ if([
+  'button','input','select','textarea','form','a'
+ ].includes(value.type))return true;
+
+ return interactiveCell(children);
+
+}
+
+function cellText(value:ReactNode):string{
+
+ if(value===null||value===undefined)return '';
+
+ if([
+  'string','number','bigint','boolean'
+ ].includes(typeof value)){
+  return String(value);
+ }
+
+ if(Array.isArray(value)){
+  return value.map(cellText).join(' ');
+ }
+
+ if(isValidElement(value)){
+
+  if(interactiveCell(value))return '';
+
+  const props=value.props as {
+   children?:ReactNode
+  };
+
+  return cellText(props.children);
+
+ }
+
+ return '';
 
 }
 
@@ -186,38 +194,97 @@ function statusTone(value:string){
  ].includes(status))return 'warning';
 
  if([
-  'REJECTED','CANCELLED','FAILED',
-  'BLOCKED','VOIDED','OVERDUE','INACTIVE'
+  'REJECTED','CANCELLED','FAILED','BLOCKED',
+  'VOIDED','OVERDUE','INACTIVE'
  ].includes(status))return 'danger';
 
  if([
-  'ISSUED','DISPATCHED','PROCESSING',
-  'QC_COMPLETE'
+  'ISSUED','DISPATCHED','PROCESSING','QC_COMPLETE'
  ].includes(status))return 'info';
 
  return 'neutral';
 
 }
 
+function numericValue(value:string):number|null{
+
+ const clean=value.trim()
+  .replace(/^PKR\s*/i,'')
+  .replace(/,/g,'');
+
+ if(!/^[+-]?\d+(?:\.\d+)?$/.test(clean)){
+  return null;
+ }
+
+ const number=Number(clean);
+
+ return Number.isFinite(number)?number:null;
+
+}
+
+function compare(
+ header:string,
+ a:string,
+ b:string,
+ direction:'asc'|'desc'
+){
+
+ // Keep missing values at the end in either direction.
+ const missing=(v:string)=>
+  !v.trim()||v==='-'||v==='Unavailable';
+
+ if(missing(a)||missing(b)){
+  return missing(a)===missing(b)
+   ?0:missing(a)?1:-1;
+ }
+
+ let result:number;
+
+ if(/amount|total|price|cost|salary|earning|deduction|contribution|balance|quantity|qty|units|hours|days|variance|count|gross|net|paisa|debit|credit/i.test(header)){
+
+  const x=numericValue(a);
+  const y=numericValue(b);
+
+  result=x!==null&&y!==null
+   ?x-y:collator.compare(a,b);
+
+ }else{
+
+  result=collator.compare(a,b);
+
+ }
+
+ return direction==='asc'?result:-result;
+
+}
+
 export default function OperationalTable({
- headers,rows,scope
+ headers,rows,scope,
+ mode='full',
+ dateColumn,
+ sourceDates
 }:Props){
+
+ const full=mode==='full';
 
  const [filters,setFilters]=useState<Filters>(defaults);
  const [page,setPage]=useState(0);
-
- const [sharedPeriod,setSharedPeriod]=
-  useState<ReportingPeriod>({from:'',to:''});
-
- const [useSharedPeriod,setUseSharedPeriod]=
-  useState(false);
+ const [sort,setSort]=useState<Sort|null>(null);
+ const [hidden,setHidden]=useState<number[]>([]);
  const [selected,setSelected]=useState<Set<number>>(
   ()=>new Set()
  );
  const [detail,setDetail]=useState<number|null>(null);
  const [notice,setNotice]=useState('');
- const dialog=useRef<HTMLDialogElement>(null);
+
+ const [period,setPeriod]=useState<Period>({
+  from:'',to:''
+ });
+
+ const [useSharedPeriod,setUseSharedPeriod]=useState(false);
+
  const previousRows=useRef(rows);
+ const dialog=useRef<HTMLDialogElement>(null);
 
  const recordsCurrent=previousRows.current===rows;
 
@@ -225,55 +292,160 @@ export default function OperationalTable({
   'walkify:operational-table:v2:'+
   scope+':'+headers.join('|');
 
- const statusIndex=headers.findIndex(
-  h=>/^(status|state)$/i.test(h.trim())
- );
+ const locked=useMemo(()=>headers.map((header,index)=>
 
- const locationIndex=headers.findIndex(
-  h=>/^(location|branch|warehouse|destination|source)( name| code)?$/i
-   .test(h.trim())
- );
+  actionHeader(header)||
+  rows.some(row=>interactiveCell(row[index]))
 
- const dateIndex=headers.findIndex(
-  h=>/^(date|created|created at|order date|invoice date|receipt date|payment date|business date|received at)$/i
-   .test(h.trim())
- );
+ ),[headers,rows]);
 
  const data=useMemo(()=>rows.map((row,index)=>({
-
   index,
-  cells:row.map((cell,i)=>
-   actionCell(headers[i]||'')?'':cellText(cell)
+  cells:headers.map((header,column)=>
+   actionHeader(header)?'':cellText(row[column])
   )
-
  })),[rows,headers]);
 
- const statuses=useMemo(()=>statusIndex<0?[]:
-  Array.from(new Set(
-   data.map(row=>row.cells[statusIndex])
-    .filter(Boolean)
-  )).sort(),[data,statusIndex]);
-
- const locations=useMemo(()=>locationIndex<0?[]:
-  Array.from(new Set(
-   data.map(row=>row.cells[locationIndex])
-    .filter(Boolean)
-  )).sort(),[data,locationIndex]);
-
- const supportsDate=dateIndex>=0&&data.some(
-  row=>!!dateKey(row.cells[dateIndex]||'')
+ const statusIndex=headers.findIndex(h=>
+  /^(status|state)$/i.test(h.trim())
  );
+
+ const locationIndex=headers.findIndex(h=>
+  /^(location|branch|warehouse|destination|source)(\s*(name|code|id))?$/i
+   .test(h.trim())
+ );
+
+ const dateIndex=
+  typeof dateColumn==='number'
+   ?dateColumn
+   :headers.findIndex(h=>
+    /^(date|created|created at|order date|invoice date|receipt date|payment date|business date|received at|transaction date|posted at|occurred at|work date|event date|joining date)$/i
+     .test(h.trim())
+   );
+
+ const sourceDate=(row:typeof data[number])=>
+  dateKey(
+   sourceDates?.[row.index]||
+   row.cells[dateIndex]||''
+  );
+
+ const supportsDate=
+  full&&dateIndex>=0&&
+  data.some(row=>Boolean(sourceDate(row)));
+
+ const options=(index:number)=>index<0?[]:
+  [...new Set(
+   data.map(row=>row.cells[index]).filter(Boolean)
+  )].sort(collator.compare);
+
+ const statuses=options(statusIndex);
+ const locations=options(locationIndex);
+
+ const canonicalLocation=
+  locationIndex>=0&&
+  /^(location|branch|warehouse)\s*id$/i
+   .test(headers[locationIndex].trim());
+
+ const visibleColumns=headers.map((_,i)=>i)
+  .filter(i=>locked[i]||!hidden.includes(i));
+
+ const effectiveColumns=visibleColumns.length
+  ?visibleColumns:headers.map((_,i)=>i);
+
+ const safeSort=sort&&
+  sort.index>=0&&
+  sort.index<headers.length&&
+  !locked[sort.index]
+   ?sort:null;
+
+ function invalidateSelection(){
+  setSelected(new Set());
+  setDetail(null);
+ }
 
  useEffect(()=>{
 
-  setSharedPeriod(readPeriod());
+  if(previousRows.current!==rows){
+
+   previousRows.current=rows;
+   invalidateSelection();
+
+  }
+
+ },[rows]);
+
+ useEffect(()=>{
+
+  setFilters({...defaults});
+  setPage(0);
+  setSort(null);
+  setHidden([]);
+  setUseSharedPeriod(false);
+  invalidateSelection();
+  setNotice('');
+
+  try{
+
+   localStorage.removeItem(
+    storageKey.replace(
+     'walkify:operational-table:v2:',
+     'walkify:operational-table:v1:'
+    )
+   );
+
+   const saved=JSON.parse(
+    localStorage.getItem(storageKey)||'{}'
+   );
+
+   const range=normalizePeriod(saved);
+
+   setFilters({
+    ...defaults,
+    from:full?range.from:'',
+    to:full?range.to:'',
+    size:[10,25,50,100].includes(saved.size)
+     ?saved.size:25
+   });
+
+   if(
+    Number.isInteger(saved.sort?.index)&&
+    saved.sort.index>=0&&
+    saved.sort.index<headers.length&&
+    ['asc','desc'].includes(saved.sort.direction)
+   ){
+    setSort(saved.sort);
+   }
+
+   if(Array.isArray(saved.hidden)){
+
+    const valid:number[]=[
+     ...new Set<number>(
+      saved.hidden.filter((i:unknown)=>
+       typeof i==='number'&&
+       Number.isInteger(i)&&
+       i>=0&&i<headers.length
+      )
+     )
+    ];
+
+    if(valid.length<headers.length){
+     setHidden(valid);
+    }
+
+   }
+
+  }catch{}
+
+ },[storageKey,full]);
+
+ useEffect(()=>{
+
+  setPeriod(readPeriod());
 
   const receive=(event:Event)=>{
-
-   const update=event as CustomEvent<ReportingPeriod>;
-
-   setSharedPeriod(normalizePeriod(update.detail));
-
+   setPeriod(normalizePeriod(
+    (event as CustomEvent<Period>).detail
+   ));
   };
 
   window.addEventListener(periodEvent,receive);
@@ -288,134 +460,49 @@ export default function OperationalTable({
 
   if(!useSharedPeriod||!supportsDate)return;
 
-  setFilters(current=>({
-
-   ...current,
-   from:sharedPeriod.from,
-   to:sharedPeriod.to
-
+  setFilters(previous=>({
+   ...previous,
+   from:period.from,to:period.to
   }));
 
   setPage(0);
-  setSelected(new Set());
-  setDetail(null);
+  invalidateSelection();
 
  },[
-  useSharedPeriod,
-  supportsDate,
-  sharedPeriod.from,
-  sharedPeriod.to
+  useSharedPeriod,supportsDate,period.from,period.to
  ]);
-
- function applySharedPeriod(){
-
-  if(filters.from&&filters.to&&
-     filters.from>filters.to){
-
-   setNotice('Invalid reporting period.');
-   return;
-
-  }
-
-  const period=normalizePeriod({
-   from:filters.from,
-   to:filters.to
-  });
-
-  setSharedPeriod(period);
-  setUseSharedPeriod(true);
-  publishPeriod(period);
-
-  setNotice('Shared reporting period updated.');
-
- }
-
- function clearSharedPeriod(){
-
-  const period={from:'',to:''};
-
-  setSharedPeriod(period);
-  publishPeriod(period);
-
-  setNotice('Shared reporting period cleared.');
-
- }
-
- useEffect(()=>{
-
-  setFilters({...defaults});
-  setPage(0);
-  setSelected(new Set());
-  setDetail(null);
-  setNotice('');
-
-  try{
-
-   localStorage.removeItem(
-    storageKey.replace(
-     'walkify:operational-table:v2:',
-     'walkify:operational-table:v1:'
-    )
-   );
-
-   const raw=localStorage.getItem(storageKey);
-   if(!raw)return;
-
-   const saved=JSON.parse(raw);
-
-   setFilters({
-    query:'',
-    status:'',
-    location:'',
-    from:typeof saved.from==='string'?dateKey(saved.from):'',
-    to:typeof saved.to==='string'?dateKey(saved.to):'',
-    size:[10,25,50,100].includes(saved.size)?saved.size:25
-   });
-
-  }catch{}
-
- },[storageKey]);
-
- // Invalidate positional selections when records change.
- useEffect(()=>{
-
-  if(previousRows.current!==rows){
-
-   previousRows.current=rows;
-   setSelected(new Set());
-   setDetail(null);
-
-  }
-
- },[rows]);
 
  const filtered=useMemo(()=>{
 
-  const term=filters.query.trim().toLowerCase();
+  const query=filters.query.trim().toLowerCase();
 
-  return data.filter(row=>{
+  const result=data.filter(row=>{
 
-   if(term&&!row.cells.some(
-    cell=>cell.toLowerCase().includes(term)
+   if(!full)return true;
+
+   if(query&&!row.cells.some(cell=>
+    cell.toLowerCase().includes(query)
    ))return false;
 
-   if(statusIndex>=0&&filters.status&&
+   if(filters.status&&statusIndex>=0&&
       row.cells[statusIndex]!==filters.status){
     return false;
    }
 
-   if(locationIndex>=0&&filters.location&&
+   if(filters.location&&locationIndex>=0&&
       row.cells[locationIndex]!==filters.location){
     return false;
    }
 
    if(supportsDate&&(filters.from||filters.to)){
 
-    const date=dateKey(row.cells[dateIndex]||'');
+    const date=sourceDate(row);
 
-    if(!date)return false;
-    if(filters.from&&date<filters.from)return false;
-    if(filters.to&&date>filters.to)return false;
+    if(!date||
+       (filters.from&&date<filters.from)||
+       (filters.to&&date>filters.to)){
+     return false;
+    }
 
    }
 
@@ -423,24 +510,54 @@ export default function OperationalTable({
 
   });
 
+  if(safeSort){
+
+   result.sort((a,b)=>{
+
+    const index=safeSort.index;
+
+    const first=index===dateIndex
+     ?sourceDate(a)||a.cells[index]
+     :a.cells[index];
+
+    const second=index===dateIndex
+     ?sourceDate(b)||b.cells[index]
+     :b.cells[index];
+
+    return compare(
+     headers[index],
+     first,
+     second,
+     safeSort.direction
+    )||a.index-b.index;
+
+   });
+
+  }
+
+  return result;
+
  },[
-  data,filters,statusIndex,
-  locationIndex,dateIndex,supportsDate
+  data,filters,full,statusIndex,locationIndex,
+  supportsDate,dateIndex,sourceDates,headers,
+  safeSort?.index,safeSort?.direction
  ]);
 
  const pageCount=Math.max(
   1,Math.ceil(filtered.length/filters.size)
  );
 
- const currentPage=Math.min(page,pageCount-1);
+ const activePage=Math.min(page,pageCount-1);
 
  const visible=filtered.slice(
-  currentPage*filters.size,
-  (currentPage+1)*filters.size
+  activePage*filters.size,
+  (activePage+1)*filters.size
  );
 
+ const activeSelection=recordsCurrent?selected:new Set<number>();
+
  const allVisible=visible.length>0&&
-  visible.every(row=>selected.has(row.index));
+  visible.every(row=>activeSelection.has(row.index));
 
  function change<K extends keyof Filters>(
   key:K,value:Filters[K]
@@ -450,94 +567,131 @@ export default function OperationalTable({
    setUseSharedPeriod(false);
   }
 
-  setFilters(current=>({...current,[key]:value}));
+  setFilters(previous=>({...previous,[key]:value}));
   setPage(0);
-  setSelected(new Set());
-  setDetail(null);
+  invalidateSelection();
   setNotice('');
 
  }
 
- function toggle(index:number){
+ function changeSort(index:number){
 
-  setSelected(current=>{
+  if(locked[index])return;
 
-   const next=new Set(current);
+  setSort(previous=>
+   previous?.index===index
+    ?previous.direction==='asc'
+     ?{index,direction:'desc'}
+     :null
+    :{index,direction:'asc'}
+  );
 
-   if(next.has(index))next.delete(index);
-   else next.add(index);
-
-   return next;
-
-  });
-
- }
-
- function toggleVisible(){
-
-  setSelected(current=>{
-
-   const next=new Set(current);
-
-   visible.forEach(row=>{
-
-    if(allVisible)next.delete(row.index);
-    else next.add(row.index);
-
-   });
-
-   return next;
-
-  });
+  setPage(0);
+  invalidateSelection();
 
  }
 
- function saveFilters(){
+ function toggleColumn(index:number){
+
+  if(locked[index])return;
+
+  if(!hidden.includes(index)&&
+     effectiveColumns.length<=1)return;
+
+  setHidden(previous=>
+   previous.includes(index)
+    ?previous.filter(value=>value!==index)
+    :[...previous,index]
+  );
+
+  invalidateSelection();
+
+ }
+
+ function savePreferences(){
+
+  if(filters.from&&filters.to&&
+     filters.from>filters.to){
+
+   setNotice('Invalid reporting period.');
+   return;
+
+  }
 
   try{
 
-   localStorage.setItem(
-    storageKey,
-    JSON.stringify({
-     from:filters.from,
-     to:filters.to,
-     size:filters.size
-    })
-   );
-   setNotice('Date and page-size preferences saved.');
+   // No search text, location IDs, record IDs, or row data.
+   localStorage.setItem(storageKey,JSON.stringify({
+    from:full?dateKey(filters.from):'',
+    to:full?dateKey(filters.to):'',
+    size:filters.size,
+    sort:safeSort,
+    hidden
+   }));
+
+   setNotice('Display preferences saved.');
 
   }catch{
-
-   setNotice('Browser storage is unavailable.');
-
+   setNotice('Browser storage unavailable.');
   }
 
  }
 
- function resetFilters(){
+ function reset(){
 
-  setUseSharedPeriod(false);
   setFilters({...defaults});
   setPage(0);
-  setSelected(new Set());
-  setDetail(null);
+  setSort(null);
+  setHidden([]);
+  setUseSharedPeriod(false);
+  invalidateSelection();
 
   try{localStorage.removeItem(storageKey);}
   catch{}
 
-  setNotice('Filters cleared.');
+  setNotice('Table display reset.');
 
  }
 
- function exportSelected(){
+ function shareLocation(){
 
-  setNotice('Explicit export permission is required.');
+  if(!canonicalLocation||
+     !filters.location||
+     !locations.includes(filters.location)){
+
+   setNotice('Select a loaded location ID first.');
+   return;
+
+  }
+
+  sharedLocationId=filters.location;
+
+  setNotice('Location shared with compatible registers.');
 
  }
 
- const inspected=detail===null||!recordsCurrent
-  ?undefined
-  :data.find(row=>row.index===detail);
+ function applyLocation(){
+
+  if(!canonicalLocation||!sharedLocationId||
+     !locations.includes(sharedLocationId)){
+
+   setNotice(
+    'Shared location unavailable in this loaded register.'
+   );
+
+   return;
+
+  }
+
+  change('location',sharedLocationId);
+  setNotice('Shared location applied.');
+
+ }
+
+ const inspected=
+  detail===null||!recordsCurrent
+   ?undefined
+   :data.find(row=>row.index===detail);
 
  useEffect(()=>{
 
@@ -555,69 +709,90 @@ export default function OperationalTable({
 
   <div className="wf-op-toolbar">
 
-   <input
-    type="search"
-    aria-label="Search table records"
-    placeholder="Search records..."
-    value={filters.query}
-    onChange={event=>change('query',event.target.value)}
-   />
+   {full&&<>
 
-   {statusIndex>=0&&
-    <select
-     aria-label="Filter by status"
-     value={filters.status}
-     onChange={event=>change('status',event.target.value)}
-    >
-     <option value="">All statuses</option>
-     {statuses.map(status=>
-      <option key={status}>{status}</option>
-     )}
-    </select>
-   }
+    <input type="search"
+     aria-label="Search loaded records"
+     placeholder="Search records..."
+     value={filters.query}
+     onChange={e=>change('query',e.target.value)}
+    />
 
-   {locationIndex>=0&&
-    <select
-     aria-label="Filter by location"
-     value={filters.location}
-     onChange={event=>change('location',event.target.value)}
-    >
-     <option value="">All locations</option>
-     {locations.map(location=>
-      <option key={location}>{location}</option>
-     )}
-    </select>
-   }
+    {statusIndex>=0&&
+     <select aria-label="Filter status"
+      value={filters.status}
+      onChange={e=>change('status',e.target.value)}>
+      <option value="">All statuses</option>
+      {statuses.map(value=>
+       <option key={value}>{value}</option>
+      )}
+     </select>
+    }
 
-   {supportsDate&&
-    <>
-     <label>
-      From
-      <input
-       type="date"
+    {locationIndex>=0&&
+     <select aria-label="Filter loaded locations"
+      value={filters.location}
+      onChange={e=>change('location',e.target.value)}>
+      <option value="">All loaded locations</option>
+      {locations.map(value=>
+       <option key={value}>{value}</option>
+      )}
+     </select>
+    }
+
+    {supportsDate&&<>
+
+     <label>From
+      <input type="date"
        value={filters.from}
        max={filters.to||undefined}
-       onChange={event=>change('from',event.target.value)}
-      />
+       onChange={e=>change('from',e.target.value)}/>
      </label>
 
-     <label>
-      To
-      <input
-       type="date"
+     <label>To
+      <input type="date"
        value={filters.to}
        min={filters.from||undefined}
-       onChange={event=>change('to',event.target.value)}
-      />
+       onChange={e=>change('to',e.target.value)}/>
      </label>
-    </>
-   }
 
-   <button type="button" onClick={saveFilters}>
-    Save filters
+    </>}
+
+   </>}
+
+   <details className="wf-op-columns">
+
+    <summary>Columns</summary>
+
+    <div className="wf-op-column-list">
+
+     {headers.map((header,index)=>
+      <label key={index}>
+       <input type="checkbox"
+        checked={effectiveColumns.includes(index)}
+        disabled={locked[index]||
+         (effectiveColumns.length<=1&&
+          effectiveColumns.includes(index))}
+        onChange={()=>toggleColumn(index)}
+       />
+       {header}
+      </label>
+     )}
+
+     <button type="button"
+      onClick={()=>setHidden([])}>
+      Show all columns
+     </button>
+
+    </div>
+
+   </details>
+
+   <button type="button" onClick={savePreferences}>
+    Save preferences
    </button>
 
-   <button type="button" onClick={resetFilters}>
+   <button type="button" onClick={reset}>
     Reset
    </button>
 
@@ -627,49 +802,71 @@ export default function OperationalTable({
    <div className="wf-shared-period">
 
     <div className="wf-shared-period-heading">
-
      <strong>Shared reporting period</strong>
-
      <small>
-      {sharedPeriod.from||'Any start date'}
-      {' - '}
-      {sharedPeriod.to||'Any end date'}
+      {period.from||'Any date'} — {period.to||'Any date'}
      </small>
-
     </div>
 
     <label>
-
-     <input
-      type="checkbox"
+     <input type="checkbox"
       checked={useSharedPeriod}
-      onChange={event=>{
-
-       if(event.target.checked){
-        setSharedPeriod(readPeriod());
-       }
-
-       setUseSharedPeriod(event.target.checked);
-
-      }}
-     />
-
+      onChange={e=>{
+       if(e.target.checked)setPeriod(readPeriod());
+       setUseSharedPeriod(e.target.checked);
+      }}/>
      Use shared period
-
     </label>
 
-    <button
-     type="button"
-     onClick={applySharedPeriod}
-    >
+    <button type="button"
+     onClick={()=>{
+
+      if(filters.from&&filters.to&&
+         filters.from>filters.to){
+
+       setNotice('Invalid reporting period.');
+       return;
+
+      }
+
+      publishPeriod({
+       from:filters.from,to:filters.to
+      });
+
+      setUseSharedPeriod(true);
+      setNotice('Shared reporting period updated.');
+
+     }}>
      Share current dates
     </button>
 
-    <button
-     type="button"
-     onClick={clearSharedPeriod}
-    >
+    <button type="button"
+     onClick={()=>publishPeriod({from:'',to:''})}>
      Clear shared dates
+    </button>
+
+   </div>
+  }
+
+  {full&&canonicalLocation&&
+   <div className="wf-op-location-tools">
+
+    <button type="button"
+     onClick={shareLocation}>
+     Share selected location
+    </button>
+
+    <button type="button"
+     onClick={applyLocation}>
+     Apply shared location
+    </button>
+
+    <button type="button"
+     onClick={()=>{
+      clearSharedOperationalLocation();
+      setNotice('Shared location cleared.');
+     }}>
+     Forget shared location
     </button>
 
    </div>
@@ -678,13 +875,16 @@ export default function OperationalTable({
   <div className="wf-op-summary">
 
    <span>
-    {filtered.length} of {rows.length} records
-    {selected.size>0?' / '+selected.size+' selected':''}
+    {filtered.length} of {rows.length} loaded records
+    {full&&activeSelection.size>0
+     ?' / '+activeSelection.size+' selected':''}
    </span>
 
    <span className="wf-export-restricted">
- CSV export requires explicit export permission.
-</span>
+    {full
+     ?'CSV export requires explicit export permission.'
+     :'Display controls do not change existing report export scope.'}
+   </span>
 
   </div>
 
@@ -701,18 +901,55 @@ export default function OperationalTable({
     <thead>
      <tr>
 
-      <th>
-       <input
-        type="checkbox"
+      {full&&<th>
+
+       <input type="checkbox"
         aria-label="Select visible records"
         checked={allVisible}
-        disabled={!visible.length}
-        onChange={toggleVisible}
-       />
-      </th>
+        disabled={!visible.length||!recordsCurrent}
+        onChange={()=>setSelected(previous=>{
 
-      {headers.map((header,index)=>
-       <th key={index}>{header}</th>
+         const next=new Set(previous);
+
+         visible.forEach(row=>
+          allVisible
+           ?next.delete(row.index)
+           :next.add(row.index)
+         );
+
+         return next;
+
+        })}
+       />
+
+      </th>}
+
+      {effectiveColumns.map(index=>
+
+       <th key={index}
+        aria-sort={
+         safeSort?.index===index
+          ?safeSort.direction==='asc'
+           ?'ascending':'descending'
+          :undefined
+        }>
+
+        {locked[index]
+         ?headers[index]
+         :<button type="button"
+            className="wf-op-sort"
+            onClick={()=>changeSort(index)}>
+            {headers[index]}
+            <span aria-hidden="true">
+             {safeSort?.index===index
+              ?safeSort.direction==='asc'?' ↑':' ↓'
+              :' ↕'}
+            </span>
+          </button>
+        }
+
+       </th>
+
       )}
 
       <th>Details</th>
@@ -726,37 +963,49 @@ export default function OperationalTable({
 
       <tr key={record.index}>
 
-       <td>
-        <input
-         type="checkbox"
+       {full&&<td>
+
+        <input type="checkbox"
          aria-label={'Select record '+(record.index+1)}
-         checked={selected.has(record.index)}
-         onChange={()=>toggle(record.index)}
+         checked={activeSelection.has(record.index)}
+         disabled={!recordsCurrent}
+         onChange={()=>setSelected(previous=>{
+
+          const next=new Set(previous);
+
+          if(next.has(record.index)){
+           next.delete(record.index);
+          }else{
+           next.add(record.index);
+          }
+
+          return next;
+
+         })}
         />
-       </td>
 
-       {rows[record.index].map((cell,index)=>
+       </td>}
 
-        <td key={index}>
+       {effectiveColumns.map(index=>{
 
-         {index===statusIndex&&
-          typeof cell==='string'
+        const cell=rows[record.index][index];
+
+        return <td key={index}>
+
+         {index===statusIndex&&typeof cell==='string'
           ?<span className={
             'wf-op-status wf-op-'+statusTone(cell)
-           }>
-            {cell}
-           </span>
+           }>{cell}</span>
           :cell}
 
-        </td>
+        </td>;
 
-       )}
+       })}
 
        <td>
-        <button
-         type="button"
-         onClick={()=>setDetail(record.index)}
-        >
+        <button type="button"
+         disabled={!recordsCurrent}
+         onClick={()=>setDetail(record.index)}>
          View
         </button>
        </td>
@@ -771,15 +1020,12 @@ export default function OperationalTable({
 
    {!visible.length&&
     <div className="wf-op-empty">
-
      <strong>No matching records</strong>
-
      <span>
       {rows.length
-       ?'Adjust the filters to see more records.'
+       ?'Adjust the loaded-record filters.'
        :'No records are currently available.'}
      </span>
-
     </div>
    }
 
@@ -788,64 +1034,47 @@ export default function OperationalTable({
   <div className="wf-op-pagination">
 
    <label>
-
     Rows per page
-
-    <select
-     value={filters.size}
-     onChange={event=>change(
-      'size',Number(event.target.value)
-     )}
-    >
+    <select value={filters.size}
+     onChange={e=>change('size',Number(e.target.value))}>
      {[10,25,50,100].map(size=>
       <option key={size} value={size}>{size}</option>
      )}
     </select>
-
    </label>
 
-   <button
-    type="button"
-    disabled={currentPage===0}
-    onClick={()=>setPage(currentPage-1)}
-   >
+   <button type="button"
+    disabled={activePage===0}
+    onClick={()=>setPage(activePage-1)}>
     Previous
    </button>
 
-   <span>Page {currentPage+1} of {pageCount}</span>
+   <span>Page {activePage+1} of {pageCount}</span>
 
-   <button
-    type="button"
-    disabled={currentPage+1>=pageCount}
-    onClick={()=>setPage(currentPage+1)}
-   >
+   <button type="button"
+    disabled={activePage+1>=pageCount}
+    onClick={()=>setPage(activePage+1)}>
     Next
    </button>
 
   </div>
 
-  <dialog
-   ref={dialog}
+  <dialog ref={dialog}
    className="wf-op-drawer"
    aria-label="Record details"
    onCancel={()=>setDetail(null)}
-   onClose={()=>setDetail(null)}
-  >
+   onClose={()=>setDetail(null)}>
 
    {inspected&&
     <div className="wf-op-drawer-content">
 
      <div className="wf-op-drawer-header">
 
-      <div>
-       <small>WALKIFY RECORD</small>
-       <h2>Record details</h2>
-      </div>
+      <h2>Record details</h2>
 
-      <button
-       type="button"
-       onClick={()=>setDetail(null)}
-      >
+      <button type="button"
+       autoFocus
+       onClick={()=>setDetail(null)}>
        Close
       </button>
 
@@ -854,18 +1083,13 @@ export default function OperationalTable({
      <dl>
 
       {headers.map((header,index)=>
-
-       !actionCell(header)&&
+       !locked[index]&&
        <div key={index}>
-
         <dt>{header}</dt>
-
         <dd>
          {inspected.cells[index]||'Unavailable'}
         </dd>
-
        </div>
-
       )}
 
      </dl>

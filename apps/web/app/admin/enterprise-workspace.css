@@ -1654,3 +1654,134 @@
  }
 
 }
+
+
+/* R15U3_REGISTER_PRODUCTIVITY */
+
+.wf-record-focus {
+ display:flex;
+ flex-wrap:wrap;
+ align-items:center;
+ justify-content:space-between;
+ gap:14px;
+ padding:14px 16px;
+ margin:12px 0;
+ border:1px solid #bfdbfe;
+ border-radius:9px;
+ background:#eff6ff;
+ color:#1e40af;
+}
+
+.wf-record-focus p {
+ margin:4px 0 0;
+ font-size:12px;
+ color:#475569;
+}
+
+.wf-focused-record {
+ outline:2px solid #60a5fa;
+ outline-offset:-2px;
+ background:#eff6ff!important;
+}
+
+.wf-operational-table {
+ min-width:0;
+ max-width:100%;
+}
+
+.wf-op-sort {
+ display:inline-flex;
+ align-items:center;
+ justify-content:flex-start;
+ gap:5px;
+ border:0!important;
+ box-shadow:none!important;
+ padding:0!important;
+ background:transparent!important;
+ color:#475569!important;
+ font-size:12px!important;
+ font-weight:650;
+ text-align:left;
+}
+
+.wf-op-sort:hover {
+ color:#2563eb!important;
+}
+
+.wf-op-columns {
+ position:relative;
+ color:#334155;
+ min-width:110px;
+ max-width:100%;
+}
+
+.wf-op-columns summary {
+ cursor:pointer;
+ padding:9px 12px;
+ border:1px solid #cbd5e1;
+ border-radius:7px;
+ background:#fff;
+ font-size:13px;
+ font-weight:600;
+}
+
+.wf-op-column-list {
+ display:grid;
+ gap:9px;
+ padding:14px;
+ border:1px solid #e2e8f0;
+ border-radius:8px;
+ background:#fff;
+ max-height:300px;
+ overflow:auto;
+ min-width:0;
+}
+
+.wf-op-column-list label {
+ display:flex;
+ align-items:center;
+ gap:8px;
+ font-weight:500;
+ font-size:12px;
+}
+
+.wf-op-column-list input[type="checkbox"] {
+ width:auto;
+}
+
+.wf-op-location-tools {
+ display:flex;
+ flex-wrap:wrap;
+ gap:8px;
+ padding:8px 0;
+}
+
+.wf-op-location-tools button {
+ background:#fff;
+ color:#334155;
+ border:1px solid #cbd5e1;
+ border-radius:7px;
+ font-size:12px;
+}
+
+.wf-op-toolbar input,
+.wf-op-toolbar select {
+ min-width:0;
+ max-width:100%;
+}
+
+@media screen and (max-width:700px){
+
+ .wf-record-focus {
+  align-items:stretch;
+ }
+
+ .wf-op-columns {
+  width:100%;
+ }
+
+ .wf-op-location-tools button {
+  max-width:100%;
+ }
+
+}

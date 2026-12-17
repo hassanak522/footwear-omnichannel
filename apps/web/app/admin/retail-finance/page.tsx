@@ -1,5 +1,7 @@
 "use client";
 
+import OperationalTable from '../OperationalTable';
+
 import {useEffect,useState} from "react";
 import Link from "next/link";
 
@@ -94,37 +96,14 @@ function Table({
 }){
   return (
     <div data-wf-u2-tablewrap="true" style={{overflowX:"auto"}}>
-      <table data-wf-u2-table="true" style={{
-        width:"100%",
-        borderCollapse:"collapse",
-        fontSize:13
-      }}>
-        <thead>
-          <tr>
-            {headers.map(h=>(
-              <th key={h} style={{
-                padding:11,
-                textAlign:"left",
-                background:"#f1f5f9",
-                borderBottom:"1px solid #cbd5e1",
-                whiteSpace:"nowrap"
-              }}>{h}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row,i)=>(
-            <tr key={i}>
-              {row.map((value,j)=>(
-                <td key={j} style={{
-                  padding:11,
-                  borderBottom:"1px solid #e2e8f0"
-                }}>{value}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+
+ <OperationalTable
+  scope="retail-finance-register"
+  mode="presentation"
+  headers={headers}
+  rows={rows}
+ />
+
       {!rows.length&&
         <p style={{color:"#64748b"}}>
           No records found.

@@ -1,4 +1,11 @@
 'use client';
+
+
+import {
+ RecordFocusBanner
+} from './EnterpriseRecordFocus';
+import type {FocusProps} from './EnterpriseRecordFocus';
+
 /* R14D2_SCAN_INTEGRATION */
 import InventoryBarcodeScanner,{ReceiptBarcodeScanner}
  from './InventoryBarcodeScanner';
@@ -199,7 +206,9 @@ function TransferStatusBadge({ status }: { status: string }) {
     </span>
   );
 }
-export default function TransferManagement() {
+export default function TransferManagement({
+  recordFocus,onClearFocus
+ }:FocusProps) {
   const [transfers, setTransfers] = useState<Row[]>([]);
   const [locations, setLocations] = useState<Row[]>([]);
   const [variants, setVariants] = useState<Row[]>([]);
@@ -401,6 +410,10 @@ export default function TransferManagement() {
     const q = search.trim().toLowerCase();
 
     return transfers.filter(t => {
+
+      if(recordFocus?.kind==='transfer'){
+       return t.id===recordFocus.id;
+      }
       if (status !== 'ALL' && t.status !== status) {
         return false;
       }
@@ -419,7 +432,7 @@ export default function TransferManagement() {
 
       return searchable.includes(q);
     });
-  }, [transfers, search, status, locationMap]);
+  }, [transfers, search, status, locationMap,recordFocus]);
 
   async function openTransfer(id: string) {
     setError('');
@@ -1065,6 +1078,17 @@ export default function TransferManagement() {
 
       <div style={panel}>
         <h3>Transfer register</h3>
+
+ <RecordFocusBanner
+  active={recordFocus?.kind==='transfer'}
+  matched={filtered.length>0}
+  description={
+   selectedId&&selectedId!==recordFocus?.id
+    ?'Matching register row located. Your previous transfer editor is unchanged.'
+    :'Matching transfer located. Select Manage to open its existing controls.'
+  }
+  onClear={onClearFocus}
+ />
 
         <div style={row}>
           <label style={cell}>

@@ -1,5 +1,12 @@
 'use client';
 
+
+import {
+ RecordFocusBanner
+} from './EnterpriseRecordFocus';
+import type {FocusProps} from './EnterpriseRecordFocus';
+
+
 import {useEffect,useMemo,useState} from 'react';
 import BarcodeLabelPrinter,{
  BarcodeLabel,
@@ -37,7 +44,9 @@ async function api(path:string,method='GET',body?:unknown){
  return data;
 }
 
-export default function CatalogManagement(){
+export default function CatalogManagement({
+  recordFocus,onClearFocus
+ }:FocusProps){
  const [newCategory,setNewCategory]=useState({name:'',slug:''});
  const [newProduct,setNewProduct]=useState({
   title:'',slug:'',categoryId:'',description:''
@@ -61,6 +70,10 @@ export default function CatalogManagement(){
 
  const [selectedLabels,setSelectedLabels]=
   useState<string[]>([]);
+
+ useEffect(()=>{
+  setSelectedLabels([]);
+ },[recordFocus]);
 
  const [printLabels,setPrintLabels]=
   useState<BarcodeLabel[]|null>(null);
@@ -170,6 +183,14 @@ export default function CatalogManagement(){
  useEffect(()=>{load().catch(e=>setError(e.message));},[]);
 
  const filtered=useMemo(()=>products.filter(p=>{
+
+  if(recordFocus?.kind==='product'){
+   return p.id===recordFocus.id;
+  }
+
+  if(recordFocus?.kind==='variant'){
+   return p.variants.some(v=>v.id===recordFocus.id);
+  }
   const q=search.trim().toLowerCase();
   const matchesSearch=!q||
    p.title.toLowerCase().includes(q)||
@@ -182,7 +203,7 @@ export default function CatalogManagement(){
    (!categoryFilter||p.categoryId===categoryFilter)&&
    (!statusFilter||
     (statusFilter==='active'?p.active:!p.active));
- }),[products,search,categoryFilter,statusFilter]);
+ }),[products,search,categoryFilter,statusFilter,recordFocus]);
 
  async function createCategory(e:React.FormEvent){
   e.preventDefault();
@@ -333,6 +354,19 @@ export default function CatalogManagement(){
 
  return <section className="card stack">
   <h2>Product Catalog Management</h2>
+
+  <RecordFocusBanner
+   active={Boolean(recordFocus&&[
+    'product','variant'
+   ].includes(recordFocus.kind))}
+   matched={filtered.length>0}
+   description={
+    recordFocus?.kind==='variant'
+     ?'The matched variant is highlighted within its product. Other product variants remain visible.'
+     :undefined
+   }
+   onClear={onClearFocus}
+  />
   <p className="muted">
    Manage products, sizes, colors, prices and availability.
   </p>
@@ -490,7 +524,12 @@ export default function CatalogManagement(){
       <th>Color</th><th>Price</th><th>Status</th><th>Action</th>
      </tr></thead>
      <tbody>
-      {p.variants.map(v=><tr key={v.id}>
+      {p.variants.map(v=><tr key={v.id}
+  className={
+   recordFocus?.kind==='variant'&&
+   recordFocus.id===v.id
+    ?'wf-focused-record':undefined
+  }>
        <td>{v.sku}</td><td>{v.barcode}</td>
        <td>{v.size}</td><td>{v.color}</td>
        <td>PKR {Number(v.price).toLocaleString()}</td>

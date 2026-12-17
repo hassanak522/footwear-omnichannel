@@ -1,5 +1,13 @@
 'use client';
 
+
+import {
+ recordFocusFor,
+ employeeFocusHref
+} from './EnterpriseRecordFocus';
+import type {RecordFocus} from './EnterpriseRecordFocus';
+
+
 import {useEffect,useMemo,useState,useRef} from 'react';
 import type {ReactNode} from 'react';
 import Link from 'next/link';
@@ -25,6 +33,7 @@ type Props={
  busy:boolean;
  workspace:string;
  onNavigate:(tab:string)=>void;
+ onRecordFocus?:(target:RecordFocus)=>void;
  onRefresh:()=>void|Promise<void>;
  onLogout:()=>void|Promise<void>;
  children:ReactNode;
@@ -32,7 +41,7 @@ type Props={
 
 export default function EnterpriseWorkspace({
  tabs,tab,roles,ready,busy,workspace,records,
- onNavigate,onRefresh,onLogout,children
+ onNavigate,onRecordFocus,onRefresh,onLogout,children
 }:Props){
 
  const [collapsed,setCollapsed]=useState(false);
@@ -396,6 +405,75 @@ export default function EnterpriseWorkspace({
    onNavigate(entry.tab);
 
   }
+
+ }
+
+
+ function canLocate(record:SearchRecord){
+
+  const focus=recordFocusFor(record.id);
+
+  if(!ready||!focus)return false;
+
+  if(focus.kind==='employee'){
+
+   return remoteAllowed&&roles.includes('SUPER_ADMIN');
+
+  }
+
+  return Boolean(
+   onRecordFocus&&tabs.includes(focus.tab)
+  );
+
+ }
+
+ function locate(record:SearchRecord){
+
+  const focus=recordFocusFor(record.id);
+
+  if(!focus||!canLocate(record))return false;
+
+  if(focus.kind==='employee'){
+
+   window.location.assign(employeeFocusHref(focus.id));
+   return true;
+
+  }
+
+  if(!onRecordFocus||!tabs.includes(focus.tab)){
+   return false;
+  }
+
+  setMobileOpen(false);
+  setSearchOpen(false);
+  setQuery('');
+
+  try{
+   sessionStorage.setItem(preferenceKey,focus.tab);
+  }catch{}
+
+  onRecordFocus(focus);
+
+  return true;
+
+ }
+
+ function allowedRemoteHref(record:RemoteRecord){
+
+  if(!remoteAllowed)return false;
+
+  if(record.href==='/retail-ops'){
+
+   return roles.some(role=>[
+    'SUPER_ADMIN','BRANCH_MANAGER'
+   ].includes(role));
+
+  }
+
+  return roles.includes('SUPER_ADMIN')&&[
+   '/admin/hr',
+   '/admin/finance-workspace'
+  ].includes(record.href||'');
 
  }
 
@@ -812,53 +890,48 @@ export default function EnterpriseWorkspace({
 
    <div className="wf-content">
 
+
     {remoteAllowed&&remoteSelected&&
      <RecordDrawer
       title={remoteSelected.title}
       subtitle={remoteSelected.category}
       row={remoteSelected.details}
       onClose={()=>setRemoteSelected(null)}
+      navigateLabel={
+       canLocate(remoteSelected)
+        ?'Locate exact record':'Open workspace'
+      }
       onNavigate={
        (
-        tabs.includes(remoteSelected.tab)||
-        (
-         remoteSelected.href==='/retail-ops'&&
-         roles.some(role=>[
-          'SUPER_ADMIN',
-          'BRANCH_MANAGER'
-         ].includes(role))
-        )||
-        (
-         roles.includes('SUPER_ADMIN')&&
-         [
-          '/admin/hr',
-          '/admin/finance-workspace'
-         ].includes(remoteSelected.href||'')
-        )
+        canLocate(remoteSelected)||
+        allowedRemoteHref(remoteSelected)||
+        tabs.includes(remoteSelected.tab)
        )?()=>{
 
-       const href=remoteSelected.href;
+        if(!locate(remoteSelected)){
 
-       if(href&&[
-        '/admin/hr',
-        '/retail-ops',
-        '/admin/finance-workspace'
-       ].includes(href)){
+         if(
+          remoteSelected.href&&
+          allowedRemoteHref(remoteSelected)
+         ){
 
-        window.location.assign(href);
+          window.location.assign(remoteSelected.href);
 
-       }else if(tabs.includes(remoteSelected.tab)){
+         }else if(tabs.includes(remoteSelected.tab)){
 
-        navigate({
-         label:remoteSelected.title,
-         tab:remoteSelected.tab
-        });
+          navigate({
+           label:remoteSelected.title,
+           tab:remoteSelected.tab
+          });
 
-       }
+         }
 
-       setRemoteSelected(null);
+        }
 
-      }:undefined}
+        setRemoteSelected(null);
+
+       }:undefined
+      }
      />
     }
 
@@ -868,7 +941,15 @@ export default function EnterpriseWorkspace({
       subtitle={currentRecord.category}
       row={currentRecord.details}
       onClose={()=>setSelectedRecord(null)}
+      navigateLabel={
+       canLocate(currentRecord)
+        ?'Locate exact record':'Open workspace'
+      }
       onNavigate={()=>{
+       if(locate(currentRecord)){
+        setSelectedRecord(null);
+        return;
+       }
        if(tabs.includes(currentRecord.tab)){
         navigate({
          label:currentRecord.title,

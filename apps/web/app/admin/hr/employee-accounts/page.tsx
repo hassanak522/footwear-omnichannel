@@ -1,5 +1,7 @@
 'use client';
 
+import OperationalTable from '../../OperationalTable';
+
 import {useEffect,useState} from 'react';
 
 type Row=Record<string,any>;
@@ -221,36 +223,25 @@ export default function EmployeeAccounts(){
     </form>
 
     <div data-wf-u2-tablewrap="true" style={{overflowX:'auto',marginTop:16}}>
-     <table data-wf-u2-table="true" style={{
-      width:'100%',
-      borderCollapse:'collapse',
-      textAlign:'left'
-     }}>
-      <thead>
-       <tr>
-        <th>Employee</th>
-        <th>Employment</th>
-        <th>Account email</th>
-        <th>Account status</th>
-        <th>Action</th>
-       </tr>
-      </thead>
 
-      <tbody>
-       {employees.map(item=>(
-        <tr key={item.id} style={{
-         borderBottom:'1px solid #e2e8f0'
-        }}>
-         <td style={{padding:10}}>
-          {item.fullName}
-          <small style={{display:'block'}}>
-           {item.employeeNumber}
-          </small>
-         </td>
-         <td>{item.status}</td>
-         <td>{item.user?.email||'Not provisioned'}</td>
-         <td>{item.user?.status||'UNLINKED'}</td>
-         <td>
+ <OperationalTable
+  scope="hr-employee-accounts"
+  mode="presentation"
+  headers={[
+   'Employee','Employment','Account email',
+   'Account status','Actions'
+  ]}
+  rows={employees.map(item=>[
+   <span>
+    {item.fullName}
+    <small style={{display:'block'}}>
+     {item.employeeNumber}
+    </small>
+   </span>,
+   item.status,
+   item.user?.email||'Not provisioned',
+   item.user?.status||'UNLINKED',
+   <>
           <button
            style={button}
            disabled={busy}
@@ -258,11 +249,10 @@ export default function EmployeeAccounts(){
           >
            Manage
           </button>
-         </td>
-        </tr>
-       ))}
-      </tbody>
-     </table>
+         </>
+  ])}
+ />
+
 
      {!employees.length&&<p>No matching employees.</p>}
     </div>
