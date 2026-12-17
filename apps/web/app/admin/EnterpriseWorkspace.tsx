@@ -2,27 +2,19 @@
 
 import {useEffect,useMemo,useState,useRef} from 'react';
 import type {ReactNode} from 'react';
+import Link from 'next/link';
+import {
+ GROUPS,
+ Icon,
+ tabEntry
+} from './EnterpriseNavigationModel';
+import type {Entry} from './EnterpriseNavigationModel';
 import './enterprise-workspace.css';
 import {LoadingState} from './EnterpriseDesign';
 import {RecordDrawer} from './EnterpriseProductivity';
 import type {SearchRecord} from './EnterpriseProductivity';
 
 // R15B_UNIFIED_DESIGN
-
-type Entry={
- label:string;
- tab?:string;
- href?:string;
- access?:'HQ'|'STAFF';
- keywords?:string;
-};
-
-type Group={
- id:string;
- title:string;
- icon:string;
- entries:Entry[];
-};
 
 type Props={
  tabs:string[];
@@ -37,284 +29,6 @@ type Props={
  onLogout:()=>void|Promise<void>;
  children:ReactNode;
 };
-
-const tabEntry=(tab:string,label=tab,keywords=''):Entry=>({
- tab,label,keywords
-});
-
-const linkEntry=(
- label:string,
- href:string,
- access:'HQ'|'STAFF'='HQ',
- keywords=''
-):Entry=>({label,href,access,keywords});
-
-const GROUPS:Group[]=[
-
- {
-  id:'overview',
-  title:'Overview',
-  icon:'dashboard',
-  entries:[
-   tabEntry('Overview','Business overview'),
-   tabEntry('Attention','Operational priorities')
-  ]
- },
-
- {
-  id:'retail',
-  title:'Retail & POS',
-  icon:'retail',
-  entries:[
-   tabEntry('Customers','Customers & loyalty'),
-   tabEntry('Clearance sales','Clearance campaigns'),
-   tabEntry('Clearance exceptions'),
-   linkEntry('Retail management','/admin/retail'),
-   linkEntry('Retail operations','/retail-ops'),
-   linkEntry('Corrective actions','/retail-ops/corrective-actions')
-  ]
- },
-
- {
-  id:'products',
-  title:'Products',
-  icon:'products',
-  entries:[
-   tabEntry('Catalog','Product catalog','sku barcode variants pricing labels'),
-   linkEntry('Product classifications','/admin/item-classifications','STAFF')
-  ]
- },
-
- {
-  id:'inventory',
-  title:'Inventory',
-  icon:'inventory',
-  entries:[
-   tabEntry('Stock','Stock by location'),
-   tabEntry('Warehouse inventory'),
-   tabEntry('Branch stock'),
-   tabEntry('Stock movements'),
-   tabEntry('Transfers','Stock transfers'),
-   tabEntry('Dispatch & receiving'),
-   tabEntry('Transfer exceptions'),
-   tabEntry('Stock counts','Physical stock counts'),
-   tabEntry('Count history','Stock count history'),
-   tabEntry('Stock adjustment'),
-   tabEntry('Aging inventory'),
-   tabEntry('Replenishment','Branch stock requests'),
-   tabEntry('Replenishment planner'),
-   tabEntry('Replenishment approvals')
-  ]
- },
-
- {
-  id:'procurement',
-  title:'Procurement',
-  icon:'procurement',
-  entries:[
-   tabEntry('Purchasing','Purchasing management','supplier purchase order receipt'),
-   linkEntry('Procurement execution','/procurement','HQ',
-    'requisition suppliers purchase orders receiving invoices quality control')
-  ]
- },
-
- {
-  id:'wholesale',
-  title:'Wholesale',
-  icon:'wholesale',
-  entries:[
-   linkEntry('Wholesale operations','/wholesale','HQ',
-    'customers quotations orders delivery collections'),
-   linkEntry('Commercial settlements','/admin/commercial-settlements')
-  ]
- },
-
- {
-  id:'finance',
-  title:'Finance',
-  icon:'finance',
-  entries:[
-   linkEntry('Finance workspace','/admin/finance-workspace'),
-   linkEntry('Enterprise accounting','/admin/accounting-integration'),
-   linkEntry('Finance command center','/admin/finance-command-center'),
-   linkEntry('Financial statements','/admin/financial-statements'),
-   linkEntry('Expenses & petty cash','/admin/expenses','STAFF'),
-   linkEntry('Finance reconciliation','/admin/finance-reconciliation'),
-   linkEntry('Financial reconciliation','/admin/financial-reconciliation'),
-   linkEntry('Payment reconciliation','/admin/payment-reconciliation'),
-   linkEntry('Retail finance','/admin/retail-finance'),
-   linkEntry('Retail finance cases','/admin/retail-finance/cases'),
-   linkEntry('Historical retail finance','/admin/retail-finance/historical'),
-   linkEntry('Finance operations','/admin/finance-operations'),
-   linkEntry('Finance casework','/admin/finance-casework'),
-   linkEntry('Customer finance','/admin/customer-finance'),
-   linkEntry('Inventory costing','/admin/inventory-costing'),
-   linkEntry('Closing oversight','/admin/closing-oversight'),
-   tabEntry('Branch reconciliation'),
-   tabEntry('Clearance finance')
-  ]
- },
-
- {
-  id:'hr',
-  title:'Human Resources',
-  icon:'hr',
-  entries:[
-   linkEntry('HR workspace','/admin/hr'),
-   linkEntry('HR administration','/admin/hr/administration'),
-   linkEntry('Employee accounts','/admin/hr/employee-accounts'),
-   linkEntry('Employee lifecycle','/admin/hr/lifecycle'),
-   linkEntry('Workforce management','/admin/hr/workforce'),
-   linkEntry('Workforce amendments','/admin/hr/workforce/amendments'),
-   linkEntry('Workforce calendar','/admin/hr/workforce/calendar'),
-   linkEntry('Leave cancellation','/admin/hr/workforce/leave-cancellation'),
-   linkEntry('Workforce reporting','/admin/hr/workforce/reporting'),
-   linkEntry('Workforce resolution','/admin/hr/workforce/resolution'),
-   linkEntry('Performance management','/admin/hr/performance'),
-   linkEntry('Payroll workspace','/admin/hr/payroll'),
-   linkEntry('Payroll accounts','/admin/hr/payroll/accounts'),
-   linkEntry('Advanced payroll','/admin/hr/payroll/advanced'),
-   linkEntry('Payroll reporting','/admin/hr/payroll/reporting'),
-   linkEntry('Payroll settlements','/admin/hr/payroll/settlements'),
-   linkEntry('Payroll financial operations','/admin/payroll-financial-operations'),
-   linkEntry('Payroll funding operations','/admin/payroll-financial-operations/funding-operations'),
-   linkEntry('Payroll release controls','/admin/payroll-financial-operations/release-controls')
-  ]
- },
-
- {
-  id:'analytics',
-  title:'Analytics',
-  icon:'analytics',
-  entries:[
-   tabEntry('Reports','Executive reporting'),
-   linkEntry('Business intelligence','/admin/business-intelligence','STAFF'),
-   tabEntry('Inventory intelligence'),
-   tabEntry('Replenishment intelligence'),
-   tabEntry('Fulfillment analytics'),
-   tabEntry('Demand planning'),
-   tabEntry('POS demand forecast'),
-   tabEntry('Forecast accuracy'),
-   tabEntry('Stock availability history'),
-   tabEntry('Stockout intelligence'),
-   tabEntry('Availability-adjusted demand')
-  ]
- },
-
- {
-  id:'administration',
-  title:'Administration',
-  icon:'administration',
-  entries:[
-   tabEntry('Staff Management','Users & staff access'),
-   tabEntry('Governance'),
-   linkEntry('Finance controls','/admin/finance-controls'),
-   linkEntry('Financial cutover controls','/admin/financial-cutover'),
-   linkEntry('Advanced administration','/admin/advanced')
-  ]
- }
-
-];
-
-const PATHS:Record<string,ReactNode>={
-
- dashboard:<>
-  <rect x="3" y="3" width="7" height="7" rx="1"/>
-  <rect x="14" y="3" width="7" height="7" rx="1"/>
-  <rect x="3" y="14" width="7" height="7" rx="1"/>
-  <rect x="14" y="14" width="7" height="7" rx="1"/>
- </>,
-
- retail:<>
-  <path d="M4 8h16l-1 13H5L4 8Z"/>
-  <path d="M8 9V6a4 4 0 0 1 8 0v3"/>
- </>,
-
- products:<>
-  <path d="m12 3 9 5v9l-9 5-9-5V8l9-5Z"/>
-  <path d="m3 8 9 5 9-5M12 13v9"/>
- </>,
-
- inventory:<>
-  <path d="M3 21V8l9-5 9 5v13"/>
-  <path d="M7 21V12h10v9M7 16h10"/>
- </>,
-
- procurement:<>
-  <path d="M3 3h2l3 12h11l3-9H6"/>
-  <circle cx="9" cy="20" r="1"/>
-  <circle cx="18" cy="20" r="1"/>
- </>,
-
- wholesale:<>
-  <path d="M3 5h12v12H3zM15 10h4l3 4v3h-7"/>
-  <circle cx="7" cy="19" r="2"/>
-  <circle cx="18" cy="19" r="2"/>
- </>,
-
- finance:<>
-  <rect x="3" y="5" width="18" height="15" rx="2"/>
-  <path d="M3 9h18M15 14h3"/>
- </>,
-
- hr:<>
-  <circle cx="9" cy="7" r="3"/>
-  <path d="M3 21v-3a6 6 0 0 1 12 0v3"/>
-  <path d="M16 4a3 3 0 0 1 0 6M17 14a5 5 0 0 1 4 5v2"/>
- </>,
-
- analytics:<>
-  <path d="M3 3v18h18M7 16v-5M12 16V7M17 16V4"/>
- </>,
-
- administration:<>
-  <circle cx="12" cy="12" r="4"/>
-  <path d="M12 2v3M12 19v3M2 12h3M19 12h3
-   M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>
- </>,
-
- search:<>
-  <circle cx="10" cy="10" r="6"/>
-  <path d="m15 15 6 6"/>
- </>,
-
- menu:<path d="M3 6h18M3 12h18M3 18h18"/>,
-
- chevron:<path d="m9 5 7 7-7 7"/>,
-
- refresh:<>
-  <path d="M20 7v5h-5M4 17v-5h5"/>
-  <path d="M5 8a8 8 0 0 1 13-3l2 7M4 12l2 7a8 8 0 0 0 13-3"/>
- </>,
-
- logout:<>
-  <path d="M10 4H4v16h6M10 12h11m-4-4 4 4-4 4"/>
- </>,
-
- user:<>
-  <circle cx="12" cy="8" r="4"/>
-  <path d="M4 21v-2a8 8 0 0 1 16 0v2"/>
- </>,
-
- close:<path d="m5 5 14 14M19 5 5 19"/>
-
-};
-
-function Icon({name}:{name:string}){
- return <svg
-  width="19"
-  height="19"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  strokeWidth="1.65"
-  strokeLinecap="round"
-  strokeLinejoin="round"
-  aria-hidden="true"
- >
-  {PATHS[name]||PATHS.dashboard}
- </svg>;
-}
 
 export default function EnterpriseWorkspace({
  tabs,tab,roles,ready,busy,workspace,records,
@@ -336,6 +50,27 @@ export default function EnterpriseWorkspace({
   restoredWorkspace.current=preferenceKey;
 
   try{
+
+   const url=new URL(window.location.href);
+   const requested=url.searchParams.get('workspaceTab');
+
+   if(requested&&tabs.includes(requested)){
+    onNavigate(requested);
+
+    try{
+     sessionStorage.setItem(preferenceKey,requested);
+    }catch{}
+
+    url.searchParams.delete('workspaceTab');
+
+    window.history.replaceState(
+     window.history.state,
+     '',
+     url.pathname+url.search+url.hash
+    );
+
+    return;
+   }
 
    const previous=sessionStorage.getItem(preferenceKey);
 
@@ -753,13 +488,15 @@ export default function EnterpriseWorkspace({
 
          entry.href?
 
-          <a
+          <Link
            key={entry.href}
            href={entry.href}
+           prefetch={false}
            className="wf-submenu-entry"
+           onClick={()=>setMobileOpen(false)}
           >
            {entry.label}
-          </a>
+          </Link>
 
          :
 
@@ -920,14 +657,19 @@ export default function EnterpriseWorkspace({
 
         entry.href?
 
-         <a
+         <Link
           key={entry.href}
           href={entry.href}
+          prefetch={false}
           className="wf-search-result"
+          onClick={()=>{
+           setSearchOpen(false);
+           setQuery('');
+          }}
          >
           <strong>{entry.label}</strong>
           <small>{entry.group}</small>
-         </a>
+         </Link>
 
         :
 

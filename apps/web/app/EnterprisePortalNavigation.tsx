@@ -4,100 +4,14 @@
 import {useEffect,useState} from 'react';
 import Link from 'next/link';
 
-const groups=[
- {
-  title:'Overview',
-  links:[
-   ['Main workspace','/admin']
-  ]
- },
- {
-  title:'Retail & POS',
-  links:[
-   ['Sales and returns','/admin/retail'],
-   ['Retail overview','/retail-ops'],
-   ['Corrective actions','/retail-ops/corrective-actions']
-  ]
- },
- {
-  title:'Products',
-  links:[
-   ['Product classifications','/admin/item-classifications']
-  ]
- },
- {
-  title:'Procurement',
-  links:[
-   ['Procurement workspace','/procurement']
-  ]
- },
- {
-  title:'Wholesale',
-  links:[
-   ['Wholesale workspace','/wholesale'],
-   ['Commercial settlements','/admin/commercial-settlements']
-  ]
- },
- {
-  title:'Finance',
-  links:[
-   ['Finance workspace','/admin/finance-workspace'],
-   ['Enterprise accounting','/admin/accounting-integration'],
-   ['Finance command center','/admin/finance-command-center'],
-   ['Financial statements','/admin/financial-statements'],
-   ['Expenses','/admin/expenses'],
-   ['Finance reconciliation','/admin/finance-reconciliation'],
-   ['Financial reconciliation','/admin/financial-reconciliation'],
-   ['Payment reconciliation','/admin/payment-reconciliation'],
-   ['Retail finance','/admin/retail-finance'],
-   ['Retail finance cases','/admin/retail-finance/cases'],
-   ['Historical retail finance','/admin/retail-finance/historical'],
-   ['Finance operations','/admin/finance-operations'],
-   ['Finance casework','/admin/finance-casework'],
-   ['Customer finance','/admin/customer-finance'],
-   ['Inventory costing','/admin/inventory-costing'],
-   ['Closing oversight','/admin/closing-oversight']
-  ]
- },
- {
-  title:'Human Resources',
-  links:[
-   ['HR workspace','/admin/hr'],
-   ['HR administration','/admin/hr/administration'],
-   ['Employee accounts','/admin/hr/employee-accounts'],
-   ['Employee lifecycle','/admin/hr/lifecycle'],
-   ['Workforce management','/admin/hr/workforce'],
-   ['Workforce amendments','/admin/hr/workforce/amendments'],
-   ['Workforce calendar','/admin/hr/workforce/calendar'],
-   ['Leave cancellation','/admin/hr/workforce/leave-cancellation'],
-   ['Workforce reporting','/admin/hr/workforce/reporting'],
-   ['Workforce resolution','/admin/hr/workforce/resolution'],
-   ['Performance management','/admin/hr/performance'],
-   ['Payroll workspace','/admin/hr/payroll'],
-   ['Payroll accounts','/admin/hr/payroll/accounts'],
-   ['Advanced payroll','/admin/hr/payroll/advanced'],
-   ['Payroll reporting','/admin/hr/payroll/reporting'],
-   ['Payroll settlements','/admin/hr/payroll/settlements'],
-   ['Payroll financial operations','/admin/payroll-financial-operations'],
-   ['Funding operations','/admin/payroll-financial-operations/funding-operations'],
-   ['Release controls','/admin/payroll-financial-operations/release-controls']
-  ]
- },
- {
-  title:'Analytics',
-  links:[
-   ['Business intelligence','/admin/business-intelligence']
-  ]
- },
- {
-  title:'Administration',
-  links:[
-   ['Advanced administration','/admin/advanced'],
-   ['Finance controls','/admin/finance-controls'],
-   ['Financial cutover','/admin/financial-cutover']
-  ]
- }
-];
+import {
+ HQ_GROUPS as groups,
+ Icon,
+ routeGroup,
+ workspaceHref
+} from './admin/EnterpriseNavigationModel';
+
+import './admin/enterprise-workspace.css';
 
 export default function EnterprisePortalNavigation({
  pathname
@@ -113,14 +27,12 @@ export default function EnterprisePortalNavigation({
  useEffect(()=>{
   setOpen(false);
 
-  const group=groups.find(group=>
-   group.links.some(link=>link[1]===pathname)
-  );
+  const group=routeGroup(pathname);
 
   if(group){
    setExpanded(previous=>
-    previous.includes(group.title)
-     ?previous:[...previous,group.title]
+    previous.includes(group.id)
+     ?previous:[...previous,group.id]
    );
   }
  },[pathname]);
@@ -216,8 +128,8 @@ export default function EnterprisePortalNavigation({
 
  },[pathname]);
 
- const isHQ=
-  verifiedPath===pathname&&
+
+ const isHQRole=
   roles.includes('SUPER_ADMIN')&&
   !roles.some(role=>[
    'EMPLOYEE',
@@ -225,82 +137,145 @@ export default function EnterprisePortalNavigation({
    'FINANCE_OFFICER'
   ].includes(role));
 
- if(!isHQ)return null;
+ const isHQ=verifiedPath===pathname&&isHQRole;
+
+ if(!isHQRole)return null;
+
+ /*
+  Keep the previously verified layout stable during route
+  verification, without exposing navigation destinations.
+ */
+
+ if(!isHQ){
+  return <aside
+   className="wf-portal-navigation wf-u-sidebar wf-shell"
+   aria-busy="true"
+   aria-label="Verifying workspace session"
+  >
+   <div className="wf-u-verifying">
+    Verifying workspace...
+   </div>
+  </aside>;
+ }
+
+ const currentGroup=routeGroup(pathname);
 
  return (
-  <aside className="wf-portal-navigation">
+  <aside
+   className="wf-portal-navigation wf-u-sidebar wf-shell"
+   aria-label="Primary navigation"
+  >
+
+   <div className="wf-brand">
+    <div className="wf-brand-mark">W</div>
+    <div className="wf-brand-copy">
+     <strong>walkify<span>.</span></strong>
+     <small>Enterprise Management</small>
+    </div>
+   </div>
 
    <button
     type="button"
     className="wf-portal-nav-toggle"
     aria-expanded={open}
-    aria-controls="wf-portal-destinations"
+    aria-controls="wf-u-navigation"
     onClick={()=>setOpen(value=>!value)}
    >
     {open?'Close workspaces':'Business workspaces'}
    </button>
 
+   <div className="wf-sidebar-caption">
+    BUSINESS WORKSPACES
+   </div>
+
    <nav
-    id="wf-portal-destinations"
+    id="wf-u-navigation"
     className={
-     'wf-portal-destinations'+
-     (open?' wf-portal-nav-open':'')
+     'wf-navigation wf-u-links'+
+     (open?' wf-u-mobile-open':'')
     }
     aria-label="Enterprise workspace navigation"
    >
 
-    <p className="wf-portal-nav-caption">
-     BUSINESS WORKSPACES
-    </p>
+    {groups.map(group=>{
 
-    {groups.map(group=>(
-     <details
-      key={group.title}
-      open={expanded.includes(group.title)}
+     const expandedGroup=expanded.includes(group.id);
+     const active=currentGroup?.id===group.id;
+
+     return <div
+      className="wf-nav-group"
+      key={group.id}
      >
 
-      <summary
+      <button
+       type="button"
        className={
-        group.links.some(link=>link[1]===pathname)
-         ?'wf-portal-group-active':''
+        'wf-group-button'+(active?' wf-active':'')
        }
-       onClick={event=>{
-        event.preventDefault();
-        setExpanded(previous=>
-         previous.includes(group.title)
-          ?previous.filter(value=>value!==group.title)
-          :[...previous,group.title]
-        );
-       }}
+       aria-expanded={expandedGroup}
+       onClick={()=>setExpanded(previous=>
+        previous.includes(group.id)
+         ?previous.filter(id=>id!==group.id)
+         :[...previous,group.id]
+       )}
       >
-       {group.title}
-      </summary>
 
-      {group.links.map(([label,href])=>(
-       <Link
-        key={href}
-        href={href}
-        prefetch={false}
-        onClick={()=>setOpen(false)}
-        aria-current={
-         href===pathname?'page':undefined
-        }
-        className={
-         href===pathname?'wf-portal-nav-active':''
-        }
-       >
-        {label}
-       </Link>
-      ))}
+       <Icon name={group.icon}/>
 
-     </details>
-    ))}
+       <span className="wf-group-label">
+        {group.title}
+       </span>
 
-    <small className="wf-portal-nav-note">
-     Destination-specific access checks remain active.
-    </small>
+       <span className={
+        'wf-group-arrow'+
+        (expandedGroup?' wf-open':'')
+       }>
+        <Icon name="chevron"/>
+       </span>
+
+      </button>
+
+      {expandedGroup&&
+       <div className="wf-submenu">
+
+        {group.entries.map(entry=>{
+
+         const href=entry.href||
+          workspaceHref(entry.tab||'Overview');
+
+         const selected=entry.href===pathname;
+
+         return <Link
+          key={href}
+          href={href}
+          prefetch={false}
+          aria-current={selected?'page':undefined}
+          className={
+           'wf-submenu-entry'+
+           (selected?' wf-selected':'')
+          }
+          onClick={()=>setOpen(false)}
+         >
+          {entry.label}
+         </Link>;
+
+        })}
+
+       </div>
+      }
+
+     </div>;
+
+    })}
 
    </nav>
+
+   <div className="wf-sidebar-footer">
+    <span className="wf-online-dot"/>
+    <span className="wf-footer-copy">
+     Walkify workspace
+    </span>
+   </div>
 
   </aside>
  );

@@ -30,6 +30,7 @@ import CatalogManagement from './CatalogManagement';
 import InventoryBarcodeScanner from './InventoryBarcodeScanner';
 import StaffManagement from './StaffManagement';
 import EnterpriseWorkspace from './EnterpriseWorkspace';
+import {HQ_TABS} from './EnterpriseNavigationModel';
 import {EnterpriseTable,buildRecordIndex} from './EnterpriseProductivity';
 import {MetricCard,Feedback} from './EnterpriseDesign';
 
@@ -54,20 +55,7 @@ export default function Admin(){
    isWarehouse?'Warehouse Operations':
    isBranch?'Branch Operations':'Staff Workspace';
 
- const hqTabs=[
-   'Overview','Stock','Stock movements','Warehouse inventory',
-   'Catalog','Purchasing','Transfers','Replenishment planner',
-   'Replenishment approvals','Dispatch & receiving',
-   'Transfer exceptions','Stock adjustment','Stock counts',
-   'Count history','Customers','Clearance sales',
-   'Clearance exceptions','Clearance finance',
-   'Branch reconciliation','Governance','Staff Management',
-   'Reports','Inventory intelligence','Replenishment intelligence',
-   'Aging inventory','Attention','Fulfillment analytics',
-   'Demand planning','POS demand forecast','Forecast accuracy',
-   'Stock availability history','Stockout intelligence',
-   'Availability-adjusted demand','Replenishment'
- ];
+ const hqTabs=HQ_TABS;
 
  const warehouseTabs=[
    'Warehouse inventory','Stock movements','Purchasing',

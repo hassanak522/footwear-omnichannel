@@ -2,6 +2,10 @@
 
 import {usePathname} from 'next/navigation';
 import Link from 'next/link';
+import {
+ routeGroup,
+ workspaceHref
+} from './admin/EnterpriseNavigationModel';
 import EnterprisePortalNavigation from './EnterprisePortalNavigation';
 import type {ReactNode} from 'react';
 import './enterprise-portals.css';
@@ -55,6 +59,10 @@ function title(value:string){
 }
 
 function area(path:string){
+
+ const matched=routeGroup(path);
+
+ if(matched)return matched.title;
 
  if(path.startsWith('/admin/hr')||
     path.startsWith('/admin/payroll')){
@@ -186,7 +194,12 @@ export default function EnterprisePortalFrame({
     aria-label="Workspace breadcrumb"
    >
 
-    <Link href="/admin" prefetch={false}>Workspace</Link>
+    <Link
+     href={workspaceHref('Overview')}
+     prefetch={false}
+    >
+     Workspace
+    </Link>
 
     <span aria-hidden="true">/</span>
 
