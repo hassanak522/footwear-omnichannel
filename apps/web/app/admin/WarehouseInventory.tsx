@@ -18,6 +18,11 @@ type Balance = {
   quarantined: number;
   reservedOnline: number;
   reservedReplenish: number;
+  reservedOffline:number;
+  protectedUnits?:number;
+  integrityValid?:boolean;
+  tradeEligible?:boolean;
+  retailAvailable?:number;
   safetyBuffer: number;
   variant: {
     sku: string;
@@ -121,8 +126,8 @@ export default function WarehouseInventory() {
       tradeEligible?:boolean;
     };
 
-    if(position.integrityValid===false){
-      return -1;
+    if(position.integrityValid!==true){
+      return 0;
     }
 
     if(
@@ -143,7 +148,8 @@ export default function WarehouseInventory() {
     b.reservedOnline < 0 ||
     b.reservedReplenish < 0 ||
     b.safetyBuffer < 0 ||
-    getSellable(b) < 0, [getSellable]);
+    b.reservedOffline < 0 ||
+    b.integrityValid!==true, []);
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -169,6 +175,8 @@ export default function WarehouseInventory() {
     skus: balances.length,
     onHand: balances.reduce((n,b) => n+b.onHand,0),
     sellable: balances.reduce((n,b) => n+getSellable(b),0),
+    replenishment:balances.reduce((n,b)=>n+b.reservedReplenish,0),
+    quarantined:balances.reduce((n,b)=>n+b.quarantined,0),
     low: balances.filter(b => getSellable(b)<=threshold).length,
     issues: balances.filter(hasIssue).length,
   }), [balances, threshold, getSellable, hasIssue]);
@@ -182,6 +190,8 @@ export default function WarehouseInventory() {
         identify invalid stock balance relationships, not physical
         count differences.
       </p>
+      <p><a href="/procurement">Open controlled supplier receiving, quality inspection and barcode jobs</a></p>
+      <p className="muted">Internal warehouse-to-branch dispatch and receiving use the Transfers and Dispatch &amp; receiving workspaces.</p>
 
       <div className="row" style={{flexWrap:'wrap',gap:12}}>
         <label style={{flex:'1 1 220px'}}>
@@ -262,6 +272,8 @@ export default function WarehouseInventory() {
               ['Stocked SKUs',summary.skus],
               ['On-hand units',summary.onHand],
               ['Sellable units',summary.sellable],
+              ['Transfer/replenishment reserved',summary.replenishment],
+              ['Quarantined units',summary.quarantined],
               ['Low-stock SKUs',summary.low],
               ['Balance issues',summary.issues],
             ].map(([label,value])=>(
@@ -281,10 +293,13 @@ export default function WarehouseInventory() {
             <table>
               <thead>
                 <tr>
-                  <th>SKU</th>
+                  <th>SKU / barcode</th>
                   <th>Size / color</th>
                   <th>On hand</th>
-                  <th>Reserved</th>
+                  <th>Online reserved</th>
+                  <th>Transfer/replenishment reserved</th>
+                  <th>Offline reserved</th>
+                  <th>Other protected</th>
                   <th>Quarantined</th>
                   <th>Safety buffer</th>
                   <th>Sellable</th>
@@ -299,19 +314,22 @@ export default function WarehouseInventory() {
 
                   return (
                     <tr key={b.id}>
-                      <td title={b.variantId}>{b.variant.sku}</td>
+                      <td title={b.variantId}>{b.variant.sku}<div className="muted">{b.variant.barcode||'No barcode'}</div></td>
                       <td>
                         {[b.variant.size,b.variant.color]
                           .filter(Boolean).join(' / ') || '-'}
                       </td>
                       <td>{b.onHand}</td>
-                      <td>{b.reservedOnline+b.reservedReplenish}</td>
+                      <td>{b.reservedOnline}</td>
+                      <td>{b.reservedReplenish}</td>
+                      <td>{b.reservedOffline??'—'}</td>
+                      <td>{b.protectedUnits??'—'}</td>
                       <td>{b.quarantined}</td>
                       <td>{b.safetyBuffer}</td>
                       <td>{sellable}</td>
                       <td>
-                        {issue ? 'Balance issue' :
-                          low ? 'Low stock' : 'Healthy'}
+                        {issue ? 'Review balance' :
+                          b.tradeEligible!==true?'Not retail eligible':low ? 'Low stock' : 'Healthy'}
                       </td>
                     </tr>
                   );

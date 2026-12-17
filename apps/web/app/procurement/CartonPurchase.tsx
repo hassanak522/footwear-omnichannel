@@ -1325,6 +1325,7 @@ export function CartonReceiptFill({
     'Replace the current receipt quantity draft with the selected carton contents?'
    )){
     onFill(output);
+    setCounts({});
    }
 
   }catch(e){
@@ -1336,10 +1337,7 @@ export function CartonReceiptFill({
   <h4>Fill receipt from physically received cartons</h4>
 
   <p style={muted}>
-   This expands complete cartons into SKU quantities.
-   Verify actual contents and adjust loose pairs or
-   delivery discrepancies before registering the receipt.
-   Quality inspection is still required.
+   Count only cartons physically unpacked and checked against the recorded composition. This fills delivered SKU quantities, not accepted stock. Enter loose pairs and incomplete cartons separately; quality inspection and posting remain required.
   </p>
 
   {error&&<p role="alert" style={{color:'#b91c1c'}}>
@@ -1350,7 +1348,7 @@ export function CartonReceiptFill({
    {plan.groups.map((group:any)=>
     <label key={group.groupId}>
      {group.name} - {group.pairsPerCarton} pairs/carton
-
+     <span style={{display:'block',fontSize:12,color:'#64748b'}}>{group.lines.map((line:any)=>[line.sku,line.size,line.color].filter(Boolean).join(' / ')+' × '+line.quantityPerCarton).join(' · ')}</span>
      <input type="number" min={0}
       max={group.packQuantity}
       style={field}

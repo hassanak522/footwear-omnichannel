@@ -11,6 +11,8 @@ import InventoryBarcodeScanner,{ReceiptBarcodeScanner}
  from './InventoryBarcodeScanner';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {buildTransferDraft,TransferCartonBuilder,TransferCartonSummary,TransferCartonReceiptFill} from './TransferCartons';
+import type {CartonDraft} from './TransferCartons';
 
 type Row = Record<string, any>;
 type TransferLine = {
@@ -207,8 +209,8 @@ function TransferStatusBadge({ status }: { status: string }) {
   );
 }
 export default function TransferManagement({
-  recordFocus,onClearFocus
- }:FocusProps) {
+  recordFocus,onClearFocus,operationsOnly=false
+ }:FocusProps & {operationsOnly?:boolean}) {
   const [transfers, setTransfers] = useState<Row[]>([]);
   const [locations, setLocations] = useState<Row[]>([]);
   const [variants, setVariants] = useState<Row[]>([]);
@@ -220,6 +222,11 @@ export default function TransferManagement({
   const [lines, setLines] = useState<TransferLine[]>([
     { variantId: '', quantity: 1 },
   ]);
+  const [cartons,setCartons]=useState<CartonDraft[]>([]);
+  const operationLock=useRef(false);
+  const detailSequence=useRef(0);
+  const [sourcePreview,setSourcePreview]=useState<{locationId:string;rows:Row[]}|null>(null);
+  const [sourcePreviewError,setSourcePreviewError]=useState('');
 
   const [selectedId, setSelectedId] = useState('');
   const [details, setDetails] = useState<Row | null>(null);
@@ -382,7 +389,7 @@ export default function TransferManagement({
 
   const load = useCallback(async () => {
     const [t, l, p] = await Promise.all([
-      request('/transfers'),
+      request(operationsOnly?'/transfers?view=OPEN':'/transfers'),
       request('/inventory/transfer-counterparties'),
       request('/catalog/products'),
     ]);
@@ -397,14 +404,32 @@ export default function TransferManagement({
         asArray(product.variants).map(variant => ({
           ...variant,
           productTitle: product.title,
+          productId: product.id,
+          productActive: product.active,
+          itemClass: product.enterpriseItemClass,
         })),
       ),
     );
-  }, []);
+  }, [operationsOnly]);
 
   useEffect(() => {
     load().catch(e => setError(e.message));
   }, [load]);
+
+  const canInspectSource=Boolean(sourceId&&(isHQ||locations.some(l=>l.id===sourceId&&l.assigned===true)));
+  useEffect(()=>{
+    let active=true;
+    setSourcePreview(null);setSourcePreviewError('');
+    if(operationsOnly||!canInspectSource)return;
+    request('/inventory/balances?locationId='+encodeURIComponent(sourceId))
+      .then(data=>{if(active)setSourcePreview({locationId:sourceId,rows:asArray(data)});})
+      .catch(e=>{if(active)setSourcePreviewError(e.message);});
+    return()=>{active=false;};
+  },[sourceId,canInspectSource,operationsOnly,transfers]);
+
+  let draftPreview:ReturnType<typeof buildTransferDraft>|null=null;
+  try{draftPreview=buildTransferDraft(cartons,lines);}catch{/* Incomplete draft. */}
+  const sourceBalanceMap=new Map((sourcePreview?.locationId===sourceId?sourcePreview.rows:[]).map(b=>[b.variantId,b]));
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -435,6 +460,8 @@ export default function TransferManagement({
   }, [transfers, search, status, locationMap,recordFocus]);
 
   async function openTransfer(id: string) {
+    if(operationLock.current)return;
+    const sequence=++detailSequence.current;
     setError('');
     setNotice('');
 
@@ -443,7 +470,9 @@ export default function TransferManagement({
         `/transfers/${encodeURIComponent(id)}`,
       );
 
+      if(sequence!==detailSequence.current||operationLock.current)return;
       resetDispatchScans();
+      setShortageReason('');setCancelReason('');
       setSelectedId(id);
       setDetails(transfer);
 
@@ -455,7 +484,7 @@ export default function TransferManagement({
         })),
       );
     } catch (e: any) {
-      setError(e.message);
+      if(sequence===detailSequence.current)setError(e.message);
     }
   }
 
@@ -464,10 +493,13 @@ export default function TransferManagement({
     body: unknown,
     confirmation?: string,
   ) {
+    if(operationLock.current)return;
     if (confirmation && !window.confirm(confirmation)) {
       return;
     }
 
+    operationLock.current=true;
+    detailSequence.current++;
     setBusy(true);
     setError('');
     setNotice('');
@@ -489,7 +521,7 @@ export default function TransferManagement({
       };
 
       await request(path, 'POST', protectedBody);
-      pendingOperations.current.delete(signature);
+      // Keep the retry key until refreshed detail has replaced the submitted draft.
       await load();
 
       if (selectedId) {
@@ -509,6 +541,7 @@ export default function TransferManagement({
         );
       }
 
+      pendingOperations.current.delete(signature);
       /* R4-E3B OPERATION FEEDBACK */
       const operation = path.split('/').pop();
 
@@ -524,11 +557,13 @@ export default function TransferManagement({
     } catch (e: any) {
       setError(e.message);
     } finally {
+      operationLock.current=false;
       setBusy(false);
     }
   }
 
   async function createTransfer() {
+    if(operationLock.current||busy)return;
     const source = locations.find(l => l.id === sourceId);
     const destination = locations.find(l => l.id === destinationId);
 
@@ -556,58 +591,34 @@ export default function TransferManagement({
       return;
     }
 
-    if (
-      !lines.length ||
-      lines.some(l =>
-        !l.variantId ||
-        !Number.isInteger(l.quantity) ||
-        l.quantity < 1
-      )
-    ) {
-      setError('Select valid variants and positive quantities.');
-      return;
-    }
-
-    if (new Set(lines.map(l => l.variantId)).size !== lines.length) {
-      setError('Duplicate variants are not allowed.');
-      return;
-    }
-
-    setBusy(true);
-    setError('');
-    setNotice('');
-
+    let draft:ReturnType<typeof buildTransferDraft>;
+    try{draft=buildTransferDraft(cartons,lines);}
+    catch(e){setError(e instanceof Error?e.message:'Invalid transfer draft.');return;}
+    const payload={sourceId,destinationId,items:draft.items,...(draft.cartonPlan?{cartonPlan:draft.cartonPlan}:{})};
+    const signature=JSON.stringify({path:'/transfers',payload});
+    const key=pendingOperations.current.get(signature)||crypto.randomUUID();
+    pendingOperations.current.set(signature,key);
+    operationLock.current=true;
+    detailSequence.current++;
+    setBusy(true);setError('');setNotice('');
+    let createdId='';
     try {
-      const created = await request('/transfers', 'POST', {
-        sourceId,
-        destinationId,
-        items: lines,
-        idempotencyKey: crypto.randomUUID(),
-      });
-
-      await load();
-
-      setLines([{ variantId: '', quantity: 1 }]);
-      setSourceId('');
-      setDestinationId('');
-
+      const created=await request('/transfers','POST',{...payload,idempotencyKey:key});
+      pendingOperations.current.delete(signature);
+      setLines([{variantId:'',quantity:1}]);setCartons([]);
+      createdId=String(created?.id??'');
       setNotice('Transfer request created.');
-
-      if (created?.id) {
-        await openTransfer(created.id);
-      }
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
+      await load();
+    }catch(e:any){setError(e.message);}
+    finally{operationLock.current=false;setBusy(false);}
+    if(createdId){await openTransfer(createdId);setNotice('Transfer request created.');}
   }
 
   function action(
     name: string,
     confirmation: string,
   ) {
-    if (!selectedId || !details || busy) return;
+    if (!selectedId || !details || busy || !canManageSource) return;
 
     if(name==='dispatch'&&(
       !canManageSource||
@@ -649,7 +660,7 @@ export default function TransferManagement({
   }
 
   function submitReceipt() {
-    if (!selectedId || !details || busy) return;
+    if (!selectedId || !details || busy || !canReceiveDestination) return;
 
     if (!['DISPATCHED', 'PARTIALLY_RECEIVED'].includes(String(details.status))) {
       setError('Only dispatched transfers can receive stock.');
@@ -707,7 +718,7 @@ export default function TransferManagement({
   }
 
   async function cancelTransfer() {
-    if (!selectedId || !details) return;
+    if (!selectedId || !details || busy || operationLock.current || !canManageSource) return;
 
     const reason = cancelReason.trim();
 
@@ -739,6 +750,8 @@ export default function TransferManagement({
       key: crypto.randomUUID(),
     };
 
+    operationLock.current=true;
+    detailSequence.current++;
     setCancelRequest(pending);
     setBusy(true);
     setError('');
@@ -767,11 +780,12 @@ export default function TransferManagement({
     } catch (e: any) {
       setError(e.message);
     } finally {
+      operationLock.current=false;
       setBusy(false);
     }
   }
   function closeShortage() {
-    if (!selectedId || !details || busy) return;
+    if (!selectedId || !details || busy || !canCloseShortage) return;
 
     if (!['DISPATCHED','PARTIALLY_RECEIVED'].includes(String(details.status))) {
       setError('Shortage closure requires a dispatched or partially received transfer.');
@@ -841,7 +855,7 @@ export default function TransferManagement({
 
   return (
     <section className="stack">
-      <h2>Warehouse & Branch Transfers</h2>
+      <h2>{operationsOnly?'Dispatch & receiving':'Warehouse & Branch Transfers'}</h2>
 
       <p className="muted">
         Create, approve, dispatch and receive stock transfers.
@@ -860,7 +874,7 @@ export default function TransferManagement({
         </div>
       )}
 
-      <div style={panel}>
+      {!operationsOnly&&<div style={panel}>
         <h3>Create transfer request</h3>
 
         <div className="rs-transfer-direction">
@@ -943,7 +957,8 @@ export default function TransferManagement({
           </label>
         </div>
 
-        <h4>Products to transfer</h4>
+        <TransferCartonBuilder variants={variants} groups={cartons} setGroups={setCartons} loose={lines} disabled={busy||!sourceId||!destinationId}/>
+        <h4>Loose pairs / individual SKUs</h4>
 
         <InventoryBarcodeScanner
          variants={variants
@@ -1007,6 +1022,7 @@ export default function TransferManagement({
               <select
                 style={input}
                 value={line.variantId}
+                disabled={busy}
                 onChange={e => setLines(old =>
                   old.map((x, i) =>
                     i === index
@@ -1034,6 +1050,7 @@ export default function TransferManagement({
                 min={1}
                 step={1}
                 value={line.quantity}
+                disabled={busy}
                 onChange={e => setLines(old =>
                   old.map((x, i) =>
                     i === index
@@ -1067,17 +1084,37 @@ export default function TransferManagement({
           + Add product
         </button>
 
+        {draftPreview&&<div style={panel}>
+          <strong>{draftPreview.items.reduce((sum,l)=>sum+l.quantity,0)} total pairs across {draftPreview.items.length} SKUs</strong>
+          {sourcePreviewError&&<p role="alert">Source preview unavailable: {sourcePreviewError}</p>}
+          {canInspectSource&&sourcePreview?.locationId===sourceId&&<div style={{overflowX:'auto'}}>
+            <table><thead><tr><th>SKU</th><th>Requested</th><th>Uncommitted at source</th><th>Preview</th></tr></thead><tbody>{draftPreview.items.map(l=>{
+              const b=sourceBalanceMap.get(l.variantId);
+              const available=b?.integrityValid===true&&Number.isSafeInteger(b.uncommittedAvailable)?b.uncommittedAvailable:0;
+              return <tr key={l.variantId}><td>{variantLabel(variantMap.get(l.variantId)||{sku:l.variantId})}</td><td>{l.quantity}</td><td>{available}</td><td>{available>=l.quantity?'Available':b?.integrityValid===false?'Review stock integrity':'Insufficient'}</td></tr>;
+            })}</tbody></table>
+            <p className="muted">Availability is a current preview only. The secured approval transaction rechecks protected inventory and reserves stock.</p>
+          </div>}
+          {!canInspectSource&&<p className="muted">Source balance details are not available outside your assigned locations. The source manager verifies availability on approval.</p>}
+        </div>}
         <button
           style={button}
-          disabled={busy}
+          disabled={busy||!draftPreview||!sourceId||!destinationId}
           onClick={createTransfer}
         >
           Create transfer
         </button>
-      </div>
+      </div>}
 
       <div style={panel}>
-        <h3>Transfer register</h3>
+        <h3>{operationsOnly?'Open transfer work queue':'Transfer register'}</h3>
+        <p className="muted">Showing up to 200 {operationsOnly?'open':'recent'} transfers accessible to your account. Open a record to approve, dispatch, receive or review exceptions according to your role.</p>
+        {operationsOnly&&<div className="grid">{[
+          ['Awaiting approval',transfers.filter(t=>t.status==='REQUESTED').length],
+          ['Ready to dispatch',transfers.filter(t=>t.status==='APPROVED').length],
+          ['Awaiting receipt',transfers.filter(t=>['DISPATCHED','PARTIALLY_RECEIVED'].includes(t.status)).length],
+          ['Outstanding pairs',transfers.reduce((sum,t)=>sum+asArray(t.items).reduce((n,l)=>n+remaining(l),0),0)]
+        ].map(([k,v])=><div className="card" key={String(k)}><span>{k}</span><strong className="metric">{v}</strong></div>)}</div>}
 
  <RecordFocusBanner
   active={recordFocus?.kind==='transfer'}
@@ -1118,7 +1155,7 @@ export default function TransferManagement({
                 'RECEIVED',
                 'SHORTAGE_CLOSED',
                 'CANCELLED',
-              ].map(s => (
+              ].filter(s=>!operationsOnly||!['RECEIVED','SHORTAGE_CLOSED','CANCELLED'].includes(s)).map(s => (
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>
@@ -1168,6 +1205,7 @@ export default function TransferManagement({
                   <td>
                     <button
                       style={button}
+                      disabled={busy}
                       onClick={() => openTransfer(t.id)}
                     >
                       Manage
@@ -1256,6 +1294,7 @@ export default function TransferManagement({
             </table>
           </div>
 
+          {details.cartonPlan&&<TransferCartonSummary plan={details.cartonPlan}/>}
           {/* R4-D5 Transfer Reporting */}
           <div style={panel}>
             <h4>Transfer reporting</h4>
@@ -1792,6 +1831,7 @@ export default function TransferManagement({
           ) && (
             <div style={panel}>
               <h4>Receive stock at destination</h4>
+              {details.cartonPlan&&<TransferCartonReceiptFill key={details.id+':'+String(details.status)+':'+asArray(details.items).map(l=>l.receivedQty+':'+l.damagedQty).join(',')} plan={details.cartonPlan} items={asArray(details.items)} disabled={busy} onFill={values=>setReceipt(asArray(details.items).map(item=>({variantId:item.variantId,receivedQty:values[item.variantId]??0,damagedQty:0})))}/>}
 
               <ReceiptBarcodeScanner
                key={details.id}
@@ -1880,6 +1920,7 @@ export default function TransferManagement({
                         min={0}
                         step={1}
                         value={line.receivedQty}
+                        disabled={busy}
                         onChange={e => setReceipt(old =>
                           old.map((x, i) =>
                             i === index
@@ -1901,6 +1942,7 @@ export default function TransferManagement({
                         min={0}
                         step={1}
                         value={line.damagedQty}
+                        disabled={busy}
                         onChange={e => setReceipt(old =>
                           old.map((x, i) =>
                             i === index
@@ -1959,7 +2001,9 @@ export default function TransferManagement({
 
           <button
             style={button}
+            disabled={busy}
             onClick={() => {
+              detailSequence.current++;
               resetDispatchScans();
               setDetails(null);
               setSelectedId('');

@@ -343,24 +343,35 @@ export default function ExecutionForms({
       <th align="left">SKU</th>
       <th align="left">Ordered</th>
       <th align="left">Received</th>
+      {tab==='Receiving'&&<><th align="left">Pending QC</th><th align="left">Outstanding</th></>}
       <th align="left">Quantity</th>
       {withPrices&&<th align="left">Unit cost (PKR)</th>}
      </tr>
     </thead>
 
     <tbody>
-     {lines.map(line=>
-      <tr key={line.id}>
+     {lines.map(line=>{
+      const variant=catalog.find(v=>v.id===line.variantId);
+      let outstanding:number|null=null;
+      if(tab==='Receiving'){
+       try{outstanding=outstandingReceiptQuantity(line);}catch{/* Display reconciliation warning. */}
+      }
+      const pending=tab==='Receiving'?pendingReceiptQuantity(line):0;
+      return <tr key={line.id}>
        <td style={{padding:8}}>
-        {line.procurementTerms?.skuSnapshot??line.variantId}
+        {line.procurementTerms?.skuSnapshot??variant?.sku??line.variantId}
+        {variant&&<div style={{fontSize:12,color:'#64748b'}}>{[variant.size,variant.color,variant.barcode].filter(Boolean).join(' / ')}</div>}
        </td>
        <td>{line.orderedQty}</td>
        <td>{line.receivedQty}</td>
+       {tab==='Receiving'&&<><td>{Number.isSafeInteger(pending)&&pending>=0?pending:'Review'}</td><td>{outstanding===null?'Review required':outstanding}</td></>}
        <td style={{padding:8}}>
         <input
          type="number"
          min={0}
-         max={1000000}
+         max={tab==='Receiving'?Math.min(1000000,outstanding??0):1000000}
+         disabled={disabled||(tab==='Receiving'&&(outstanding===null||outstanding===0))}
+         step={1}
          style={field}
          value={quantities[line.id]??''}
          onChange={e=>setQuantities(old=>({
@@ -381,16 +392,15 @@ export default function ExecutionForms({
          }))}
         />
        </td>}
-      </tr>
-     )}
+      </tr>;
+     })}
     </tbody>
    </table>
   </div>;
  }
 
- function outstandingReceiptQuantity(line:any){
-
-  const pending=receipts
+ function pendingReceiptQuantity(line:any){
+  return receipts
    .filter(r=>[
     'DRAFT','QC_PENDING','QC_COMPLETE'
    ].includes(r.status))
@@ -400,11 +410,11 @@ export default function ExecutionForms({
     (sum,r)=>sum+Number(r.deliveredQty),
     0
    );
+ }
 
-  const remaining=
-   Number(line.orderedQty)-
-   Number(line.receivedQty)-
-   pending;
+ function outstandingReceiptQuantity(line:any){
+  const pending=pendingReceiptQuantity(line);
+  const remaining=Number(line.orderedQty)-Number(line.receivedQty)-pending;
 
   if(
    !Number.isSafeInteger(remaining)||
@@ -472,7 +482,8 @@ export default function ExecutionForms({
    )&&
    <div style={panel}>
 
-    <h3>Create goods receipt</h3>
+    <h3>Warehouse goods receipt and carton unpacking</h3>
+    <p className="muted">Unpack cartons, identify the actual size and color of each pair, and count against the purchase order. Previously registered receipts awaiting quality control are excluded from the outstanding quantity. Inventory is accepted only through the existing controlled receipt and quality workflow.</p>
 
     <CartonReceiptFill
      order={order}

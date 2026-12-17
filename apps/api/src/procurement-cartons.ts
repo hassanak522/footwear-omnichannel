@@ -265,7 +265,8 @@ function available(
 export async function resolveCartonGroups(
  tx:Tx,
  inputs:GroupInput[],
- variants:VariantEvidence[]
+ variants:VariantEvidence[],
+ enforceMinimumPacks=true
 ):Promise<CartonGroup[]>{
 
  const byId=new Map(variants.map(v=>[v.id,v]));
@@ -296,7 +297,7 @@ export async function resolveCartonGroups(
     )||
     !template.lines.length||
     template.lines.length>100||
-    group.packQuantity<template.minimumPacks
+    (enforceMinimumPacks&&group.packQuantity<template.minimumPacks)
    ){
     throw new ConflictException(
      'Active eligible carton template required'
@@ -439,7 +440,8 @@ export function reconcileCartonPlan(
 export async function buildCartonPlan(
  tx:Tx,
  input:PlanInput,
- lines:Array<{variantId:string;quantity:number}>
+ lines:Array<{variantId:string;quantity:number}>,
+ enforceMinimumPacks=true
 ):Promise<CartonPlan>{
 
  const variants=await tx.productVariant.findMany({
@@ -450,7 +452,7 @@ export async function buildCartonPlan(
  const byId=new Map(variants.map(v=>[v.id,v]));
 
  const groups=await resolveCartonGroups(
-  tx,input.groups,variants
+  tx,input.groups,variants,enforceMinimumPacks
  );
 
  const loose=input.loose.map(line=>({

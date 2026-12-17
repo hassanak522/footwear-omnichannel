@@ -1,17 +1,19 @@
+import {buildCartonPlan,parseCartonPlan} from './procurement-cartons';
 import {inventoryPosition} from './retail-availability';
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Injectable, Param, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Injectable, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsInt, IsString, IsUUID, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, Min, MinLength, ValidateNested } from 'class-validator';
 import { Prisma, TransferStatus } from '@prisma/client';
 import { Db } from './db';
 import { assertLocation, CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard } from './auth';
 
-class TransferLine { @IsUUID() variantId!: string; @IsInt() @Min(1) quantity!: number; }
+class TransferLine { @IsUUID() variantId!: string; @IsInt() @Min(1) @Max(2147483647) quantity!: number; }
 class CreateTransferDto {
  @IsUUID() sourceId!: string; @IsUUID() destinationId!: string;
  @IsArray() @ArrayMinSize(1) @ValidateNested({each:true}) @Type(()=>TransferLine) items!: TransferLine[];
  @IsString() @MinLength(8) idempotencyKey!: string;
+ @IsOptional() @IsObject() cartonPlan?:Record<string,unknown>;
 }
 class ActionDto { @IsString() @MinLength(8) idempotencyKey!: string; }
 
@@ -32,7 +34,7 @@ class TransferDispatchDto extends ActionDto {
  @Type(()=>DispatchEvidenceLine)
  items!:DispatchEvidenceLine[];
 }
-class ReceiptLine { @IsUUID() variantId!: string; @IsInt() @Min(0) receivedQty!: number; @IsInt() @Min(0) damagedQty!: number; }
+class ReceiptLine { @IsUUID() variantId!: string; @IsInt() @Min(0) @Max(2147483647) receivedQty!: number; @IsInt() @Min(0) @Max(2147483647) damagedQty!: number; }
 class ReceiveDto extends ActionDto { @IsArray() @ArrayMinSize(1) @ValidateNested({each:true}) @Type(()=>ReceiptLine) items!: ReceiptLine[]; }
 class CancelTransferDto extends ActionDto {
  @IsString() @MinLength(10) reason!: string;
@@ -250,7 +252,8 @@ export class TransfersService {
     );
   }
   if(dto.sourceId===dto.destinationId)throw new BadRequestException('Source and destination must differ');
-  if(new Set(dto.items.map(i=>i.variantId)).size!==dto.items.length)throw new BadRequestException('Duplicate variants');
+  if(new Set(dto.items.map(i=>i.variantId.toLowerCase())).size!==dto.items.length)throw new BadRequestException('Duplicate variants');
+  if(dto.items.some(i=>!Number.isSafeInteger(i.quantity)||i.quantity<1||i.quantity>2147483647))throw new BadRequestException('Invalid transfer quantity');
   return this.retrySerializable(()=>this.db.$transaction(async tx=>{
    const prior=await tx.integrationEvent.findUnique({where:{idempotencyKey:dto.idempotencyKey}});
    if(prior){if(prior.source!=='TRANSFER_CREATE'||canonicalJson(prior.payload)!==canonicalJson(dto))throw new ConflictException('Idempotency key reused');return tx.stockTransfer.findUniqueOrThrow({where:{id:(prior.eventType)},include:{items:true}});}
@@ -265,9 +268,25 @@ export class TransfersService {
 
    const variants=await tx.productVariant.count({where:{id:{in:dto.items.map(i=>i.variantId)},active:true}});
    if(variants!==dto.items.length)throw new BadRequestException('Unknown or inactive variant');
+   // R17 carton planning is documentary; the existing SKU ledger is authoritative.
+   const input=parseCartonPlan(dto.cartonPlan);
+   const cartonPlan=input?await buildCartonPlan(tx,input,dto.items,false):null;
+   if(cartonPlan){
+    const requestedGroups=(dto.cartonPlan as {groups?:unknown[]}).groups??[];
+    for(let index=0;index<cartonPlan.groups.length;index++){
+     const group=cartonPlan.groups[index];
+     if(group.kind==='TEMPLATE'){
+      const raw=requestedGroups[index] as {expectedVersion?:unknown};
+      if(typeof raw?.expectedVersion!=='number'||!Number.isSafeInteger(raw.expectedVersion)||raw.expectedVersion!==group.version){
+       throw new ConflictException('Carton template version changed; refresh and select it again');
+      }
+     }
+    }
+   }
    const transfer=await tx.stockTransfer.create({data:{transferNumber:`TR-${randomUUID()}`,sourceId:dto.sourceId,destinationId:dto.destinationId,items:{create:dto.items.map(i=>({variantId:i.variantId,requestedQty:i.quantity}))}},include:{items:true}});
    await tx.integrationEvent.create({data:{source:'TRANSFER_CREATE',eventType:transfer.id,idempotencyKey:dto.idempotencyKey,payload:JSON.parse(JSON.stringify(dto)),processedAt:new Date()}});
    await this.audit(tx,u,'TRANSFER_REQUEST',transfer.id,{}, {status:'REQUESTED'});
+   if(cartonPlan)await this.audit(tx,u,'TRANSFER_CARTON_PLAN_CREATED',transfer.id,{},cartonPlan);
    return transfer;
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
  }
@@ -452,6 +471,11 @@ export class TransfersService {
     const item=expected.get(line.variantId);
     if(!item)throw new BadRequestException('Unknown receipt variant');
     const remaining=item.dispatchedQty-item.receivedQty-item.damagedQty-item.shortageQty;
+    if(!Number.isSafeInteger(remaining)||remaining<0||
+       !Number.isSafeInteger(line.receivedQty)||!Number.isSafeInteger(line.damagedQty)||
+       line.receivedQty<0||line.damagedQty<0){
+     throw new ConflictException('Invalid or inconsistent receipt quantities');
+    }
     if(line.receivedQty+line.damagedQty>remaining)throw new ConflictException('Receipt exceeds outstanding quantity');
     receivedThisTime+=line.receivedQty+line.damagedQty;
    }
@@ -579,7 +603,22 @@ export class TransfersService {
    return result;
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
  }
- async list(u:Principal){return this.db.stockTransfer.findMany({where:u.roles.includes('SUPER_ADMIN')?{}:{OR:[{sourceId:{in:u.locations}},{destinationId:{in:u.locations}}]},include:{items:true},orderBy:{createdAt:'desc'},take:200});}
+ async cartonTemplates(){
+  // Packing definitions only: no supplier rates, commercial contracts or stock balances.
+  const rows=await this.db.enterpriseAssortment.findMany({
+   where:{active:true,policy:{in:['FULL_CARTON','FULL_ASSORTMENT']},product:{active:true,enterpriseItemClass:{in:['FOOTWEAR','ACCESSORY']}}},
+   select:{id:true,productId:true,name:true,code:true,version:true,lines:{select:{variantId:true,quantity:true,variant:{select:{active:true}}}}},
+   orderBy:{code:'asc'},take:1001
+  });
+  if(rows.length>1000)throw new ConflictException('Carton template register exceeds supported size');
+  return rows.filter(row=>row.lines.length>0&&row.lines.length<=100&&row.lines.every(line=>line.variant.active&&Number.isSafeInteger(line.quantity)&&line.quantity>0))
+   .map(row=>({id:row.id,productId:row.productId,name:row.name,code:row.code,version:row.version,lines:row.lines.map(line=>({variantId:line.variantId,quantity:line.quantity}))}));
+ }
+ async list(u:Principal,view?:string){
+  const where:Prisma.StockTransferWhereInput=u.roles.includes('SUPER_ADMIN')?{}:{OR:[{sourceId:{in:u.locations}},{destinationId:{in:u.locations}}]};
+  if(view==='OPEN')where.status={in:['REQUESTED','APPROVED','PICKING','DISPATCHED','PARTIALLY_RECEIVED']};
+  return this.db.stockTransfer.findMany({where,include:{items:true},orderBy:[{createdAt:'desc'},{id:'desc'}],take:200});
+ }
  async get(id:string,u:Principal){const t=await this.db.stockTransfer.findUnique({where:{id},include:{items:true,source:true,destination:true,receipts:{orderBy:[{createdAt:'asc'},{id:'asc'}]}}});if(!t)throw new BadRequestException('Transfer not found');if(!u.roles.includes('SUPER_ADMIN')&&!u.locations.some(l=>l===t.sourceId||l===t.destinationId))throw new ForbiddenException();const audit = await this.db.auditLog.findMany({
   where: {
     entityType: 'StockTransfer',
@@ -591,14 +630,16 @@ export class TransfersService {
   ],
   take: 200,
 });
-return { ...t, audit };
+const cartonPlan=audit.find(row=>row.action==='TRANSFER_CARTON_PLAN_CREATED')?.after??null;
+return { ...t, audit, cartonPlan };
 }
 }
 @Controller('transfers') @UseGuards(JwtAuthGuard,RolesGuard)
 export class TransfersController {
  constructor(private svc:TransfersService){}
  @Post() @Roles('SUPER_ADMIN','BRANCH_MANAGER','WAREHOUSE_MANAGER') create(@Body() dto:CreateTransferDto,@CurrentUser() u:Principal){return this.svc.create(dto,u);}
- @Get() @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') list(@CurrentUser() u:Principal){return this.svc.list(u);}
+ @Get() @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') list(@CurrentUser() u:Principal,@Query('view') view?:string){return this.svc.list(u,view);}
+ @Get('carton-templates') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') cartonTemplates(){return this.svc.cartonTemplates();}
  @Get(':id') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') get(@Param('id') id:string,@CurrentUser() u:Principal){return this.svc.get(id,u);}
  @Post(':id/approve') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') approve(@Param('id') id:string,@Body() dto:ActionDto,@CurrentUser() u:Principal){return this.svc.approve(id,dto,u);}
  @Post(':id/dispatch') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') dispatch(@Param('id') id:string,@Body() dto:TransferDispatchDto,@CurrentUser() u:Principal){return this.svc.dispatch(id,dto,u);}
