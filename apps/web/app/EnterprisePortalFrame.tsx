@@ -2,10 +2,7 @@
 
 import {usePathname} from 'next/navigation';
 import Link from 'next/link';
-import {
- routeGroup,
- workspaceHref
-} from './admin/EnterpriseNavigationModel';
+import {routeGroup} from './admin/EnterpriseNavigationModel';
 import EnterprisePortalNavigation from './EnterprisePortalNavigation';
 import type {ReactNode} from 'react';
 import './enterprise-portals.css';
@@ -154,7 +151,9 @@ export default function EnterprisePortalFrame({
   '/admin/hr/payroll/reporting':'Payroll Reporting',
   '/admin/hr/payroll/settlements':'Payroll Settlements',
   '/admin/hr/workforce/reporting':'Workforce Reporting',
-  '/admin/retail':'Sales and Merchandise Returns'
+  '/admin/retail':'Sales and Merchandise Returns',
+  '/branch/workforce':'Workforce Management',
+  '/offline-pos':'Offline POS Control Center'
  };
 
  const pageTitle=routeTitles[pathname]||
@@ -197,7 +196,7 @@ export default function EnterprisePortalFrame({
    >
 
     <Link
-     href={workspaceHref('Overview')}
+     href="/admin"
      prefetch={false}
     >
      Workspace

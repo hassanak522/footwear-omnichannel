@@ -160,6 +160,7 @@ export const GROUPS:Group[]=[
    linkEntry('Employee accounts','/admin/hr/employee-accounts'),
    linkEntry('Employee lifecycle','/admin/hr/lifecycle'),
    linkEntry('Workforce management','/admin/hr/workforce'),
+   linkEntry('Branch workforce directory','/branch/workforce'),
    linkEntry('Workforce amendments','/admin/hr/workforce/amendments'),
    linkEntry('Workforce calendar','/admin/hr/workforce/calendar'),
    linkEntry('Leave cancellation','/admin/hr/workforce/leave-cancellation'),

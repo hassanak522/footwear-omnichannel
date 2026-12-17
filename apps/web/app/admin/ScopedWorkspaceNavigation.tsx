@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect,useMemo,useState} from 'react';
+import {useCallback,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 
 import {
@@ -44,7 +44,6 @@ type Capability =
  'wholesale' |
  'expenses' |
  'classification' |
- 'workforce' |
  'retail' |
  'offline';
 
@@ -53,6 +52,8 @@ type Capabilities=Partial<Record<Capability,boolean>>;
 type Result={
  key:string;
  capabilities:Capabilities;
+ unavailable:boolean;
+ checkedAt:number;
 };
 
 type Probe={
@@ -120,17 +121,27 @@ export function useScopedNavigation(
  const allowed=ready&&Boolean(roleKey)&&
   !roles.includes('EMPLOYEE');
 
- const key=allowed?scope+'|'+roleKey:'';
+ const [revision,setRevision]=useState(0);
+
+ const refresh=useCallback(()=>{
+  setRevision(value=>value+1);
+ },[]);
+
+ const key=allowed
+  ?scope+'|'+roleKey+'|'+revision
+  :'';
 
  const [result,setResult]=useState<Result>({
   key:'',
-  capabilities:{}
+  capabilities:{},
+  unavailable:false,
+  checkedAt:0
  });
 
  useEffect(()=>{
 
   if(!key){
-   setResult({key:'',capabilities:{}});
+   setResult({key:'',capabilities:{},unavailable:false,checkedAt:0});
    return;
   }
 
@@ -161,9 +172,6 @@ export function useScopedNavigation(
 
   const expense=warehouse||branch||finance||
    assigned.includes('EXPENSE_OFFICER');
-
-  const today=new Date(Date.now()+5*3600000)
-   .toISOString().slice(0,10);
 
   const probes:Probe[]=[];
 
@@ -216,14 +224,6 @@ export function useScopedNavigation(
    });
   }
 
-  if(branch||hr){
-   probes.push({
-    key:'workforce',
-    url:'/api/v1/hr/workforce/reporting/attendance?from='+
-     encodeURIComponent(today)+'&to='+encodeURIComponent(today)
-   });
-  }
-
   if(branch){
    probes.push({
     key:'retail',
@@ -241,6 +241,7 @@ export function useScopedNavigation(
   async function verify(){
 
    const caps:Capabilities={};
+   let unavailable=false;
 
    await Promise.all(probes.map(async probe=>{
 
@@ -253,6 +254,14 @@ export function useScopedNavigation(
      caps[probe.key]=answer.ok&&
       (!probe.accept||probe.accept(answer.data));
 
+     if(
+      !caps[probe.key]&&
+      answer.status!==401&&
+      answer.status!==403
+     ){
+      unavailable=true;
+     }
+
      if(probe.key==='payroll'){
       caps.payrollProvision=
        caps.payroll===true&&answer.data.canProvision===true;
@@ -262,12 +271,21 @@ export function useScopedNavigation(
 
      caps[probe.key]=false;
 
+     if(!controller.signal.aborted){
+      unavailable=true;
+     }
+
     }
 
    }));
 
    if(!controller.signal.aborted){
-    setResult({key,capabilities:caps});
+    setResult({
+     key,
+     capabilities:caps,
+     unavailable,
+     checkedAt:Date.now()
+    });
    }
 
   }
@@ -282,6 +300,58 @@ export function useScopedNavigation(
 
  const caps=result.key===key&&Boolean(key)
   ?result.capabilities:{};
+
+ const unavailable=result.key===key&&
+  result.unavailable;
+
+ /*
+  Do not reuse a capability result from another scope.
+  Revalidate periodically or after returning to the
+  application, without storing capability data locally.
+ */
+
+ useEffect(()=>{
+
+  if(!allowed||pending)return;
+
+  function refreshIfDue(){
+
+   if(
+    document.visibilityState==='visible'&&
+    Date.now()-result.checkedAt>=45000
+   ){
+    refresh();
+   }
+
+  }
+
+  const timer=window.setInterval(refreshIfDue,60000);
+
+  window.addEventListener('focus',refreshIfDue);
+  document.addEventListener(
+   'visibilitychange',refreshIfDue
+  );
+
+  return ()=>{
+
+   window.clearInterval(timer);
+
+   window.removeEventListener(
+    'focus',refreshIfDue
+   );
+
+   document.removeEventListener(
+    'visibilitychange',refreshIfDue
+   );
+
+  };
+
+ },[
+  allowed,
+  pending,
+  result.checkedAt,
+  refresh
+ ]);
 
  const groups=useMemo(()=>{
 
@@ -318,6 +388,10 @@ export function useScopedNavigation(
   const warehouse=roles.includes('WAREHOUSE_MANAGER');
   const branch=roles.includes('BRANCH_MANAGER');
 
+  const hr=hasAny(roles,[
+   'HR_MANAGER','HR_OFFICER'
+  ]);
+
   const finance=hasAny(roles,[
    'FINANCE_MANAGER','FINANCE_OFFICER'
   ]);
@@ -328,9 +402,12 @@ export function useScopedNavigation(
    ]);
   }
 
-  if(caps.retail||caps.offline){
+  if(branch||finance||caps.retail||caps.offline){
 
    add('retail','Retail & POS','retail',[
+    ...(branch||finance?[
+     link('Retail operations directory','/retail-ops')
+    ]:[]),
     ...(caps.retail?[
      link('Sales and returns','/admin/retail')
     ]:[]),
@@ -374,14 +451,14 @@ export function useScopedNavigation(
 
   }
 
-  if(caps.hr||caps.workforce){
+  if(caps.hr||branch||hr){
 
    add('hr','Human Resources','hr',[
     ...(caps.hr?[
      link('HR workspace','/admin/hr')
     ]:[]),
-    ...(caps.workforce?[
-     link('Workforce management','/branch/workforce')
+    ...(branch||hr?[
+     link('Workforce directory','/branch/workforce')
     ]:[])
    ]);
 
@@ -407,10 +484,11 @@ export function useScopedNavigation(
   allowed,
   roleKey,
   tabs.join('|'),
+  key,
   result
  ]);
 
- return {groups,pending};
+ return {groups,pending,unavailable,refresh};
 
 }
 
@@ -463,12 +541,24 @@ export function ScopedPortalSidebar({
 
  }
 
- if(!scoped.groups.length&&!scoped.pending)return null;
+ // Keep verified session navigation available for retry and sign-out.
 
  return <aside
   className="wf-portal-navigation wf-u4-sidebar"
   aria-label="Authorized workspaces"
+  aria-busy={scoped.pending}
  >
+
+  <div className="wf-u5-brand">
+
+   <span aria-hidden="true">W</span>
+
+   <div>
+    <strong>walkify.</strong>
+    <small>Enterprise Management</small>
+   </div>
+
+  </div>
 
   <div className="wf-u4-sidebar-heading">
    <strong>My workspaces</strong>
@@ -492,6 +582,29 @@ export function ScopedPortalSidebar({
    {scoped.pending&&
     <p role="status">Verifying available workspaces...</p>
    }
+
+   {scoped.unavailable&&
+    <p role="status" className="wf-u5-access-note">
+     Some access checks could not be completed.
+     Refresh access to try again.
+    </p>
+   }
+
+   {!scoped.pending&&!scoped.groups.length&&
+    <p className="wf-u5-access-note">
+     No permitted operational workspace is currently verified.
+    </p>
+   }
+
+   <button
+    type="button"
+    className="wf-u5-access-refresh"
+    disabled={scoped.pending}
+    onClick={scoped.refresh}
+   >
+    <Icon name="refresh"/>
+    Refresh access
+   </button>
 
    {scoped.groups.map(group=>
     <div

@@ -1004,11 +1004,21 @@ export default function EnterpriseWorkspace({
      <button
       type="button"
       className="wf-refresh-button"
-      disabled={busy}
-      onClick={()=>void onRefresh()}
+      disabled={busy||(!isHQ&&scoped.pending)}
+      onClick={()=>{
+
+       if(!isHQ)scoped.refresh();
+
+       if(tabs.length)void onRefresh();
+
+      }}
      >
       <Icon name="refresh"/>
-      {busy?'Refreshing...':'Refresh data'}
+      {busy||(!isHQ&&scoped.pending)
+       ?'Refreshing...'
+       :tabs.length
+        ?'Refresh data'
+        :'Refresh access'}
      </button>
 
     </div>
@@ -1025,6 +1035,13 @@ export default function EnterpriseWorkspace({
        <div className="wf-refresh-progress" role="status">
         <span className="wf-spinner" aria-hidden="true"/>
         Updating workspace data...
+       </div>
+      }
+
+      {!isHQ&&scoped.unavailable&&
+       <div className="wf-u5-main-access-notice" role="status">
+        Some workspace access checks are temporarily unavailable.
+        Use Refresh access or Refresh data to try again.
        </div>
       }
 

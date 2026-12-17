@@ -24,6 +24,8 @@ export default function EnterprisePortalNavigation({
  const [open,setOpen]=useState(false);
  const [verifiedPath,setVerifiedPath]=useState('');
  const [expanded,setExpanded]=useState<string[]>([]);
+ const [signingOut,setSigningOut]=useState(false);
+ const [signOutError,setSignOutError]=useState('');
 
  useEffect(()=>{
   setOpen(false);
@@ -142,11 +144,21 @@ export default function EnterprisePortalNavigation({
 
  if(!isHQRole){
 
-  if(
-   verifiedPath!==pathname||
-   !roles.length||
-   roles.includes('EMPLOYEE')
-  )return null;
+  if(!roles.length||roles.includes('EMPLOYEE'))return null;
+
+  if(verifiedPath!==pathname){
+
+   return <aside
+    className="wf-portal-navigation wf-u4-sidebar"
+    aria-busy="true"
+    aria-label="Verifying workspace session"
+   >
+    <div className="wf-u-verifying">
+     Verifying workspace...
+    </div>
+   </aside>;
+
+  }
 
   return <ScopedPortalSidebar
    roles={roles}
@@ -170,6 +182,43 @@ export default function EnterprisePortalNavigation({
     Verifying workspace...
    </div>
   </aside>;
+ }
+
+ async function signOut(){
+
+  if(signingOut)return;
+
+  setSigningOut(true);
+  setSignOutError('');
+
+  try{
+
+   const response=await fetch(
+    '/api/admin-session/logout',
+    {
+     method:'POST',
+     credentials:'same-origin',
+     cache:'no-store'
+    }
+   );
+
+   if(!response.ok){
+    throw new Error('Unable to sign out.');
+   }
+
+   window.location.replace('/admin');
+
+  }catch(error){
+
+   setSignOutError(error instanceof Error
+    ?error.message:'Sign-out failed.');
+
+  }finally{
+
+   setSigningOut(false);
+
+  }
+
  }
 
  const currentGroup=routeGroup(pathname);
@@ -281,6 +330,22 @@ export default function EnterprisePortalNavigation({
      </div>;
 
     })}
+
+    <button
+     type="button"
+     className="wf-u5-hq-signout"
+     disabled={signingOut}
+     onClick={()=>void signOut()}
+    >
+     <Icon name="logout"/>
+     {signingOut?'Signing out...':'Sign out'}
+    </button>
+
+    {signOutError&&
+     <p role="alert" className="wf-u5-access-note">
+      {signOutError}
+     </p>
+    }
 
    </nav>
 
