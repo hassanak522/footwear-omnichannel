@@ -3,6 +3,7 @@
 
 import React,{useEffect,useState} from 'react';
 import ExecutionForms from './ExecutionForms';
+import {CartonOrderDocument} from './CartonPurchase';
 import BarcodePrinting from './BarcodePrinting';
 
 const panel:React.CSSProperties={
@@ -415,6 +416,8 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
 
     {order&&<>
      <h3>Selected purchase order</h3>
+
+     <CartonOrderDocument order={order}/>
 
      <Table
       headers={['SKU','Ordered','Received','Unit cost']}

@@ -14,6 +14,14 @@ import {
 import {Prisma} from '@prisma/client';
 import {randomUUID} from 'node:crypto';
 import {Db} from './db';
+import {
+ readCartonPlan,
+ verifyFrozenCartonPlan,
+ resolveCartonGroups,
+ cartonQuantities,
+ cartonIdentity,
+ priceCartonComposition
+} from './procurement-cartons';
 
 import {
  CurrentUser,
@@ -127,7 +135,11 @@ export class ProcurementExecutionController{
     supplier:true,
     lines:{include:{procurementTerms:true}},
     procurementExecution:true,
-    procurementRequisition:true,
+    procurementRequisition:{
+     include:{destinationLocation:{
+      select:{code:true,name:true}
+     }}
+    },
     procurementPacks:true
    }
   });
@@ -161,7 +173,11 @@ export class ProcurementExecutionController{
     supplier:true,
     lines:{include:{procurementTerms:true}},
     procurementExecution:true,
-    procurementRequisition:true,
+    procurementRequisition:{
+     include:{destinationLocation:{
+      select:{code:true,name:true}
+     }}
+    },
     procurementPacks:true
    },
    orderBy:{createdAt:'desc'},
@@ -265,6 +281,17 @@ export class ProcurementExecutionController{
    }
 
    assertLocation(user,req.destinationLocationId);
+
+   const frozenPlan=await readCartonPlan(tx,id);
+
+   if(
+    frozenPlan&&
+    (requestedPacks.length||requestedConversions.length)
+   ){
+    throw new ConflictException(
+     'An approved carton composition cannot be replaced during conversion'
+    );
+   }
 
    const prior=await tx.procurementOrderExecution.findUnique({
     where:{requestId},
@@ -375,12 +402,39 @@ export class ProcurementExecutionController{
     req.purpose==='WHOLESALE_MERCHANDISE'?'WHOLESALE':
     'NON_TRADE';
 
-   const packDefinitions=await tx.enterpriseAssortment.findMany({
-    where:{
-     id:{in:requestedPacks.map(p=>p.assortmentId)}
-    },
-    include:{lines:true,product:true}
-   });
+   if(frozenPlan){
+    await verifyFrozenCartonPlan(
+     tx,frozenPlan,variants,req.lines
+    );
+   }
+
+   const cartonGroups=frozenPlan?.groups??
+    await resolveCartonGroups(
+     tx,
+     requestedPacks.map(pack=>({
+      kind:'TEMPLATE' as const,
+      assortmentId:pack.assortmentId,
+      packQuantity:pack.packQuantity
+     })),
+     variants
+    );
+
+   const assortmentQuantities=cartonQuantities(
+    cartonGroups
+   );
+
+   for(const [variantId,quantity] of assortmentQuantities){
+
+    const line=req.lines.find(
+     row=>row.variantId===variantId
+    );
+
+    if(!line||quantity>line.quantity){
+     throw new ConflictException(
+      'Carton allocation exceeds approved SKU quantity'
+     );
+    }
+   }
 
    const conversionDefinitions=await tx.enterpriseUnitConversion.findMany({
     where:{
@@ -388,109 +442,6 @@ export class ProcurementExecutionController{
     },
     include:{unit:true}
    });
-
-   const assortmentQuantities=new Map<string,number>();
-
-   const selectedPackProducts=new Set<string>();
-
-   const preparedPacks=[];
-
-   for(const selected of requestedPacks){
-
-    const definition=packDefinitions.find(
-     p=>p.id===selected.assortmentId
-    );
-
-    if(
-     !definition?.active||
-     !definition.product.active||
-     !['FOOTWEAR','ACCESSORY'].includes(
-      definition.product.enterpriseItemClass
-     )||
-     !definition.lines.length||
-     !['FULL_ASSORTMENT','FULL_CARTON'].includes(
-      definition.policy
-     )||
-     selected.packQuantity<definition.minimumPacks
-    ){
-     throw new ConflictException(
-      'Active full assortment or carton required'
-     );
-    }
-
-    if(selectedPackProducts.has(definition.productId)){
-     throw new ConflictException(
-      'Select one assortment definition per product'
-     );
-    }
-
-    selectedPackProducts.add(definition.productId);
-
-    for(const line of definition.lines){
-
-     const variant=byVariant.get(line.variantId);
-
-     if(
-      !variant?.active||
-      !variant.product.active||
-      variant.productId!==definition.productId
-     ){
-      throw new ConflictException(
-       'Assortment contains unavailable or unapproved variant'
-      );
-     }
-
-     const units=line.quantity*selected.packQuantity;
-
-     if(
-      !Number.isSafeInteger(units)||
-      units<1||
-      units>1000000
-     ){
-      throw new BadRequestException(
-       'Assortment quantity exceeds supported limits'
-      );
-     }
-
-     assortmentQuantities.set(
-      line.variantId,
-      (assortmentQuantities.get(line.variantId)??0)+units
-     );
-    }
-
-    preparedPacks.push({
-     assortmentId:definition.id,
-     packQuantity:selected.packQuantity,
-     packSnapshot:json({
-      code:definition.code,
-      name:definition.name,
-      version:definition.version,
-      productId:definition.productId,
-      policy:definition.policy,
-      minimumPacks:definition.minimumPacks,
-      lines:definition.lines.map(l=>({
-       variantId:l.variantId,
-       quantityPerPack:l.quantity,
-       totalQuantity:l.quantity*selected.packQuantity
-      }))
-     })
-    });
-   }
-
-   for(const line of req.lines){
-
-    const variant=byVariant.get(line.variantId);
-
-    if(
-     variant&&
-     selectedPackProducts.has(variant.productId)&&
-     assortmentQuantities.get(line.variantId)!==line.quantity
-    ){
-     throw new ConflictException(
-      'Approved requisition does not match full carton composition'
-     );
-    }
-   }
 
    const conversionsByVariant=new Map<
     string,
@@ -638,6 +589,70 @@ export class ProcurementExecutionController{
     );
    }
 
+   const loose=frozenPlan?.loose??req.lines.flatMap(line=>{
+
+    if(conversionsByVariant.has(line.variantId)){
+     return [];
+    }
+
+    const quantity=line.quantity-
+     (assortmentQuantities.get(line.variantId)??0);
+
+    const variant=byVariant.get(line.variantId);
+
+    if(!variant||quantity<1)return [];
+
+    return [{
+     ...cartonIdentity(variant),
+     quantity
+    }];
+   });
+
+   const cartonComposition=cartonGroups.length
+    ?priceCartonComposition(
+      {groups:cartonGroups,loose},
+      prepared.map(entry=>({
+       variantId:entry.variant.id,
+       unitCost:entry.rate.unitCost
+      }))
+     )
+    :null;
+
+   if(
+    frozenPlan&&
+    (
+     !cartonComposition||
+     !new Prisma.Decimal(cartonComposition.total).eq(total)
+    )
+   ){
+    throw new ConflictException(
+     'Approved carton commercial value reconciliation failed'
+    );
+   }
+
+   const preparedPacks=
+    cartonComposition?.groups.flatMap(group=>
+     group.assortmentId?[{
+      assortmentId:group.assortmentId,
+      packQuantity:group.packQuantity,
+      packSnapshot:json({
+       code:group.code,
+       name:group.name,
+       version:group.version,
+       productId:group.productId,
+       policy:group.policy,
+       minimumPacks:group.minimumPacks,
+       pairsPerCarton:group.pairsPerCarton,
+       unitCostPerCarton:group.unitCostPerCarton,
+       total:group.total,
+       lines:group.lines.map(line=>({
+        ...line,
+        quantityPerPack:line.quantityPerCarton
+       }))
+      })
+     }]:[]
+    )??[];
+
    const orderId=randomUUID();
 
    await tx.purchaseOrder.create({
@@ -667,25 +682,31 @@ export class ProcurementExecutionController{
 
     const conversion=conversionsByVariant.get(variant.id);
 
-    const assortment=preparedPacks.find(p=>
-     packDefinitions.some(d=>
-      d.id===p.assortmentId&&
-      d.lines.some(l=>l.variantId===variant.id)
-     )
+    const allocations=cartonGroups.flatMap(group=>
+     group.lines
+      .filter(item=>item.variantId===variant.id)
+      .map(item=>({
+       groupId:group.groupId,
+       assortmentId:group.assortmentId,
+       kind:group.kind,
+       packQuantity:group.packQuantity,
+       quantityPerCarton:item.quantityPerCarton,
+       totalQuantity:item.totalQuantity
+      }))
     );
 
-    const assortmentLine=assortment
-     ?packDefinitions.find(
-       d=>d.id===assortment.assortmentId
-      )?.lines.find(l=>l.variantId===variant.id)
-     :undefined;
+    const allocated=assortmentQuantities.get(variant.id)??0;
+
+    const single=allocations.length===1&&
+     allocated===line.quantity
+      ?allocations[0]:undefined;
 
     const orderedPacks=conversion?.packQuantity
-     ??assortment?.packQuantity
+     ??single?.packQuantity
      ??line.quantity;
 
     const baseUnitsPerPack=conversion?.baseQuantity
-     ??assortmentLine?.quantity
+     ??single?.quantityPerCarton
      ??1;
 
     if(
@@ -724,11 +745,18 @@ export class ProcurementExecutionController{
        leadTimeDays:rate.leadTimeDays,
        quantityBasis:conversion
         ?'UNIT_CONVERSION'
-        :assortment
-         ?'ASSORTMENT'
-         :'BASE_UNIT',
+        :single
+         ?single.kind==='CUSTOM'
+          ?'CUSTOM_CARTON'
+          :'ASSORTMENT'
+         :allocated>0
+          ?'MIXED_CARTON_BASE_UNIT'
+          :'BASE_UNIT',
        unitCode:conversion?.unitCode??null,
-       assortmentId:assortment?.assortmentId??null,
+       assortmentId:single?.assortmentId??null,
+       cartonAllocations:allocations,
+       looseBaseUnits:conversion
+        ?0:line.quantity-allocated,
        orderedPacks,
        baseUnitsPerPack,
        pricingBasis:'BASE_UNIT'
@@ -764,6 +792,7 @@ export class ProcurementExecutionController{
       quantityBasis:'BASE_UNIT',
       purchaseConfiguration,
       packCount:preparedPacks.length,
+      ...(cartonComposition?{cartonComposition}:{}),
       conversionCount:requestedConversions.length,
       advancePaid:false,
       rebateRecognized:false

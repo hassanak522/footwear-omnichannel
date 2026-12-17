@@ -15,6 +15,14 @@ import {
 import {Prisma} from '@prisma/client';
 import {randomUUID} from 'node:crypto';
 import {Db} from './db';
+import {
+ CARTON_PLAN_ACTION,
+ parseCartonPlan,
+ buildCartonPlan,
+ readCartonPlan,
+ readCartonPlans,
+ priceCartonComposition
+} from './procurement-cartons';
 
 import {
  CurrentUser,
@@ -349,6 +357,55 @@ export class ProcurementController {
  // SUPPLIER COMMERCIAL REGISTER
  // ==========================================================
 
+
+ @Get('carton-products')
+ @Roles(...PROCUREMENT_ROLES)
+ async cartonProducts(@Query('q') q?:string){
+
+  const search=typeof q==='string'
+   ?q.trim().slice(0,100):'';
+
+  const rows=await this.db.product.findMany({
+   where:{
+    active:true,
+    enterpriseItemClass:{
+     in:['FOOTWEAR','ACCESSORY']
+    },
+    ...(search?{
+     OR:[
+      {title:{contains:search,mode:'insensitive'}},
+      {slug:{contains:search,mode:'insensitive'}},
+      {variants:{some:{
+       sku:{contains:search,mode:'insensitive'}
+      }}}
+     ]
+    }:{})
+   },
+   select:{
+    id:true,
+    title:true,
+    slug:true,
+    variants:{
+     where:{active:true},
+     select:{
+      id:true,sku:true,size:true,color:true
+     },
+     orderBy:[
+      {color:'asc'},
+      {size:'asc'}
+     ]
+    }
+   },
+   orderBy:{title:'asc'},
+   take:101
+  });
+
+  return {
+   rows:rows.slice(0,100),
+   truncated:rows.length>100
+  };
+ }
+
  @Get('suppliers')
  @Roles(...PROCUREMENT_ROLES)
  suppliers(@Query('q') q?:string){
@@ -665,8 +722,8 @@ export class ProcurementController {
  // ==========================================================
 
  @Get('requisitions')
- requisitions(@CurrentUser() user:Principal){
-  return this.db.procurementRequisition.findMany({
+ async requisitions(@CurrentUser() user:Principal){
+  const rows=await this.db.procurementRequisition.findMany({
    where:this.scope(user),
    include:{
     requestingLocation:{
@@ -682,6 +739,15 @@ export class ProcurementController {
    orderBy:{createdAt:'desc'},
    take:200
   });
+
+  const plans=await readCartonPlans(
+   this.db,rows.map(row=>row.id)
+  );
+
+  return rows.map(row=>({
+   ...row,
+   cartonPlan:plans.get(row.id)??null
+  }));
  }
 
  @Post('requisitions')
@@ -718,6 +784,22 @@ export class ProcurementController {
    );
   }
 
+  const cartonInput=parseCartonPlan(body.cartonPlan);
+
+  if(cartonInput){
+
+   requireRole(user,PROCUREMENT_ROLES);
+
+   if(![
+    'RETAIL_MERCHANDISE',
+    'WHOLESALE_MERCHANDISE'
+   ].includes(purpose)){
+    throw new BadRequestException(
+     'Carton procurement requires a merchandise purpose'
+    );
+   }
+  }
+
   const lines=list(body.lines).map(line=>({
    variantId:uuid(line.variantId),
    quantity:integer(line.quantity,1,100000),
@@ -743,6 +825,17 @@ export class ProcurementController {
    if(previous){
     this.access(user,previous.requestingLocationId);
 
+    const previousPlan=await readCartonPlan(tx,previous.id);
+
+    if(
+     JSON.stringify(previousPlan?.input??null)!==
+     JSON.stringify(cartonInput)
+    ){
+     throw new ConflictException(
+      'Request identity reused with a different carton plan'
+     );
+    }
+
     const sameLines=
      previous.lines.length===lines.length&&
      lines.every(line=>previous.lines.some(old=>
@@ -764,7 +857,7 @@ export class ProcurementController {
      throw new ConflictException('Request identity reused');
     }
 
-    return previous;
+    return {...previous,cartonPlan:previousPlan};
    }
 
    const requesting=await tx.location.findUnique({
@@ -853,6 +946,25 @@ export class ProcurementController {
     throw new BadRequestException('Requisition total exceeds limit');
    }
 
+   const cartonPlan=cartonInput
+    ?priceCartonComposition(
+      await buildCartonPlan(tx,cartonInput,lines),
+      lines.map(line=>({
+       variantId:line.variantId,
+       unitCost:line.estimatedUnitCost
+      }))
+     )
+    :null;
+
+   if(
+    cartonPlan&&
+    !new Prisma.Decimal(cartonPlan.total).eq(total)
+   ){
+    throw new ConflictException(
+     'Carton estimated value does not match requisition value'
+    );
+   }
+
    const result=await tx.procurementRequisition.create({
     data:{
      requestId,
@@ -877,7 +989,14 @@ export class ProcurementController {
     'ProcurementRequisition',result.id,result
    );
 
-   return result;
+   if(cartonPlan){
+    await audit(
+     tx,user,CARTON_PLAN_ACTION,
+     'ProcurementRequisition',result.id,cartonPlan
+    );
+   }
+
+   return {...result,cartonPlan};
   });
  }
 

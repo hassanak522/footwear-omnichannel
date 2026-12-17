@@ -1,6 +1,7 @@
 'use client';
 /* R14D3_OPERATIONAL_CONTROLS */
 import InventoryBarcodeScanner from '../admin/InventoryBarcodeScanner';
+import {CartonReceiptFill} from './CartonPurchase';
 
 import React,{useState} from 'react';
 
@@ -422,6 +423,13 @@ export default function ExecutionForms({
    <div style={panel}>
 
     <h3>Create goods receipt</h3>
+
+    <CartonReceiptFill
+     order={order}
+     receipts={receipts}
+     disabled={disabled}
+     onFill={setQuantities}
+    />
 
     <p>
      Enter physically delivered quantities.

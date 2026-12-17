@@ -6,6 +6,7 @@ import PortalSignIn from '../PortalSignIn';
 import OperationalTable from '../admin/OperationalTable';
 import ExecutionWorkspace from './ExecutionWorkspace';
 import PurchaseConversion from './PurchaseConversion';
+import {CartonRequisitionBuilder,CartonPlanSummary} from './CartonPurchase';
 
 const navy='#172b3a';
 const teal='#0f766e';
@@ -166,6 +167,8 @@ export default function ProcurementPage(){
  });
 
  const [lines,setLines]=useState<any[]>([{...blankLine}]);
+ const [cartonMode,setCartonMode]=useState(true);
+ const [cartonEditorKey,setCartonEditorKey]=useState(0);
 
  const [contract,setContract]=useState({
   supplierId:'',
@@ -198,6 +201,17 @@ export default function ProcurementPage(){
    'SUPER_ADMIN','PROCUREMENT_MANAGER','PROCUREMENT_OFFICER'
   ].includes(r)
  );
+
+ function setActionAfterCartonSave(){
+  setCartonEditorKey(value=>value+1);
+  setLines([{...blankLine}]);
+  setRequest(previous=>({...previous,reason:''}));
+ }
+
+ const merchandiseCartons= commercialAccess&&[
+  'RETAIL_MERCHANDISE',
+  'WHOLESALE_MERCHANDISE'
+ ].includes(request.purpose);
 
  async function refresh(){
   const s=await api('session');
@@ -419,6 +433,55 @@ export default function ProcurementPage(){
         onChange={v=>setRequest({...request,reason:v})}/>
       </div>
 
+      {merchandiseCartons&&
+       <div style={{
+        display:'flex',gap:8,flexWrap:'wrap',margin:'14px 0'
+       }}>
+        <button type="button"
+         disabled={busy}
+         style={{
+          ...button,
+          background:cartonMode?teal:'#64748b'
+         }}
+         onClick={()=>setCartonMode(true)}>
+         Purchase by cartons
+        </button>
+
+        <button type="button"
+         disabled={busy}
+         style={{
+          ...button,
+          background:!cartonMode?teal:'#64748b'
+         }}
+         onClick={()=>setCartonMode(false)}>
+         Purchase by individual SKUs
+        </button>
+       </div>
+      }
+
+      {merchandiseCartons&&cartonMode
+       ?<CartonRequisitionBuilder
+         key={cartonEditorKey}
+         busy={busy}
+         supplierId={request.supplierId}
+         contracts={contracts}
+         onSave={async payload=>{
+          await run(async()=>{
+
+           await api('requisitions',{
+            ...request,
+            requestId,
+            ...payload
+           });
+
+           setRequestId(crypto.randomUUID());
+           setActionAfterCartonSave();
+
+          },'Carton purchase requisition created');
+         }}
+        />
+       :<>
+
       <h3>SKU requirements</h3>
 
       {lines.map((line,index)=>
@@ -472,6 +535,7 @@ export default function ProcurementPage(){
        },'Purchase requisition created')}>
        Save requisition
       </button>
+      </>}
      </section>
 
      <section data-wf-u2-panel="true" style={panel}>
@@ -479,12 +543,16 @@ export default function ProcurementPage(){
 
       <DataTable headers={[
        'Reference','Location','Purpose','Amount (PKR)',
-       'Status','Actions'
+       'Packing','Status','Actions'
       ]} rows={requests.map(r=>[
        r.reference,
        r.requestingLocation?.name,
        r.purpose,
        Number(r.estimatedTotal).toLocaleString('en-PK'),
+       r.cartonPlan
+        ?String(r.cartonPlan.cartonCount)+' cartons / '+
+         String(r.cartonPlan.loosePairs)+' loose pairs'
+        :'Individual SKUs',
        r.status,
        <div key={r.id} style={{display:'flex',gap:6}}>
         {r.status==='DRAFT'&&
@@ -512,6 +580,10 @@ export default function ProcurementPage(){
 
       {decision&&<div style={{...panel,marginTop:16}}>
        <h3>Independent approval decision</h3>
+
+       <CartonPlanSummary plan={requests.find(
+        row=>row.id===decision.id
+       )?.cartonPlan}/>
 
        <Field label="Decision justification"
         value={decisionReason}

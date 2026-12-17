@@ -1,6 +1,7 @@
 'use client';
 
 import React,{useEffect,useState} from 'react';
+import {CartonPlanSummary} from './CartonPurchase';
 
 const panel:React.CSSProperties={
  background:'#fff',
@@ -208,9 +209,10 @@ export default function PurchaseConversion({
     throw new Error('Selected contract is not eligible.');
    }
 
-   const covered=new Set<string>();
+   const covered=new Map<string,number>();
 
-   const selectedPacks=eligibleAssortments
+   const selectedPacks=requisition.cartonPlan
+    ?[]:eligibleAssortments
     .filter(row=>Number(packs[row.id]??0)!==0)
     .map(row=>{
 
@@ -224,23 +226,23 @@ export default function PurchaseConversion({
 
      for(const line of row.lines){
 
-      if(covered.has(line.variantId)){
-       throw new Error(
-        'Overlapping assortment selections are not allowed.'
-       );
-      }
+      const allocated=
+       (covered.get(line.variantId)??0)+
+       Number(line.quantity)*packQuantity;
+
+      const approvedQuantity=quantities.get(line.variantId);
 
       if(
-       Number(line.quantity)*packQuantity!==
-       quantities.get(line.variantId)
+       !Number.isSafeInteger(allocated)||
+       approvedQuantity===undefined||
+       allocated>approvedQuantity
       ){
        throw new Error(
-        'Assortment '+row.code+
-        ' must exactly satisfy approved size quantities.'
+        'Combined carton allocation exceeds approved quantity.'
        );
       }
 
-      covered.add(line.variantId);
+      covered.set(line.variantId,allocated);
      }
 
      return {
@@ -249,7 +251,8 @@ export default function PurchaseConversion({
      };
     });
 
-   const selectedConversions=lines
+   const selectedConversions=requisition.cartonPlan
+    ?[]:lines
     .filter(line=>!!unitSelections[line.variantId])
     .map(line=>{
 
@@ -434,6 +437,18 @@ export default function PurchaseConversion({
 
     <h4>Approved quantities and purchase units</h4>
 
+    {requisition.cartonPlan
+     ?<>
+      <CartonPlanSummary plan={requisition.cartonPlan}/>
+      <p style={{color:'#64748b'}}>
+       The approved carton composition and quantities
+       are fixed. The supplier contract determines
+       actual purchase prices.
+      </p>
+     </>
+     :<>
+
+
     <div style={{overflowX:'auto'}}>
      <table style={{
       width:'100%',
@@ -564,10 +579,12 @@ export default function PurchaseConversion({
     )}
 
     <p style={{color:'#64748b'}}>
-     Pack and unit selections must exactly match the
-     approved requisition. The API remains authoritative
-     for contract pricing, order multiples and eligibility.
+     Combined carton quantities cannot exceed approved
+     SKU quantities. Remaining quantities use base units.
+     Contract pricing and eligibility remain authoritative.
     </p>
+
+    </>}
 
     <button style={button}
      disabled={busy||!contractId}
