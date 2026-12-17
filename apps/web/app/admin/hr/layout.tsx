@@ -8,7 +8,7 @@ export default function PayrollNavigationLayout({
 
  return <>
 
-  <nav data-wf-u2-redundant-nav="true" style={{
+  <nav data-wf-u2-redundant-nav="true" data-wf-u4-hr-legacy="true" style={{
 
    display:'flex',
 

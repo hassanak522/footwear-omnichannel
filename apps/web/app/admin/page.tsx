@@ -38,6 +38,7 @@ import InventoryBarcodeScanner from './InventoryBarcodeScanner';
 import StaffManagement from './StaffManagement';
 import EnterpriseWorkspace from './EnterpriseWorkspace';
 import {HQ_TABS} from './EnterpriseNavigationModel';
+import {WAREHOUSE_TABS,BRANCH_TABS} from './ScopedWorkspaceNavigation';
 import {EnterpriseTable,buildRecordIndex} from './EnterpriseProductivity';
 import {MetricCard,Feedback} from './EnterpriseDesign';
 
@@ -72,16 +73,8 @@ export default function Admin(){
 
  const hqTabs=HQ_TABS;
 
- const warehouseTabs=[
-   'Warehouse inventory','Stock movements','Purchasing',
-   'Transfers','Dispatch & receiving','Transfer exceptions',
-   'Stock counts','Count history'
- ];
-
- const branchTabs=[
-   'Branch stock','Transfers','Stock counts',
-   'Count history','Customers','Governance'
- ];
+ const warehouseTabs=WAREHOUSE_TABS;
+ const branchTabs=BRANCH_TABS;
 
  const tabs=isHQ?hqTabs:
    isWarehouse?warehouseTabs:

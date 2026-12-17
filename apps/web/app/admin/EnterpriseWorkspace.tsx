@@ -17,6 +17,7 @@ import {
  tabEntry
 } from './EnterpriseNavigationModel';
 import type {Entry} from './EnterpriseNavigationModel';
+import {useScopedNavigation} from './ScopedWorkspaceNavigation';
 import './enterprise-workspace.css';
 import {LoadingState} from './EnterpriseDesign';
 import {RecordDrawer} from './EnterpriseProductivity';
@@ -270,9 +271,15 @@ export default function EnterpriseWorkspace({
   roles.includes('WAREHOUSE_MANAGER')||
   roles.includes('BRANCH_MANAGER');
 
+ const scoped=useScopedNavigation(
+  roles,ready&&!isHQ,tabs,workspace
+ );
+
  const groups=useMemo(()=>{
 
   if(!ready)return [];
+
+  if(!isHQ)return scoped.groups;
 
   const permitted=new Set(tabs);
 
@@ -316,7 +323,7 @@ export default function EnterpriseWorkspace({
 
   return result;
 
- },[ready,tabs.join('|'),isHQ,isStaff]);
+ },[ready,tabs.join('|'),isHQ,isStaff,scoped.groups]);
 
  const activeGroup=groups.find(group=>
   group.entries.some(entry=>entry.tab===tab)
@@ -649,7 +656,9 @@ export default function EnterpriseWorkspace({
      <input
       id="wf-navigation-search"
       aria-label="Search permitted workspaces and business records"
-      placeholder="Search SKU, PO, employees, receipts..."
+      placeholder={remoteAllowed
+  ?'Search permitted records and workspaces...'
+  :'Search permitted workspaces...'}
       autoComplete="off"
       value={query}
       onFocus={()=>setSearchOpen(true)}
@@ -1017,6 +1026,43 @@ export default function EnterpriseWorkspace({
         <span className="wf-spinner" aria-hidden="true"/>
         Updating workspace data...
        </div>
+      }
+
+      {!isHQ&&tabs.length===0&&
+       <section className="wf-u4-role-home">
+
+        <h2>Available workspaces</h2>
+
+        {scoped.pending?
+         <p role="status">Verifying account capabilities...</p>
+        :scoped.groups.length?
+         <div className="wf-u4-workspace-grid">
+          {scoped.groups.flatMap(group=>
+           group.entries.filter(entry=>entry.href).map(entry=>
+            <Link
+             key={entry.href}
+             href={entry.href!}
+             prefetch={false}
+             className="wf-u4-workspace-card"
+            >
+             <Icon name={group.icon}/>
+             <div>
+              <strong>{entry.label}</strong>
+              <small>{group.title}</small>
+             </div>
+            </Link>
+           )
+          )}
+         </div>
+        :
+         <p>
+          No operational web workspace has been verified
+          for this account. Contact your administrator if
+          your expected workspace is unavailable.
+         </p>
+        }
+
+       </section>
       }
 
       {children}

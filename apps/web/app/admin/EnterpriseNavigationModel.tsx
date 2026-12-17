@@ -65,6 +65,7 @@ export const GROUPS:Group[]=[
    tabEntry('Clearance exceptions'),
    linkEntry('Retail management','/admin/retail'),
    linkEntry('Retail operations','/retail-ops'),
+   linkEntry('Offline POS control center','/offline-pos'),
    linkEntry('Corrective actions','/retail-ops/corrective-actions')
   ]
  },

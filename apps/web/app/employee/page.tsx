@@ -548,7 +548,7 @@ export default function EmployeePortal(){
     <div className={styles.brand}>WALKIFY</div>
     <div className={styles.subtitle}>Employee workspace</div>
 
-    <nav>
+    <nav aria-label="Employee self-service navigation">
      {sections.map(item=>(
       <button
        key={item.key}
@@ -636,7 +636,7 @@ export default function EmployeePortal(){
      {notice}
     </div>}
 
-    {loading&&<div className={styles.empty}>
+    {loading&&<div role="status" className={styles.empty}>
      Loading employee records...
     </div>}
 
@@ -671,7 +671,8 @@ export default function EmployeePortal(){
         .map(item=>(
          <button
           key={item.key}
-          onClick={()=>navigate(item.key)}
+          aria-current={section===item.key?'page':undefined}
+        onClick={()=>navigate(item.key)}
          >
           {item.label}
          </button>

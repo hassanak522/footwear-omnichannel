@@ -1,208 +1,213 @@
 'use client';
 
 import {useEffect,useState} from 'react';
+import Link from 'next/link';
+
+import {readCapability} from
+ '../../admin/ScopedWorkspaceNavigation';
 
 const modules=[
  {
   title:'Performance management',
-  description:
-   'Assign objectives, assess performance and review authorized workforce indicators.',
-  href:'/admin/hr/performance'
+  description:'Review authorized objectives and performance records.',
+  href:'/admin/hr/performance',
+  endpoint:'/api/v1/hr/performance/workspace'
  },
  {
   title:'Attendance and scheduling',
-  description:
-   'Manage shift assignments, attendance punches, reviews and day closure.',
-  href:'/admin/hr/workforce'
+  description:'Access permitted attendance and shift operations.',
+  href:'/admin/hr/workforce',
+  endpoint:'/api/v1/hr/workforce/workspace?date=TODAY'
  },
  {
   title:'Leave and attendance approvals',
-  description:
-   'Review leave applications and resolve attendance exceptions.',
-  href:'/admin/hr/workforce/resolution'
+  description:'Access authorized leave and attendance resolution.',
+  href:'/admin/hr/workforce/resolution',
+  endpoint:'/api/v1/hr/workforce/resolution/workspace?date=TODAY'
  },
  {
   title:'Workforce calendar',
-  description:
-   'Review employee coverage, scheduled shifts and rest days.',
-  href:'/admin/hr/workforce/calendar'
+  description:'Review permitted workforce coverage and schedules.',
+  href:'/admin/hr/workforce/calendar',
+  endpoint:'/api/v1/hr/workforce/calendar/workspace?date=TODAY'
  },
  {
   title:'Workforce amendments',
-  description:
-   'Record controlled schedule and entitlement amendments.',
-  href:'/admin/hr/workforce/amendments'
+  description:'Access controlled schedule and entitlement amendments.',
+  href:'/admin/hr/workforce/amendments',
+  endpoint:'/api/v1/hr/workforce/amendments/workspace'
  },
  {
   title:'Attendance reporting',
-  description:
-   'Review effective attendance and payroll preparation records.',
-  href:'/admin/hr/workforce/reporting'
+  description:'Review effective attendance reporting.',
+  href:'/admin/hr/workforce/reporting',
+  endpoint:'/api/v1/hr/workforce/reporting/attendance?from=TODAY&to=TODAY'
  },
  {
   title:'Approved leave cancellations',
-  description:
-   'Manage authorized cancellation requests and decisions.',
-  href:'/admin/hr/workforce/leave-cancellation'
+  description:'Access authorized cancellation operations.',
+  href:'/admin/hr/workforce/leave-cancellation',
+  endpoint:'/api/v1/hr/workforce/leave-cancellation/workspace'
  }
 ];
 
 export default function BranchWorkforce(){
 
- const [authorized,setAuthorized]=useState(false);
+ const [allowed,setAllowed]=useState<string[]>([]);
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState('');
+ const [revision,setRevision]=useState(0);
 
  useEffect(()=>{
 
-  let active=true;
+  const controller=new AbortController();
 
-  const today=new Date(
-   Date.now()+5*3600000
-  ).toISOString().slice(0,10);
+  setAllowed([]);
+  setLoading(true);
+  setError('');
 
-  fetch(
-   '/api/v1/hr/workforce/reporting/attendance?from='+
-   encodeURIComponent(today)+'&to='+encodeURIComponent(today),
-   {
-    credentials:'same-origin',
-    cache:'no-store'
-   }
-  )
-   .then(response=>{
+  async function verify(){
 
-    if(!response.ok){
+   try{
+
+    const identity=await readCapability(
+     '/api/admin-session/status',
+     controller.signal
+    );
+
+    if(
+     !identity.ok||
+     identity.data.sessionPresent!==true||
+     !Array.isArray(identity.data.roles)||
+     identity.data.roles.includes('EMPLOYEE')
+    ){
      throw new Error(
       'An authorized workforce management session is required.'
      );
     }
 
-    if(active)setAuthorized(true);
+    const today=new Date(Date.now()+5*3600000)
+     .toISOString().slice(0,10);
 
-   })
-   .catch(error=>{
-    if(active)setError(error.message);
-   })
-   .finally(()=>{
-    if(active)setLoading(false);
-   });
+    const permitted=await Promise.all(modules.map(async item=>{
 
-  return ()=>{active=false;};
+     try{
 
- },[]);
+      const answer=await readCapability(
+       item.endpoint.replace(/TODAY/g,encodeURIComponent(today)),
+       controller.signal
+      );
 
- return (
-  <main style={{
-   background:'#f1f5f9',
-   minHeight:'100vh',
-   padding:24,
-   color:'#172b3a'
-  }}>
+      if(!answer.ok)return null;
 
-   <div style={{
-    maxWidth:1200,
-    margin:'0 auto'
-   }}>
+      if(
+       item.href==='/admin/hr/performance'&&
+       Boolean(answer.data.employeeWorkspace)
+      )return null;
 
-    <header style={{
-     background:'#123344',
-     color:'#fff',
-     padding:26,
-     borderRadius:12,
-     marginBottom:24
-    }}>
+      return item.href;
 
-     <a href="/branch" style={{color:'#99f6e4'}}>
-      Branch operations
-     </a>
+     }catch{
+      return null;
+     }
 
-     <h1>Branch workforce management</h1>
+    }));
 
-     <p>
-      Scheduling, attendance, employee coverage
-      and authorized leave management.
-     </p>
+    if(!controller.signal.aborted){
+     setAllowed(permitted.filter(
+      (href):href is string=>href!==null
+     ));
+    }
 
-     <small>Business timezone: Asia/Karachi</small>
+   }catch(error){
 
-    </header>
+    if(!controller.signal.aborted){
+     setError(error instanceof Error?
+      error.message:'Unable to verify authorization.');
+    }
 
-    {loading&&<p>Checking workforce authorization...</p>}
+   }finally{
 
-    {error&&(
-     <section style={{
-      background:'#fff',
-      padding:24,
-      borderRadius:12
-     }}>
+    if(!controller.signal.aborted)setLoading(false);
 
-      <p role="alert" style={{color:'#b91c1c'}}>
-       {error}
-      </p>
+   }
 
-      <a href="/admin/hr/login">
-       Sign in to workforce management
-      </a>
+  }
 
-     </section>
-    )}
+  void verify();
 
-    {authorized&&(
-     <>
+  return ()=>controller.abort();
 
-      <p>
-       Records and available operations are restricted
-       by your existing workplace assignments and permissions.
-      </p>
+ },[revision]);
 
-      <div style={{
-       display:'grid',
-       gridTemplateColumns:
-        'repeat(auto-fit,minmax(260px,1fr))',
-       gap:18
-      }}>
+ return <main className="wf-u4-workforce">
 
-       {modules.map(item=>(
-        <a
-         key={item.href}
-         href={item.href}
-         style={{
-          display:'block',
-          background:'#fff',
-          border:'1px solid #dbe3ed',
-          borderRadius:12,
-          padding:24,
-          color:'#172b3a',
-          textDecoration:'none'
-         }}
-        >
-
-         <h2 style={{fontSize:19}}>
-          {item.title}
-         </h2>
-
-         <p style={{
-          color:'#64748b',
-          lineHeight:1.6
-         }}>
-          {item.description}
-         </p>
-
-         <strong style={{color:'#0f766e'}}>
-          Open workspace
-         </strong>
-
-        </a>
-       ))}
-
-      </div>
-
-     </>
-    )}
-
+  <div className="wf-u4-heading">
+   <div>
+    <h1>Workforce management</h1>
+    <p>Access verified workforce workspaces for your account.</p>
    </div>
 
-  </main>
- );
+   <button type="button"
+    disabled={loading}
+    onClick={()=>setRevision(value=>value+1)}
+   >
+    {loading?'Verifying...':'Refresh access'}
+   </button>
+  </div>
+
+  {error&&
+   <section className="wf-u4-role-home">
+    <p role="alert">{error}</p>
+    <Link href="/admin/hr/login" prefetch={false}>
+     Workforce sign in
+    </Link>
+   </section>
+  }
+
+  {loading&&<p role="status">
+   Checking workforce permissions...
+  </p>}
+
+  {!loading&&!error&&
+   <>
+
+    {allowed.length?
+     <div className="wf-u4-workspace-grid">
+
+      {modules.filter(item=>allowed.includes(item.href))
+       .map(item=>
+
+        <Link
+         key={item.href}
+         href={item.href}
+         prefetch={false}
+         className="wf-u4-workspace-card"
+        >
+         <div>
+          <strong>{item.title}</strong>
+          <p>{item.description}</p>
+         </div>
+        </Link>
+
+      )}
+
+     </div>
+    :
+     <section className="wf-u4-role-home">
+      <p>No workforce module could be verified for this account.</p>
+      <p>Refresh access or contact your administrator.</p>
+     </section>
+    }
+
+    <p className="wf-u4-note">
+     Read access does not grant permission to perform
+     workforce transactions. Existing server-side controls apply.
+    </p>
+
+   </>
+  }
+
+ </main>;
 
 }

@@ -1,0 +1,246 @@
+
+/* R15_U4_ROLE_WORKSPACES */
+
+.wf-portal-refined .wf-u4-sidebar {
+ background:#142238;
+ color:#e2e8f0;
+ padding:18px 12px;
+ box-sizing:border-box;
+}
+
+.wf-u4-sidebar-heading {
+ display:flex;
+ flex-direction:column;
+ gap:6px;
+ padding:4px 8px 18px;
+}
+
+.wf-u4-sidebar-heading strong {
+ color:#fff;
+ font-size:17px;
+}
+
+.wf-u4-sidebar-heading small {
+ color:#a9b8cf;
+ font-size:12px;
+ line-height:1.5;
+ overflow-wrap:anywhere;
+}
+
+.wf-u4-menu {
+ display:flex;
+ flex-direction:column;
+ gap:16px;
+}
+
+.wf-u4-group {
+ display:flex;
+ flex-direction:column;
+ gap:4px;
+}
+
+.wf-u4-group-heading {
+ display:flex;
+ align-items:center;
+ gap:9px;
+ padding:8px;
+ color:#fff;
+ font-size:13px;
+}
+
+.wf-u4-link {
+ display:block;
+ margin-left:8px;
+ padding:10px 12px;
+ color:#cbd5e1!important;
+ border-radius:6px;
+ font-size:13px;
+ text-decoration:none!important;
+ line-height:1.4;
+}
+
+.wf-u4-link:hover,
+.wf-u4-link:focus-visible,
+.wf-u4-link.active {
+ background:#2457c5;
+ color:#fff!important;
+}
+
+.wf-u4-menu-toggle {
+ display:none;
+}
+
+.wf-u4-logout {
+ border:1px solid #41536d;
+ background:#22344e;
+ color:#fff;
+ padding:9px 14px;
+ border-radius:6px;
+ cursor:pointer;
+}
+
+.wf-u4-role-home {
+ min-width:0;
+ background:#fff;
+ border:1px solid #e2e8f0;
+ border-radius:10px;
+ padding:20px;
+ margin-bottom:18px;
+}
+
+.wf-u4-workspace-grid {
+ display:grid;
+ grid-template-columns:
+  repeat(auto-fit,minmax(min(100%,245px),1fr));
+ gap:14px;
+ margin-top:16px;
+}
+
+.wf-u4-workspace-card {
+ display:flex;
+ align-items:flex-start;
+ gap:12px;
+ min-width:0;
+ padding:18px;
+ border:1px solid #dce4ef;
+ border-radius:9px;
+ background:#fff;
+ color:#172438!important;
+ text-decoration:none!important;
+ transition:border-color .15s,background .15s;
+}
+
+.wf-u4-workspace-card:hover,
+.wf-u4-workspace-card:focus-visible {
+ border-color:#2563eb;
+ background:#f8fbff;
+}
+
+.wf-u4-workspace-card svg {
+ flex-shrink:0;
+ color:#2563eb;
+}
+
+.wf-u4-workspace-card p,
+.wf-u4-workspace-card small {
+ display:block;
+ color:#64748b;
+ margin-top:8px;
+ line-height:1.5;
+}
+
+.wf-u4-workforce {
+ min-width:0;
+ max-width:1400px;
+}
+
+.wf-u4-heading {
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ flex-wrap:wrap;
+ gap:12px;
+ padding:18px;
+ border:1px solid #e2e8f0;
+ border-radius:10px;
+ background:#fff;
+}
+
+.wf-u4-heading h1 {
+ margin:0 0 6px;
+}
+
+.wf-u4-heading p,
+.wf-u4-note {
+ color:#64748b;
+ font-size:13px;
+ line-height:1.6;
+}
+
+.wf-u4-note {
+ margin-top:18px;
+}
+
+.wf-u4-offline-pos {
+ min-width:0;
+ width:100%;
+ box-sizing:border-box;
+}
+
+.wf-u4-offline-pos>header {
+ background:#fff;
+ padding:18px;
+ border:1px solid #e2e8f0;
+ border-radius:10px;
+}
+
+.wf-u4-offline-pos>section,
+.wf-u4-offline-pos article {
+ min-width:0;
+ max-width:100%;
+ background:#fff;
+}
+
+.wf-u4-offline-pos section {
+ border-radius:8px;
+}
+
+.wf-u4-offline-pos input,
+.wf-u4-offline-pos select {
+ min-width:0;
+ max-width:100%;
+}
+
+/*
+ Only suppress the duplicated payroll links when
+ the capability-verified payroll menu is present.
+ Sign-out and payroll role status remain intact.
+*/
+
+.wf-portal-refined:has(
+ .wf-u4-sidebar [data-wf-u4-group="payroll"]
+) [data-wf-u2-payroll-link] {
+ display:none!important;
+}
+
+.wf-portal-refined:has(
+ .wf-u4-sidebar [data-wf-u4-group="hr"]
+) [data-wf-u4-hr-legacy] {
+ display:none!important;
+}
+
+@media screen and (max-width:1100px){
+
+ .wf-u4-menu-toggle {
+  display:block;
+  width:100%;
+  border:1px solid #526580;
+  background:#22344e;
+  color:#fff;
+  border-radius:6px;
+  padding:10px 14px;
+ }
+
+ .wf-u4-menu {
+  display:none;
+ }
+
+ .wf-u4-menu.wf-u4-open {
+  display:flex;
+  margin-top:12px;
+ }
+
+ .wf-u4-workforce,
+ .wf-u4-offline-pos {
+  padding:14px!important;
+ }
+
+}
+
+@media print {
+ .wf-u4-sidebar,
+ .wf-u4-menu-toggle,
+ .wf-u4-logout {
+  display:none!important;
+ }
+}

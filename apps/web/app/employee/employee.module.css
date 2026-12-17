@@ -351,3 +351,106 @@
  }
 
 }
+
+
+/* R15_U4_EMPLOYEE_SELF_SERVICE */
+
+@media screen {
+
+ .layout {
+  background:#f5f7fb;
+ }
+
+ .sidebar {
+  background:#142238;
+  padding:24px 16px;
+  gap:14px;
+ }
+
+ .sidebar .brand {
+  letter-spacing:.7px;
+  font-size:25px;
+ }
+
+ .sidebar .nav,
+ .sidebar .activeNav {
+  min-height:42px;
+  border:1px solid transparent;
+ }
+
+ .sidebar .activeNav {
+  background:#2457c5;
+  border-color:#4975d4;
+ }
+
+ .layout button:focus-visible,
+ .layout select:focus-visible,
+ .layout input:focus-visible,
+ .loginPage button:focus-visible {
+  outline:3px solid #93c5fd;
+  outline-offset:2px;
+ }
+
+ .content {
+  padding:26px;
+ }
+
+ .header,
+ .panel,
+ .metric,
+ .loginCard {
+  box-shadow:0 2px 8px rgba(15,23,42,.035);
+ }
+
+ .header,
+ .panel {
+  border-radius:10px;
+ }
+
+ .header h1 {
+  font-size:26px;
+ }
+
+ .metric strong {
+  font-variant-numeric:tabular-nums;
+ }
+
+ .loginPage {
+  background:#eef2f7;
+ }
+
+}
+
+@media screen and (max-width:800px){
+
+ .sidebar {
+  padding:16px;
+ }
+
+ .sidebar nav {
+  scrollbar-width:thin;
+  padding-bottom:7px;
+ }
+
+ .sidebar .logout {
+  align-self:flex-start;
+ }
+
+ .content {
+  padding:14px;
+ }
+
+ .header h1 {
+  font-size:23px;
+ }
+
+ .panel {
+  padding:16px;
+ }
+
+ .filters>* {
+  min-width:100px;
+  flex:1;
+ }
+
+}

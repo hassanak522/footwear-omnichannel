@@ -12,6 +12,7 @@ import {
 } from './admin/EnterpriseNavigationModel';
 
 import './admin/enterprise-workspace.css';
+import {ScopedPortalSidebar} from './admin/ScopedWorkspaceNavigation';
 
 export default function EnterprisePortalNavigation({
  pathname
@@ -139,7 +140,20 @@ export default function EnterprisePortalNavigation({
 
  const isHQ=verifiedPath===pathname&&isHQRole;
 
- if(!isHQRole)return null;
+ if(!isHQRole){
+
+  if(
+   verifiedPath!==pathname||
+   !roles.length||
+   roles.includes('EMPLOYEE')
+  )return null;
+
+  return <ScopedPortalSidebar
+   roles={roles}
+   pathname={pathname}
+  />;
+
+ }
 
  /*
   Keep the previously verified layout stable during route

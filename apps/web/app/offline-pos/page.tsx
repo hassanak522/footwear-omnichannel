@@ -389,7 +389,7 @@ export default function OfflinePosPage(){
  };
 
  return(
-  <main style={{
+  <main className="wf-u4-offline-pos" style={{
    maxWidth:1500,
    margin:'0 auto',
    padding:24,
@@ -416,6 +416,8 @@ export default function OfflinePosPage(){
      <input
       type="email"
       placeholder="Manager email"
+      aria-label="Manager email"
+      autoComplete="username"
       value={email}
       onChange={e=>setEmail(e.target.value)}
      />
@@ -423,6 +425,8 @@ export default function OfflinePosPage(){
      <input
       type="password"
       placeholder="Password"
+      aria-label="Manager password"
+      autoComplete="current-password"
       value={password}
       onChange={e=>setPassword(e.target.value)}
      />
@@ -442,6 +446,7 @@ export default function OfflinePosPage(){
 
       <input
        placeholder="Branch location UUID (optional)"
+       aria-label="Filter by branch location identifier"
        value={locationId}
        onChange={e=>{
         setPage(1);
@@ -450,6 +455,7 @@ export default function OfflinePosPage(){
       />
 
       <select
+       aria-label="Authorization status filter"
        value={filter}
        onChange={e=>setFilter(e.target.value)}
       >
