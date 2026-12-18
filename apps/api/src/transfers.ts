@@ -1,5 +1,6 @@
 import {buildCartonPlan,parseCartonPlan} from './procurement-cartons';
 import {inventoryPosition} from './retail-availability';
+import {replenishmentSnapshot,assertPlanningGuard} from './replenishment-planning';
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Injectable, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
@@ -14,6 +15,7 @@ class CreateTransferDto {
  @IsArray() @ArrayMinSize(1) @ValidateNested({each:true}) @Type(()=>TransferLine) items!: TransferLine[];
  @IsString() @MinLength(8) idempotencyKey!: string;
  @IsOptional() @IsObject() cartonPlan?:Record<string,unknown>;
+ @IsOptional() @IsObject() planningGuard?:Record<string,unknown>;
 }
 class ActionDto { @IsString() @MinLength(8) idempotencyKey!: string; }
 
@@ -268,6 +270,20 @@ export class TransfersService {
 
    const variants=await tx.productVariant.count({where:{id:{in:dto.items.map(i=>i.variantId)},active:true}});
    if(variants!==dto.items.length)throw new BadRequestException('Unknown or inactive variant');
+   // R18: Only planner-generated requests use this additional stale-plan fence.
+   // Existing transfer approval, reservations and dispatch remain authoritative.
+   if(dto.planningGuard!==undefined){
+    if(!isHQ)
+     throw new ForbiddenException('HQ replenishment planning access required');
+
+    if(!locations.some(l=>l.id===dto.sourceId&&l.type==='WAREHOUSE')||
+       !locations.some(l=>l.id===dto.destinationId&&l.type==='BRANCH'))
+     throw new BadRequestException('Planning requires warehouse-to-branch transfers');
+
+    await assertPlanningGuard(
+     tx,dto.sourceId,dto.destinationId,dto.items,dto.planningGuard
+    );
+   }
    // R17 carton planning is documentary; the existing SKU ledger is authoritative.
    const input=parseCartonPlan(dto.cartonPlan);
    const cartonPlan=input?await buildCartonPlan(tx,input,dto.items,false):null;
@@ -603,6 +619,14 @@ export class TransfersService {
    return result;
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
  }
+ async replenishmentPlanning(
+  u:Principal,
+  warehouseId:string,
+  days?:string,
+  search?:string
+ ){
+  return replenishmentSnapshot(this.db,u,warehouseId,days,search);
+ }
  async cartonTemplates(){
   // Packing definitions only: no supplier rates, commercial contracts or stock balances.
   const rows=await this.db.enterpriseAssortment.findMany({
@@ -639,6 +663,16 @@ export class TransfersController {
  constructor(private svc:TransfersService){}
  @Post() @Roles('SUPER_ADMIN','BRANCH_MANAGER','WAREHOUSE_MANAGER') create(@Body() dto:CreateTransferDto,@CurrentUser() u:Principal){return this.svc.create(dto,u);}
  @Get() @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') list(@CurrentUser() u:Principal,@Query('view') view?:string){return this.svc.list(u,view);}
+ @Get('replenishment-planning')
+ @Roles('SUPER_ADMIN')
+ replenishmentPlanning(
+  @CurrentUser() u:Principal,
+  @Query('warehouseId') warehouseId:string,
+  @Query('days') days?:string,
+  @Query('search') search?:string
+ ){
+  return this.svc.replenishmentPlanning(u,warehouseId,days,search);
+ }
  @Get('carton-templates') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') cartonTemplates(){return this.svc.cartonTemplates();}
  @Get(':id') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') get(@Param('id') id:string,@CurrentUser() u:Principal){return this.svc.get(id,u);}
  @Post(':id/approve') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') approve(@Param('id') id:string,@Body() dto:ActionDto,@CurrentUser() u:Principal){return this.svc.approve(id,dto,u);}

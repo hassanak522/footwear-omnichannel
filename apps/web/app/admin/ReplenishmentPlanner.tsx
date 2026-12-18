@@ -1,613 +1,968 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {buildTransferDraft} from './TransferCartons';
+import {
+ buildPlan,packPlan,validPolicy
+} from './ReplenishmentPlanModel';
 
-type Location = {
-  id: string;
-  name: string;
-  code?: string;
-  type?: string;
-  isActive?: boolean;
+import type {
+ Snapshot,Policy,PlanRow,Template
+} from './ReplenishmentPlanModel';
+
+type Location={id:string;name:string;code:string;type:string;active:boolean};
+type Pair={variantId:string;quantity:number};
+
+type GuardLine={
+ variantId:string;
+ sourceVersion:number;
+ destinationVersion:number;
+ incomingQty:number;
 };
 
-type Balance = {
-  locationId: string;
-  variantId: string;
-  onHand: number;
-  quarantined: number;
-  reservedOnline: number;
-  reservedReplenish: number;
-  safetyBuffer: number;
-  variant?: {
-    sku?: string;
-    barcode?: string;
-  };
+type TransferBody={
+ sourceId:string;
+ destinationId:string;
+ items:Pair[];
+ cartonPlan?:unknown;
+ planningGuard:{lines:GuardLine[]};
+ idempotencyKey:string;
 };
 
-type Recommendation = {
-  branchId: string;
-  branchName: string;
-  variantId: string;
-  sku: string;
-  branchAvailable: number;
-  warehouseAvailable: number;
-  required: number;
-  suggested: number;
-  shortage: number;
-  status: string;
+type Attempt={
+ branchName:string;
+ body:TransferBody;
 };
 
-function available(b:Balance):number {
-  const position=b as Balance & {
-    retailAvailable?:number;
-    integrityValid?:boolean;
-    tradeEligible?:boolean;
-  };
+const rowKey=(r:PlanRow)=>r.branchId+':'+r.id;
 
-  if(
-    position.integrityValid!==true||
-    position.tradeEligible!==true||
-    typeof position.retailAvailable!=='number'||
-    !Number.isSafeInteger(position.retailAvailable)
-  ){
-    return 0;
-  }
+const pairs=(items:Pair[])=>
+ items.reduce((sum,x)=>sum+x.quantity,0);
 
-  return Math.max(0,position.retailAvailable);
+async function api<T>(url:string,signal?:AbortSignal):Promise<T>{
+ const res=await fetch('/api/v1'+url,{
+  credentials:'same-origin',
+  cache:'no-store',
+  signal
+ });
+
+ const body=await res.json().catch(()=>({}));
+
+ if(!res.ok)
+  throw Error(Array.isArray(body.message)?
+   body.message.join('; '):body.message||'HTTP '+res.status);
+
+ return body as T;
 }
 
-function csvCell(value: unknown): string {
-  const raw = String(value ?? '');
-  const safe = /^\s*[=+\-@\t\r]/.test(raw)
-    ? "'" + raw
-    : raw;
-
-  return '"' + safe.replace(/"/g, '""') + '"';
+function csvCell(value:unknown){
+ const raw=String(value??'');
+ const safe=/^[\s]*[=+\-@\t\r]/.test(raw)?"'"+raw:raw;
+ return '"'+safe.replace(/"/g,'""')+'"';
 }
 
-export default function ReplenishmentPlanner() {
-  const [locations, setLocations] = useState<Location[]>([]);
-  const [balances, setBalances] = useState<Balance[]>([]);
-  const [warehouseId, setWarehouseId] = useState('');
-  const [minimum, setMinimum] = useState(5);
-  const [target, setTarget] = useState(15);
-  const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [selected, setSelected] = useState<string[]>([]);
-  const [creating, setCreating] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [pendingKeys, setPendingKeys] =
-    useState<Record<string, string>>({});
+function download(name:string,rows:unknown[][]){
+ const csv=rows.map(row=>
+  row.map(csvCell).join(',')
+ ).join('\r\n');
 
-  async function getJSON(path: string) {
-    const response = await fetch('/api/v1' + path, {
-      credentials: 'same-origin',
-      cache: 'no-store'
-    });
+ const url=URL.createObjectURL(
+  new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'})
+ );
 
-    if (!response.ok) {
-      throw new Error(
-        `Unable to load inventory (${response.status})`
-      );
-    }
+ const link=document.createElement('a');
+ link.href=url;
+ link.download=name;
+ document.body.appendChild(link);
+ link.click();
+ link.remove();
+ URL.revokeObjectURL(url);
+}
 
-    return response.json();
+export default function ReplenishmentPlanner(){
+ const [warehouses,setWarehouses]=useState<Location[]>([]);
+ const [warehouseId,setWarehouseId]=useState('');
+ const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
+ const [templates,setTemplates]=useState<Template[]>([]);
+ const [days,setDays]=useState(30);
+ const [rangeInput,setRangeInput]=useState('');
+ const [range,setRange]=useState('');
+
+ const [policy,setPolicy]=useState<Policy>({
+  mode:'THRESHOLD',
+  minimum:5,
+  target:15,
+  lead:3,
+  cover:7,
+  safety:2,
+  includeNew:false
+ });
+
+ const [preferCartons,setPreferCartons]=useState(true);
+ const [branch,setBranch]=useState('ALL');
+ const [search,setSearch]=useState('');
+ const [filter,setFilter]=useState('ALL');
+ const [page,setPage]=useState(0);
+
+ const [selected,setSelected]=useState<string[]>([]);
+ const [quantities,setQuantities]=useState<Record<string,string>>({});
+ const [revision,setRevision]=useState(0);
+
+ const [loading,setLoading]=useState(false);
+ const [loadError,setLoadError]=useState('');
+ const [templateError,setTemplateError]=useState('');
+ const [actionError,setActionError]=useState('');
+
+ const [working,setWorking]=useState(false);
+ const [pending,setPending]=useState<Attempt[]>([]);
+ const [created,setCreated]=useState<string[]>([]);
+
+ const pendingRef=useRef<Attempt[]>([]);
+ const lock=useRef(false);
+
+ const locked=working||pending.length>0;
+
+ function resetSelection(){
+  setSelected([]);
+  setQuantities({});
+  setPage(0);
+ }
+
+ function refresh(){
+  setSnapshot(null);
+  resetSelection();
+  setRevision(x=>x+1);
+ }
+
+ function changePolicy(p:Policy){
+  resetSelection();
+  setPolicy(p);
+ }
+
+ useEffect(()=>{
+  const controller=new AbortController();
+
+  api<Location[]>('/inventory/locations',controller.signal)
+   .then(data=>{
+    if(!Array.isArray(data))
+     throw Error('Invalid location register');
+
+    const active=data.filter(
+     l=>l.type==='WAREHOUSE'&&l.active===true
+    );
+
+    if(controller.signal.aborted)return;
+
+    setWarehouses(active);
+    setWarehouseId(old=>
+     active.some(l=>l.id===old)?old:active[0]?.id||''
+    );
+
+    if(!active.length)
+     setLoadError('No active warehouse is available.');
+   })
+   .catch(e=>{
+    if(!controller.signal.aborted)setLoadError(e.message);
+   });
+
+  return ()=>controller.abort();
+ },[]);
+
+ useEffect(()=>{
+  const controller=new AbortController();
+
+  if(!warehouseId)return ()=>controller.abort();
+
+  setSnapshot(null);
+  setLoadError('');
+  setTemplateError('');
+  resetSelection();
+
+  if(!Number.isSafeInteger(days)||days<7||days>90){
+   setLoadError('Demand history must cover 7-90 days.');
+   setLoading(false);
+   return ()=>controller.abort();
   }
 
-  async function load() {
-    setLoading(true);
-    setError('');
+  setLoading(true);
 
-    try {
-      const locs = await getJSON('/inventory/locations');
+  const q=new URLSearchParams({
+   warehouseId,
+   days:String(days),
+   search:range
+  });
 
-      if (!Array.isArray(locs)) {
-        throw new Error('Invalid location response');
-      }
+  Promise.all([
+   api<Snapshot>(
+    '/transfers/replenishment-planning?'+q.toString(),
+    controller.signal
+   ),
+   api<Template[]>(
+    '/transfers/carton-templates',
+    controller.signal
+   ).then(data=>{
+    if(!Array.isArray(data))throw Error('Invalid carton template register');
+    return {data,error:''};
+   }).catch(e=>({
+    data:[] as Template[],
+    error:e instanceof Error?e.message:'Carton templates unavailable'
+   }))
+  ])
+   .then(([data,cartons])=>{
+    if(controller.signal.aborted)return;
 
-      const active = locs.filter(
-        (l: Location) => l.isActive !== false
-      );
+    if(data.warehouseId!==warehouseId||
+       data.days!==days||data.search!==range||
+       !Array.isArray(data.branches)||
+       !Array.isArray(data.variants)||
+       !Array.isArray(data.balances)||
+       !Array.isArray(data.incoming)||
+       !Array.isArray(data.sourcePending)||
+       !Array.isArray(data.sales))
+     throw Error('Invalid replenishment snapshot');
 
-      const relevant = active.filter(
-        (l: Location) =>
-          l.type === 'WAREHOUSE' || l.type === 'BRANCH'
-      );
-
-      const responses = await Promise.all(
-        relevant.map(async (l: Location) => {
-          const data = await getJSON(
-            '/inventory/balances?locationId=' +
-            encodeURIComponent(l.id)
-          );
-
-          if (!Array.isArray(data)) {
-            throw new Error('Invalid stock balance response');
-          }
-
-          return data as Balance[];
-        })
-      );
-
-      setLocations(relevant);
-      setBalances(responses.flat());
-
-      setWarehouseId(previous =>
-        relevant.some(
-          (l: Location) =>
-            l.id === previous && l.type === 'WAREHOUSE'
-        )
-          ? previous
-          : relevant.find(
-              (l: Location) => l.type === 'WAREHOUSE'
-            )?.id || ''
-      );
-    } catch (err) {
-      setLocations([]);
-      setBalances([]);
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to load replenishment data'
-      );
-    } finally {
-      setLoading(false);
+    setSnapshot(data);
+    setTemplates(cartons.data);
+    setTemplateError(cartons.error);
+   })
+   .catch(e=>{
+    if(!controller.signal.aborted){
+     setSnapshot(null);
+     setLoadError(e.message);
     }
-  }
+   })
+   .finally(()=>{
+    if(!controller.signal.aborted)setLoading(false);
+   });
 
-  useEffect(() => {
-    void load();
-  }, []);
+  return ()=>controller.abort();
+ },[warehouseId,days,range,revision]);
 
-  const recommendations = useMemo(() => {
-    const warehouse = locations.find(
-      l => l.id === warehouseId
-    );
+ const valid=validPolicy(policy);
 
-    if (!warehouse || target < minimum || minimum < 0) {
-      return [] as Recommendation[];
-    }
+ const plan=useMemo(
+  ()=>snapshot&&valid?buildPlan(snapshot,policy):[],
+  [snapshot,policy,valid]
+ );
 
-    const warehouseBalances = balances.filter(
-      b => b.locationId === warehouseId
-    );
+ const visible=useMemo(()=>{
+  const q=search.trim().toLowerCase();
 
-    const warehouseByVariant = new Map(
-      warehouseBalances.map(b => [b.variantId, b])
-    );
-
-    const branches = locations.filter(
-      l => l.type === 'BRANCH'
-    );
-
-    const raw: Recommendation[] = [];
-
-    for (const branch of branches) {
-      const branchBalances = balances.filter(
-        b => b.locationId === branch.id
-      );
-
-      for (const balance of branchBalances) {
-        const branchAvailable = available(balance);
-
-        if (branchAvailable > minimum) continue;
-
-        const warehouseBalance =
-          warehouseByVariant.get(balance.variantId);
-
-        const warehouseAvailable = warehouseBalance
-          ? available(warehouseBalance)
-          : 0;
-
-        const required = Math.max(
-          0,
-          target - branchAvailable
-        );
-
-        if (!required) continue;
-
-        raw.push({
-          branchId: branch.id,
-          branchName: branch.name,
-          variantId: balance.variantId,
-          sku: balance.variant?.sku || balance.variantId,
-          branchAvailable,
-          warehouseAvailable,
-          required,
-          suggested: 0,
-          shortage: required,
-          status: 'PENDING'
-        });
-      }
-    }
-
-    // Prioritize branches with the lowest availability.
-    raw.sort(
-      (a,b) =>
-        a.branchAvailable - b.branchAvailable ||
-        a.branchName.localeCompare(b.branchName) ||
-        a.sku.localeCompare(b.sku)
-    );
-
-    const remaining = new Map<string,number>();
-
-    for (const b of warehouseBalances) {
-      remaining.set(b.variantId, available(b));
-    }
-
-    for (const row of raw) {
-      const stock = remaining.get(row.variantId) || 0;
-      row.suggested = Math.min(row.required, stock);
-      row.shortage = row.required - row.suggested;
-
-      remaining.set(
-        row.variantId,
-        stock - row.suggested
-      );
-
-      row.status =
-        row.suggested === 0 ? 'NO WAREHOUSE STOCK' :
-        row.shortage > 0 ? 'PARTIAL' :
-        'READY';
-    }
-
-    const q = search.trim().toLowerCase();
-
-    return raw.filter(r =>
-      !q ||
-      r.sku.toLowerCase().includes(q) ||
-      r.branchName.toLowerCase().includes(q)
-    );
-  }, [
-    locations,
-    balances,
-    warehouseId,
-    minimum,
-    target,
-    search
-  ]);
-
-  const summary = useMemo(() => ({
-    recommendations: recommendations.length,
-    required: recommendations.reduce(
-      (sum,r) => sum + r.required,0
-    ),
-    suggested: recommendations.reduce(
-      (sum,r) => sum + r.suggested,0
-    ),
-    unfulfilled: recommendations.reduce(
-      (sum,r) => sum + r.shortage,0
-    )
-  }), [recommendations]);
-
-  const keyFor = (r: Recommendation) =>
-    `${r.branchId}:${r.variantId}`;
-
-  const selectedRows = recommendations.filter(
-    r => r.suggested > 0 && selected.includes(keyFor(r))
+  return plan.filter(r=>
+   (branch==='ALL'||r.branchId===branch)&&
+   (!q||[
+    r.sku,r.productTitle,r.color,r.size,r.branchName
+   ].some(x=>x.toLowerCase().includes(q)))&&
+   (filter==='ALL'||
+    (filter==='READY'&&r.suggested>0)||
+    (filter==='SHORTAGE'&&r.unmet>0&&!r.blocked)||
+    (filter==='BLOCKED'&&r.blocked)||
+    (filter==='PIPELINE'&&r.incomingQty>0))
   );
+ },[plan,branch,search,filter]);
 
-  function toggleRow(r: Recommendation, checked: boolean) {
-    const key = keyFor(r);
-    setSelected(old => checked
-      ? Array.from(new Set([...old,key]))
-      : old.filter(x => x !== key)
+ const pageCount=Math.max(1,Math.ceil(visible.length/200));
+ const currentPage=Math.min(page,pageCount-1);
+
+ const displayed=visible.slice(
+  currentPage*200,
+  (currentPage+1)*200
+ );
+
+ const chosen=useMemo(()=>{
+  const selectedKeys=new Set(selected);
+  return plan.filter(
+   r=>r.suggested>0&&!r.blocked&&selectedKeys.has(rowKey(r))
+  );
+ },[plan,selected]);
+
+ const preview=useMemo(()=>{
+  try{
+   const grouped=new Map<string,{row:PlanRow;quantity:number}[]>();
+
+   for(const r of chosen){
+    const raw=quantities[rowKey(r)]??String(r.suggested);
+    const quantity=Number(raw);
+
+    if(!raw.trim()||
+       !Number.isSafeInteger(quantity)||
+       quantity<1||quantity>r.suggested)
+     throw Error(
+      'Selected quantity must be a whole pair within the recommendation: '+r.sku
+     );
+
+    const group=grouped.get(r.branchId)??[];
+    group.push({row:r,quantity});
+    grouped.set(r.branchId,group);
+   }
+
+   const drafts=[...grouped.entries()].map(([branchId,rows])=>{
+    if(rows.length>250)
+     throw Error('Maximum 250 selected SKUs per destination transfer request.');
+
+    const items=rows.map(x=>({
+     variantId:x.row.id,
+     quantity:x.quantity
+    }));
+
+    const packing=packPlan(
+     items,templates,preferCartons&&!templateError
     );
-    setPendingKeys({});
-  }
 
-  async function createRequests() {
-    if (creating || loading || !warehouseId ||
-        selectedRows.length === 0) return;
+    const draft=buildTransferDraft(packing.groups,packing.loose);
 
-    const groups = new Map<string, Recommendation[]>();
+    const expected=new Map(items.map(x=>[x.variantId,x.quantity]));
 
-    for (const r of selectedRows) {
-      const group = groups.get(r.branchId) || [];
-      group.push(r);
-      groups.set(r.branchId,group);
-    }
+    if(draft.items.length!==items.length||
+       draft.items.some(x=>expected.get(x.variantId)!==x.quantity))
+     throw Error('Carton expansion differs from selected quantities');
 
-    const batches = [...groups.entries()].map(
-      ([destinationId,rows]) => ({
-        destinationId,
-        rows,
-        items: rows.map(r => ({
-          variantId: r.variantId,
-          quantity: r.suggested
-        }))
-      })
-    );
-
-    if (!window.confirm(
-      `Create ${batches.length} transfer request(s) for manager review? ` +
-      'No inventory will be reserved or dispatched.'
-    )) return;
-
-    setCreating(true);
-    setError('');
-    setNotice('');
-
-    const keys = {...pendingKeys};
-    const completed: string[] = [];
-    const failures: string[] = [];
-
-    for (const batch of batches) {
-      const signature = JSON.stringify({
-        sourceId: warehouseId,
-        destinationId: batch.destinationId,
-        items: batch.items
-      });
-
-      const idempotencyKey =
-        keys[signature] || crypto.randomUUID();
-
-      keys[signature] = idempotencyKey;
-
-      try {
-        const response = await fetch('/api/v1/transfers', {
-          method: 'POST',
-          credentials: 'same-origin',
-          cache: 'no-store',
-          headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({
-            sourceId: warehouseId,
-            destinationId: batch.destinationId,
-            items: batch.items,
-            idempotencyKey
-          })
-        });
-
-        const result = await response.json().catch(() => ({}));
-
-        if (!response.ok) {
-          const message = Array.isArray(result.message)
-            ? result.message.join('; ')
-            : result.message || `HTTP ${response.status}`;
-          throw new Error(message);
-        }
-
-        completed.push(batch.destinationId);
-        delete keys[signature];
-      } catch (e) {
-        failures.push(
-          `${batch.destinationId}: ` +
-          (e instanceof Error ? e.message : 'Request failed')
-        );
+    return {
+     branchName:rows[0].row.branchName,
+     packing,
+     body:{
+      sourceId:warehouseId,
+      destinationId:branchId,
+      items:draft.items,
+      cartonPlan:draft.cartonPlan,
+      planningGuard:{
+       lines:rows.map(({row:r})=>({
+        variantId:r.id,
+        sourceVersion:r.sourceVersion,
+        destinationVersion:r.destinationVersion,
+        incomingQty:r.incomingQty
+       })).sort((a,b)=>a.variantId.localeCompare(b.variantId))
       }
-    }
+     }
+    };
+   });
 
-    setPendingKeys(keys);
-    setSelected(old => old.filter(key =>
-      !completed.some(branch => key.startsWith(branch + ':'))
-    ));
+   return {drafts,error:''};
+  }catch(e){
+   return {
+    drafts:[],
+    error:e instanceof Error?e.message:'Invalid transfer plan'
+   };
+  }
+ },[chosen,quantities,templates,preferCartons,templateError,warehouseId]);
 
-    if (completed.length) {
-      setNotice(
-        `${completed.length} transfer request(s) created. ` +
-        'Review them in Transfers before approval.'
-      );
-    }
+ const summary={
+  required:plan.filter(r=>!r.blocked).reduce((n,r)=>n+r.required,0),
+  suggested:plan.reduce((n,r)=>n+r.suggested,0),
+  unmet:plan.reduce((n,r)=>n+r.unmet,0),
+  pending:plan.reduce((n,r)=>n+r.incomingQty,0),
+  blocked:plan.filter(r=>r.blocked).length
+ };
 
-    if (failures.length) {
-      setError(failures.join(' | '));
-    }
+ function toggle(r:PlanRow,checked:boolean){
+  const k=rowKey(r);
 
-    setCreating(false);
+  setSelected(old=>checked?
+   [...new Set([...old,k])]:
+   old.filter(x=>x!==k)
+  );
+ }
+
+ function selectPage(){
+  setSelected(old=>[
+   ...new Set([
+    ...old,
+    ...displayed.filter(r=>r.suggested>0&&!r.blocked).map(rowKey)
+   ])
+  ]);
+ }
+
+ function exportDetailed(){
+  download('replenishment-plan.csv',[
+   [
+    'Branch','Product','SKU','Color','Size','POS units',
+    'Available','Unlinked branch requests','Requested transfers',
+    'Approved inbound','In transit','Projected coverage',
+    'Reorder threshold','Target','Required','Allocated','Unfulfilled',
+    'Source free after pending demand','Planning basis','Integrity'
+   ],
+   ...visible.map(r=>[
+    r.branchName,r.productTitle,r.sku,r.color,r.size,r.soldUnits,
+    r.available,r.branchRequests,r.requested,r.approved,r.inTransit,
+    r.projected,r.trigger,r.targetQty,r.required,r.suggested,
+    r.unmet,r.warehouseFree,r.basis,r.blocked?'BLOCKED':'VALID'
+   ])
+  ]);
+ }
+
+ function exportShortfalls(){
+  const grouped=new Map<string,{
+   row:PlanRow;
+   branches:Set<string>;
+   required:number;
+   suggested:number;
+   unmet:number;
+  }>();
+
+  for(const r of plan){
+   if(r.blocked||r.required<=0)continue;
+
+   const item=grouped.get(r.id)??{
+    row:r,branches:new Set<string>(),
+    required:0,suggested:0,unmet:0
+   };
+
+   item.branches.add(r.branchId);
+   item.required+=r.required;
+   item.suggested+=r.suggested;
+   item.unmet+=r.unmet;
+
+   grouped.set(r.id,item);
   }
 
-  function exportCSV() {
-    const headers = [
-      'Branch', 'SKU', 'Variant ID',
-      'Branch Available', 'Warehouse Available',
-      'Required', 'Suggested', 'Unfulfilled', 'Status'
-    ];
+  download('warehouse-purchasing-gap.csv',[
+   [
+    'Product','SKU','Color','Size','Branches requiring stock',
+    'Required pairs','Allocated pairs','Uncovered pairs'
+   ],
+   ...[...grouped.values()]
+    .filter(x=>x.unmet>0)
+    .sort((a,b)=>b.unmet-a.unmet)
+    .map(x=>[
+     x.row.productTitle,x.row.sku,x.row.color,x.row.size,
+     x.branches.size,x.required,x.suggested,x.unmet
+    ])
+  ]);
+ }
 
-    const rows = recommendations.map(r => [
-      r.branchName, r.sku, r.variantId,
-      r.branchAvailable, r.warehouseAvailable,
-      r.required, r.suggested, r.shortage, r.status
+ async function submit(){
+  if(lock.current||loading)return;
+
+  if(!pendingRef.current.length){
+   if(!snapshot||!valid||preview.error||!preview.drafts.length)return;
+
+   const total=preview.drafts.reduce(
+    (n,d)=>n+pairs(d.body.items),0
+   );
+
+   if(!window.confirm(
+    'Create '+preview.drafts.length+
+    ' transfer request(s) for '+total+
+    ' pairs? Requests remain subject to approval and do not reserve inventory.'
+   ))return;
+
+   const attempts:Attempt[]=preview.drafts.map(d=>({
+    branchName:d.branchName,
+    body:{
+     ...d.body,
+     idempotencyKey:crypto.randomUUID()
+    }
+   }));
+
+   if(attempts.some(a=>
+    new TextEncoder().encode(JSON.stringify(a.body)).length>60000
+   )){
+    setActionError(
+     'A transfer request exceeds the API payload limit. Select fewer SKUs.'
+    );
+    return;
+   }
+
+   pendingRef.current=attempts;
+   setPending([...attempts]);
+   setCreated([]);
+  }
+
+  lock.current=true;
+  setWorking(true);
+  setActionError('');
+
+  try{
+   while(pendingRef.current.length){
+    const attempt=pendingRef.current[0];
+
+    let res:Response;
+
+    try{
+     res=await fetch('/api/v1/transfers',{
+      method:'POST',
+      credentials:'same-origin',
+      cache:'no-store',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(attempt.body)
+     });
+    }catch(e){
+     throw Error(
+      'Request outcome is uncertain for '+attempt.branchName+
+      '. Retry the exact saved submission without changing its idempotency key.'
+     );
+    }
+
+    const result=await res.json().catch(()=>({}));
+
+    if(!res.ok){
+     const message=Array.isArray(result.message)?
+      result.message.join('; '):
+      result.message||'HTTP '+res.status;
+
+     if([400,401,403,404,409,413,415,422].includes(res.status)){
+      pendingRef.current=[];
+      setPending([]);
+      refresh();
+
+      setActionError(
+       attempt.branchName+': '+message+
+       '. Remaining requests were not submitted. Review the refreshed plan.'
+      );
+
+      return;
+     }
+
+     throw Error(
+      attempt.branchName+': '+message+
+      '. Retry the same submission to verify its outcome.'
+     );
+    }
+
+    if(typeof result.id!=='string')
+     throw Error(
+      'Transfer response could not be verified. Retry the exact submission.'
+     );
+
+    setCreated(old=>[
+     ...old,
+     attempt.branchName+' - '+(result.transferNumber||result.id)
     ]);
 
-    const csv = [headers,...rows]
-      .map(row => row.map(csvCell).join(','))
-      .join('\r\n');
+    pendingRef.current=pendingRef.current.slice(1);
+    setPending([...pendingRef.current]);
+   }
 
-    const blob = new Blob(
-      ['\uFEFF' + csv],
-      {type:'text/csv;charset=utf-8;'}
-    );
-
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-
-    link.href = url;
-    link.download = 'walkify-replenishment-plan.csv';
-
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
-    URL.revokeObjectURL(url);
+   refresh();
+  }catch(e){
+   setActionError(e instanceof Error?e.message:'Submission failed');
+  }finally{
+   lock.current=false;
+   setWorking(false);
   }
+ }
 
-  return (
-    <section className="card stack">
-      <div className="row">
-        <div>
-          <h2>Warehouse replenishment planner</h2>
-          <p className="muted">
-            Suggested warehouse-to-branch allocations.
-            No inventory is changed by this dashboard.
-          </p>
-        </div>
+ function discardPending(){
+  if(working)return;
 
-        <button
-          className="secondary"
-          onClick={() => void load()}
-          disabled={loading}
-        >
-          {loading ? 'Loading...' : 'Refresh'}
-        </button>
-      </div>
+  if(!window.confirm(
+   'Have you checked the Transfers register for the uncertain request? '+
+   'Discard the saved retry and reload the current stock and incoming requests?'
+  ))return;
 
-      {error && (
-        <p role="alert" className="error">{error}</p>
+  pendingRef.current=[];
+  setPending([]);
+  setActionError('');
+  refresh();
+ }
+
+ function numberField(
+  title:string,
+  field:'minimum'|'target'|'lead'|'cover'|'safety',
+  min:number,
+  max:number
+ ){
+  return <label>
+   {title}
+   <input
+    type="number"
+    min={min}
+    max={max}
+    step={1}
+    disabled={locked}
+    value={policy[field]}
+    onChange={e=>changePolicy({
+     ...policy,[field]:Number(e.target.value)
+    })}
+   />
+  </label>;
+ }
+
+ return <section className="card stack">
+  <div className="row">
+   <div>
+    <h2>Demand and carton replenishment planner</h2>
+    <p className="muted">
+     Plan branch stock from retail availability, accepted POS sales
+     and outstanding replenishment requests.
+    </p>
+   </div>
+   <button
+    type="button"
+    className="secondary"
+    disabled={locked||loading||!warehouseId}
+    onClick={refresh}>
+    {loading?'Loading...':'Refresh planning snapshot'}
+   </button>
+  </div>
+
+  {loadError&&<p className="error" role="alert">{loadError}</p>}
+
+  {templateError&&<p className="error" role="alert">
+   Saved carton templates unavailable. Loose-pair planning remains available.
+   {' '}{templateError}
+  </p>}
+
+  <div className="grid">
+   <label>Source warehouse
+    <select value={warehouseId} disabled={locked}
+     onChange={e=>{
+      setWarehouseId(e.target.value);
+      setSnapshot(null);
+      resetSelection();
+     }}>
+     <option value="">Select warehouse</option>
+     {warehouses.map(w=>
+      <option key={w.id} value={w.id}>{w.name}</option>
+     )}
+    </select>
+   </label>
+
+   <label>POS demand history (days)
+    <input type="number" min={7} max={90} step={1}
+     disabled={locked} value={days}
+     onChange={e=>{
+      setSnapshot(null);
+      setDays(Number(e.target.value));
+     }}/>
+   </label>
+
+   <label>Planning method
+    <select value={policy.mode} disabled={locked}
+     onChange={e=>changePolicy({
+      ...policy,
+      mode:e.target.value==='SALES'?'SALES':'THRESHOLD'
+     })}>
+     <option value="THRESHOLD">Minimum and target stock</option>
+     <option value="SALES">Historical POS sales and coverage</option>
+    </select>
+   </label>
+
+   <label>Catalog range for server snapshot
+    <input
+     value={rangeInput}
+     maxLength={100}
+     disabled={locked}
+     placeholder="Product, SKU, size or color"
+     onChange={e=>setRangeInput(e.target.value)}
+    />
+   </label>
+
+   <button type="button" className="secondary" disabled={locked||!warehouseId}
+    onClick={()=>{
+     setRange(rangeInput.trim());
+     refresh();
+    }}>
+    Apply catalog range
+   </button>
+  </div>
+
+  <div className="grid">
+   {numberField('Reorder threshold / fallback','minimum',0,100000)}
+   {numberField('Target stock / fallback','target',1,100000)}
+
+   {policy.mode==='SALES'&&<>
+    {numberField('Replenishment lead days','lead',0,365)}
+    {numberField('Additional coverage days','cover',1,365)}
+    {numberField('Safety quantity','safety',0,100000)}
+   </>}
+  </div>
+
+  {!valid&&<p className="error">
+   Enter valid whole-number planning settings with a target
+   greater than or equal to the reorder threshold.
+  </p>}
+
+  <label>
+   <input type="checkbox" checked={policy.includeNew}
+    disabled={locked}
+    onChange={e=>changePolicy({
+     ...policy,includeNew:e.target.checked
+    })}/>
+   Include warehouse SKUs not yet ranged at the branch
+  </label>
+
+  <label>
+   <input type="checkbox" checked={preferCartons}
+    disabled={locked}
+    onChange={e=>setPreferCartons(e.target.checked)}/>
+   Prefer complete saved cartons and use loose pairs for remaining quantities
+  </label>
+
+  <p className="muted">
+   Requested stock and pending branch requests count as provisional coverage,
+   not physically received stock. Sales-based planning uses gross accepted
+   POS sales; returns and unsynchronized offline sales are not included.
+   SKUs without sales use the threshold fallback.
+  </p>
+
+  {snapshot&&<>
+   <p className="muted">
+    Snapshot: {new Date(snapshot.asOf).toLocaleString()}
+    {' | '}Catalog: {snapshot.variants.length} active variants
+    {' | '}Branches: {snapshot.branches.length}
+    {' | '}Range: {snapshot.search||'All eligible products'}
+   </p>
+
+   <div className="grid">
+    {[
+     ['Required pairs',summary.required],
+     ['Suggested allocation',summary.suggested],
+     ['Warehouse purchasing gap',summary.unmet],
+     ['Incoming and pending pairs',summary.pending],
+     ['Integrity-blocked rows',summary.blocked]
+    ].map(([label,value])=>
+     <div className="card" key={String(label)}>
+      <span className="muted">{label}</span>
+      <div className="metric">{value}</div>
+     </div>
+    )}
+   </div>
+
+   <div className="grid">
+    <label>Branch
+     <select value={branch}
+      onChange={e=>{setBranch(e.target.value);setPage(0)}}>
+      <option value="ALL">All branches</option>
+      {snapshot.branches.map(b=>
+       <option key={b.id} value={b.id}>{b.name}</option>
       )}
+     </select>
+    </label>
 
-      <div className="grid">
-        <label>
-          Source warehouse
-          <select
-            value={warehouseId}
-            onChange={e => setWarehouseId(e.target.value)}
-          >
-            {locations
-              .filter(l => l.type === 'WAREHOUSE')
-              .map(l => (
-                <option key={l.id} value={l.id}>
-                  {l.name}
-                </option>
-              ))}
-          </select>
-        </label>
+    <label>Search displayed recommendations
+     <input
+      value={search}
+      onChange={e=>{setSearch(e.target.value);setPage(0)}}
+      placeholder="Product, SKU, size or color"
+     />
+    </label>
 
-        <label>
-          Reorder when available units are at or below
-          <input
-            type="number"
-            min="0"
-            value={minimum}
-            onChange={e =>
-              setMinimum(Math.max(0,Number(e.target.value)))
-            }
-          />
-        </label>
+    <label>Status
+     <select value={filter}
+      onChange={e=>{setFilter(e.target.value);setPage(0)}}>
+      <option value="ALL">All recommendations</option>
+      <option value="READY">Available allocations</option>
+      <option value="SHORTAGE">Warehouse shortages</option>
+      <option value="PIPELINE">Incoming and pending stock</option>
+      <option value="BLOCKED">Integrity exceptions</option>
+     </select>
+    </label>
+   </div>
 
-        <label>
-          Target available units
-          <input
-            type="number"
-            min="1"
-            value={target}
-            onChange={e =>
-              setTarget(Math.max(1,Number(e.target.value)))
-            }
-          />
-        </label>
+   <div className="row">
+    <button type="button" className="secondary"
+     disabled={!visible.length}
+     onClick={exportDetailed}>
+     Export detailed plan
+    </button>
 
-        <label>
-          Search SKU or branch
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search recommendations"
-          />
-        </label>
+    <button type="button" className="secondary"
+     disabled={!summary.unmet}
+     onClick={exportShortfalls}>
+     Export purchasing gaps
+    </button>
+   </div>
+
+   <p className="muted">
+    Purchasing gaps measure unmet demand at the selected warehouse.
+    Other warehouses, supplier purchase orders and buying contracts
+    must be reviewed separately before placing a purchase order.
+   </p>
+
+   <div className="row">
+    <button type="button" className="secondary"
+     disabled={locked||!displayed.some(r=>r.suggested>0&&!r.blocked)}
+     onClick={selectPage}>
+     Select available allocations on page
+    </button>
+
+    <button type="button" className="secondary"
+     disabled={locked||!selected.length}
+     onClick={resetSelection}>
+     Clear selections
+    </button>
+
+    <strong>{chosen.length} selected SKU allocations</strong>
+   </div>
+
+   <div className="tablewrap">
+    <table>
+     <thead><tr>
+      <th>Select</th>
+      <th>Branch</th>
+      <th>Product / SKU</th>
+      <th>POS units</th>
+      <th>Available</th>
+      <th>Branch requests</th>
+      <th>Transfer requests</th>
+      <th>Approved</th>
+      <th>In transit</th>
+      <th>Projected</th>
+      <th>Target</th>
+      <th>Required</th>
+      <th>Suggested</th>
+      <th>Shortfall</th>
+      <th>Request pairs</th>
+      <th>Status</th>
+     </tr></thead>
+     <tbody>
+      {displayed.map(r=>{
+       const k=rowKey(r);
+       const checked=selected.includes(k);
+
+       return <tr key={k}>
+        <td>
+         <input type="checkbox" checked={checked}
+          aria-label={'Select '+r.sku+' for '+r.branchName}
+          disabled={locked||r.blocked||r.suggested<=0}
+          onChange={e=>toggle(r,e.target.checked)}/>
+        </td>
+
+        <td>{r.branchName}</td>
+
+        <td>
+         <strong>{r.sku}</strong>
+         <div>{r.productTitle}</div>
+         <small>{r.color} / {r.size}</small>
+         {r.destinationVersion===-1&&
+          <div className="muted">No branch balance record</div>}
+        </td>
+
+        <td>{r.soldUnits}</td>
+        <td>{r.blocked?'-':r.available}</td>
+        <td>{r.branchRequests}</td>
+        <td>{r.requested}</td>
+        <td>{r.approved}</td>
+        <td>{r.inTransit}</td>
+        <td>{r.projected}</td>
+        <td>{r.targetQty}</td>
+        <td>{r.required}</td>
+        <td>{r.suggested}</td>
+        <td>{r.unmet}</td>
+
+        <td>
+         <input type="number"
+          aria-label={'Request quantity '+r.sku}
+          min={1}
+          max={r.suggested}
+          step={1}
+          style={{width:85}}
+          value={quantities[k]??String(r.suggested)}
+          disabled={locked||!checked||r.suggested<=0}
+          onChange={e=>setQuantities(old=>({
+           ...old,[k]:e.target.value
+          }))}/>
+        </td>
+
+        <td>
+         {r.blocked?'Integrity blocked':
+          r.unmet>0?'Partial / unavailable':
+          r.suggested>0?'Ready':'Pipeline coverage'}
+         <div className="muted">{r.basis}</div>
+        </td>
+       </tr>;
+      })}
+     </tbody>
+    </table>
+   </div>
+
+   {!visible.length&&<p className="muted">
+    No recommendations match this planning view.
+   </p>}
+
+   <div className="row">
+    <button type="button" className="secondary"
+     disabled={currentPage===0}
+     onClick={()=>setPage(currentPage-1)}>
+     Previous
+    </button>
+
+    <span>
+     Page {currentPage+1} of {pageCount} - {visible.length} rows
+    </span>
+
+    <button type="button" className="secondary"
+     disabled={currentPage+1>=pageCount}
+     onClick={()=>setPage(currentPage+1)}>
+     Next
+    </button>
+   </div>
+  </>}
+
+  <section className="card stack">
+   <h3>Selected transfer packing plans</h3>
+
+   {preview.error&&<p className="error" role="alert">{preview.error}</p>}
+
+   {!preview.drafts.length&&!preview.error&&
+    <p className="muted">Select recommended allocations to prepare requests.</p>}
+
+   {preview.drafts.map(d=>
+    <details key={d.body.destinationId}>
+     <summary>
+      <strong>{d.branchName}</strong>
+      {' - '}{pairs(d.body.items)} pairs
+      {' | '}{d.packing.groups.reduce((n,g)=>n+g.packQuantity,0)} cartons
+      {' | '}{pairs(d.packing.loose)} loose pairs
+     </summary>
+
+     {d.packing.groups.map(g=>
+      <div key={g.id} className="card">
+       <strong>{g.name}</strong>
+       {' - '}{g.packQuantity} cartons
+       {' x '}{g.lines.reduce((n,l)=>n+l.quantityPerCarton,0)}
+       {' pairs'}
       </div>
+     )}
 
-      {target < minimum && (
-        <p className="error">
-          Target quantity must be at least the reorder threshold.
-        </p>
-      )}
+     <p className="muted">
+      {d.body.items.length} SKU lines.
+      Carton quantities exactly reconcile to the selected pair quantities.
+     </p>
+    </details>
+   )}
 
-      <div className="grid">
-        {[
-          ['Recommendations',summary.recommendations],
-          ['Required units',summary.required],
-          ['Suggested allocation',summary.suggested],
-          ['Unfulfilled units',summary.unfulfilled]
-        ].map(([label,value]) => (
-          <div className="card" key={String(label)}>
-            <span className="muted">{label}</span>
-            <div className="metric">{value}</div>
-          </div>
-        ))}
-      </div>
+   {created.length>0&&<div role="status">
+    <strong>Confirmed transfer requests</strong>
+    <ul>
+     {created.map((c,i)=><li key={i}>{c}</li>)}
+    </ul>
+   </div>}
 
-      <div className="row">
-        <h3>Suggested allocations</h3>
-        <button
-          className="secondary right"
-          disabled={!recommendations.length}
-          onClick={exportCSV}
-        >
-          Export CSV
-        </button>
-      </div>
+   {actionError&&<p className="error" role="alert">{actionError}</p>}
 
-      {notice && <p role="status">{notice}</p>}
+   {pending.length>0&&<p className="muted">
+    {pending.length} saved request(s) remain in this submission.
+    Retry uses the original request and idempotency keys.
+    Do not leave the page while an outcome is uncertain.
+   </p>}
 
-      <div className="row">
-        <strong>
-          {selectedRows.length} selected allocation(s)
-        </strong>
+   <button type="button"
+    disabled={
+     working||loading||
+     (!pending.length&&(
+      !snapshot||!valid||!!preview.error||!preview.drafts.length
+     ))
+    }
+    onClick={()=>void submit()}>
+    {working?'Creating transfer requests...':
+     pending.length?'Retry saved requests':
+     'Create controlled transfer requests'}
+   </button>
 
-        <button
-          disabled={creating || loading || selectedRows.length === 0}
-          onClick={() => void createRequests()}
-        >
-          {creating
-            ? 'Creating requests...'
-            : 'Create transfer requests for review'}
-        </button>
-      </div>
+   {pending.length>0&&!working&&
+    <button type="button" className="secondary"
+     onClick={discardPending}>
+     Discard saved retry after checking Transfers
+    </button>}
 
-      <div className="tablewrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Select</th>
-              <th>Branch</th>
-              <th>SKU</th>
-              <th>Available</th>
-              <th>Warehouse</th>
-              <th>Required</th>
-              <th>Suggested</th>
-              <th>Unfulfilled</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {recommendations.map(r => (
-              <tr key={`${r.branchId}-${r.variantId}`}>
-                <td>
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${r.sku} for ${r.branchName}`}
-                    checked={selected.includes(keyFor(r))}
-                    disabled={r.suggested <= 0 || creating}
-                    onChange={e => toggleRow(r,e.target.checked)}
-                  />
-                </td>
-                <td>{r.branchName}</td>
-                <td>{r.sku}</td>
-                <td>{r.branchAvailable}</td>
-                <td>{r.warehouseAvailable}</td>
-                <td>{r.required}</td>
-                <td>{r.suggested}</td>
-                <td>{r.shortage}</td>
-                <td>{r.status}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {!loading && recommendations.length === 0 && (
-        <p className="muted">
-          No replenishment recommendations for these thresholds.
-        </p>
-      )}
-
-      <p className="muted">
-        Recommendations are calculated from current available
-        balances. Review and create actual stock transfers through
-        the existing Transfers workflow.
-      </p>
-    </section>
-  );
+   <p className="muted">
+    Each destination receives a separate transfer request.
+    The server rechecks stock versions, incoming requests,
+    available source allocation and carton template versions.
+    Existing transfer approval and dispatch procedures are unchanged.
+   </p>
+  </section>
+ </section>;
 }
