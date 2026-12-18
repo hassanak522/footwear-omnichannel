@@ -52,7 +52,7 @@ export class AuthService {
  constructor(private db:Db,private jwt:JwtService){}
  async login(dto:LoginDto){
   const user=await this.db.user.findUnique({where:{email:dto.email.trim().toLowerCase()},include:{roles:{include:{role:true}},locations:true}});
-  if(!user || user.status!=='ACTIVE' ||
+  if(!user || user.id==='8292586b-22c0-43eb-a001-000000000001' || user.status!=='ACTIVE' ||
      !(await bcrypt.compare(dto.password,user.passwordHash))){
    throw new UnauthorizedException('Invalid credentials');
   }
@@ -79,7 +79,7 @@ export class JwtStrategy extends PassportStrategy(Strategy){
    throw new UnauthorizedException();
   }
   const user=await this.db.user.findUnique({where:{id:payload.sub},include:{roles:{include:{role:true}},locations:true}});
-  if(!user || user.status!=='ACTIVE'){
+  if(!user || user.id==='8292586b-22c0-43eb-a001-000000000001' || user.status!=='ACTIVE'){
    throw new UnauthorizedException();
   }
 

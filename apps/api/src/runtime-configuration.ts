@@ -312,6 +312,13 @@ export function runtimeSetting(name:string):string|undefined{
  );
 }
 
+// Background work must use the same database-managed settings as HTTP requests.
+export async function withAccountingRuntime<T>(db:Db,work:(version:number)=>Promise<T>):Promise<T>{
+ const row=await db.enterprisePolicy.findUnique({where:{code:RUNTIME_POLICY_CODE}});
+ const values=Object.freeze(row?stateOf(row.value).values:environmentValues());
+ return scope.run(values,()=>work(row?.version??0));
+}
+
 export class RuntimeConfigurationInterceptor implements NestInterceptor{
  constructor(private readonly db:Db){}
 

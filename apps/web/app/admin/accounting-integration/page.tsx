@@ -2,6 +2,7 @@
 
 import {useEffect,useState} from 'react';
 import OperationalTable from '../OperationalTable';
+import AccountingAutomation from './AccountingAutomation';
 
 type Row=Record<string,any>;
 
@@ -611,7 +612,7 @@ export default function AccountingIntegrationPage(){
      Proposed entries are not posted journals.
      Actual posting requires an approved account mapping,
      an eligible accounting period and independent review.
-     Automatic posting remains disabled.
+     Routine automation is governed by the separately authorized policy below.
     </p>
 
     <div style={grid}>
@@ -707,6 +708,8 @@ export default function AccountingIntegrationPage(){
    }}>
     {postingNotice}
    </section>}
+
+   {session&&<AccountingAutomation locationId={locationId} from={from} until={until} loaded={data} onRefresh={load}/>}
 
    {data&&<>
 

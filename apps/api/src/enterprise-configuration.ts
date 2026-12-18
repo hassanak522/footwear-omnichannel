@@ -699,7 +699,7 @@ export class EnterpriseConfigurationController {
     }),
 
     this.db.enterprisePolicy.findMany({
-     where:{AND:[{code:{not:{startsWith:'R22_SUPPLY_MIN:'}}},{code:{not:'R22_RUNTIME_CONFIGURATION'}}]},
+     where:{AND:[{code:{not:{startsWith:'R22_SUPPLY_MIN:'}}},{code:{notIn:['R22_RUNTIME_CONFIGURATION','R22_ACCOUNTING_AUTOMATION']}}]},
      orderBy:{code:'asc'}
     })
    ]);

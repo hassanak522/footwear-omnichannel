@@ -1,5 +1,9 @@
 import {runtimeSetting} from './runtime-configuration';
 import {
+ AccountingAutomation,AUTOMATION_PREPARER_ID,AutomationContext,
+ assertAutomationContext,routineEligible
+} from './accounting-automation';
+import {
  isPayrollAccountingEvent
 } from './hr-payroll-accounting-mapping';
 
@@ -678,7 +682,15 @@ function r12StatementTotals(rows:Row[],key:string){
 @Roles(...REQUEST_ROLES)
 export class ExpenseManagementController{
 
- constructor(private readonly db:Db){}
+ private readonly automation:AccountingAutomation;
+
+ constructor(private readonly db:Db){
+  this.automation=new AccountingAutomation(db,
+   (body,actor,context)=>this.prepareReviewInternal(body,actor,context),
+   (id,body,actor,context)=>this.decideReviewInternal(id,body,actor,context));
+ }
+ onModuleInit(){this.automation.start();}
+ async onModuleDestroy(){await this.automation.stop();}
 
  private async transact<T>(
   work:(tx:Prisma.TransactionClient)=>Promise<T>
@@ -732,6 +744,10 @@ export class ExpenseManagementController{
 
        continue;
 
+      }
+
+      if(['P0002','P0003','21000'].includes(code)){
+       throw new ConflictException('Accounting or financial source evidence is missing or ambiguous; reconcile the source records before retrying');
       }
 
       if(
@@ -2199,13 +2215,36 @@ export class ExpenseManagementController{
 
  }
 
+ @Get('accounting/automation/status')
+ @Roles(...APPROVAL_ROLES)
+ async accountingAutomationStatus(@CurrentUser() user:Principal){
+  requireRole(user,APPROVAL_ROLES);
+  return this.automation.status(user);
+ }
+
+ @Post('accounting/automation/configure')
+ @Roles('SUPER_ADMIN')
+ async configureAccountingAutomation(@Body() body:any,@CurrentUser() user:Principal){
+  return this.automation.configure(body,user);
+ }
+
+ @Post('accounting/automation/recover')
+ @Roles(...APPROVAL_ROLES)
+ async recoverAccountingAutomation(@Body() body:any,@CurrentUser() user:Principal){
+  requireRole(user,APPROVAL_ROLES);
+  return this.automation.recover(body,user);
+ }
+
  @Post('accounting/reviews')
  @Roles(...APPROVAL_ROLES)
  async prepareAccountingReview(
   @Body() body:any,
   @CurrentUser() user:Principal
  ){
+  return this.prepareReviewInternal(body,user);
+ }
 
+ private async prepareReviewInternal(body:any,user:Principal,automation?:AutomationContext){
   requireRole(user,APPROVAL_ROLES);
 
   if(!r12AccountingEnabled()){
@@ -2232,6 +2271,11 @@ export class ExpenseManagementController{
   const cutover=r12AccountingCutover();
 
   return this.transact(async tx=>{
+
+   if(automation){
+    await assertAutomationContext(tx,automation,user);
+    if(isPayrollAccountingEvent(eventType))throw new ConflictException('Payroll requires its dedicated controlled accounting workflow');
+   }
 
    if(isPayrollAccountingEvent(eventType)){
 
@@ -2328,6 +2372,8 @@ export class ExpenseManagementController{
 
     const prior=existing[0];
 
+    if(automation)return jsonSafe({...prior,replayed:true});
+
     if(
      prior.preparedById===user.id&&
      prior.note===note&&
@@ -2344,6 +2390,14 @@ export class ExpenseManagementController{
 
    }
 
+   if(automation){
+    const older=await tx.$queryRaw<Row[]>`
+     SELECT "id" FROM "R12AccountingPostingReview"
+     WHERE "eventType"=${eventType} AND "sourceId"=${sourceId}::uuid AND "locationId"=${locationId}::uuid LIMIT 1
+    `;
+    if(older.length)throw new ConflictException('A previously decided review requires manual resolution');
+   }
+   const preparedBy=automation?AUTOMATION_PREPARER_ID:user.id;
    const reviewId=randomUUID();
 
    const rows=await tx.$queryRaw<Row[]>`
@@ -2388,7 +2442,7 @@ export class ExpenseManagementController{
 
      ${note},
 
-     ${user.id}::uuid
+     ${preparedBy}::uuid
 
     )
 
@@ -2398,7 +2452,7 @@ export class ExpenseManagementController{
 
    await audit(
     tx,user,
-    'R12_ACCOUNTING_REVIEW_PREPARED',
+    automation?'R22_ACCOUNTING_AUTOMATED_REVIEW_PREPARED':'R12_ACCOUNTING_REVIEW_PREPARED',
     'R12AccountingPostingReview',
     reviewId,
     {
@@ -2407,6 +2461,10 @@ export class ExpenseManagementController{
      sourceId,
      accountMap:mapping,
      note,
+     preparedById:preparedBy,
+     preparationMode:automation?'AUTOMATIC_POLICY':'MANUAL',
+     recoveryRequestedBy:automation?.requestedBy??null,
+     automationPolicyVersion:automation?.version??null,
      journalPosted:false
     }
    );
@@ -2424,7 +2482,10 @@ export class ExpenseManagementController{
   @Body() body:any,
   @CurrentUser() user:Principal
  ){
+  return this.decideReviewInternal(rawId,body,user);
+ }
 
+ private async decideReviewInternal(rawId:string,body:any,user:Principal,automation?:AutomationContext){
   requireRole(user,APPROVAL_ROLES);
 
   const reviewId=uuid(rawId);
@@ -2455,6 +2516,7 @@ export class ExpenseManagementController{
 
   return this.transact(async tx=>{
 
+   if(automation)await assertAutomationContext(tx,automation,user);
    const reviews=await tx.$queryRaw<Row[]>`
 
     SELECT *
@@ -2476,6 +2538,17 @@ export class ExpenseManagementController{
    }
 
    const review=reviews[0];
+
+   if(automation){
+    if(decision!=='POSTED'||review.preparedById!==AUTOMATION_PREPARER_ID)
+     throw new ConflictException('Only system-prepared routine reviews may be posted automatically');
+    const live=await tx.$queryRaw<Row[]>`
+     SELECT * FROM "R12AccountingReadiness"
+     WHERE "locationId"=${review.locationId}::uuid AND "eventType"=${review.eventType} AND "sourceId"=${review.sourceId}::uuid
+    `;
+    if(live.length!==1||!routineEligible(live[0],automation))
+     throw new ConflictException('Routine posting policy does not permit this event; manual review required');
+   }
 
    if(decision==='POSTED'){
     if(isPayrollAccountingEvent(review.eventType)){
@@ -2613,7 +2686,7 @@ export class ExpenseManagementController{
 
    await audit(
     tx,user,
-    'R12_ACCOUNTING_'+decision,
+    automation?'R22_ACCOUNTING_POLICY_POSTED':'R12_ACCOUNTING_'+decision,
     'R12AccountingPostingReview',
     reviewId,
     {
@@ -2622,6 +2695,8 @@ export class ExpenseManagementController{
      sourceId:review.sourceId,
      journalId:result.journalId??null,
      note,
+     postingMode:automation?'OWNER_PREAUTHORIZED_ROUTINE':'MANUAL_INDEPENDENT',
+     automationPolicyVersion:automation?.version??null,
      journalPosted:decision==='POSTED'
     }
    );
@@ -4873,6 +4948,7 @@ export class ExpenseManagementController{
    );
   }
 
+  const automationStatus=await this.automation.status(user);
   return this.transact(async tx=>{
 
    const location=await activeLocation(
@@ -5315,7 +5391,8 @@ export class ExpenseManagementController{
     accountMappingConfigured:
      Boolean(runtimeSetting('R12_ACCOUNTING_ACCOUNT_MAP')),
 
-    automaticJournalPosting:false,
+    automaticJournalPosting:automationStatus.mode==='ROUTINE_POSTING'&&!automationStatus.pauseReason,
+    accountingAutomationPolicyEndpoint:'accounting/automation/status',
 
     proposedAccountingOnly:!r12AccountingEnabled()
 
