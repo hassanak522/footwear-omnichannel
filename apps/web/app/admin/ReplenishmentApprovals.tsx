@@ -20,6 +20,7 @@ type Transfer = {
   sourceId: string;
   destinationId: string;
   status: string;
+  stockChannel?:string;
   createdAt: string;
   items: TransferItem[];
 };
@@ -119,7 +120,7 @@ export default function ReplenishmentApprovals() {
     const source = locationMap.get(t.sourceId);
     const destination = locationMap.get(t.destinationId);
 
-    return t.status === 'REQUESTED' &&
+    return t.stockChannel!=='NON_TRADE' && t.status === 'REQUESTED' &&
       source?.type === 'WAREHOUSE' &&
       destination?.type === 'BRANCH';
   }),[transfers,locationMap]);

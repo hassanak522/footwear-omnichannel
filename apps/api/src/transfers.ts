@@ -1,10 +1,11 @@
 import {buildCartonPlan,parseCartonPlan} from './procurement-cartons';
 import {inventoryPosition} from './retail-availability';
+import {operationalClass,changeOperationalChannel,transferIsOperational} from './operational-stock';
 import {replenishmentSnapshot,assertPlanningGuard} from './replenishment-planning';
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Injectable, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, Min, MinLength, ValidateNested } from 'class-validator';
 import { Prisma, TransferStatus } from '@prisma/client';
 import { Db } from './db';
 import { assertLocation, CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard } from './auth';
@@ -14,6 +15,7 @@ class CreateTransferDto {
  @IsUUID() sourceId!: string; @IsUUID() destinationId!: string;
  @IsArray() @ArrayMinSize(1) @ValidateNested({each:true}) @Type(()=>TransferLine) items!: TransferLine[];
  @IsString() @MinLength(8) idempotencyKey!: string;
+ @IsOptional() @IsIn(['NON_TRADE']) stockChannel?:'NON_TRADE';
  @IsOptional() @IsObject() cartonPlan?:Record<string,unknown>;
  @IsOptional() @IsObject() planningGuard?:Record<string,unknown>;
 }
@@ -268,8 +270,18 @@ export class TransfersService {
      );
    }
 
-   const variants=await tx.productVariant.count({where:{id:{in:dto.items.map(i=>i.variantId)},active:true}});
-   if(variants!==dto.items.length)throw new BadRequestException('Unknown or inactive variant');
+   const operational=dto.stockChannel==='NON_TRADE';
+   if(operational&&(dto.cartonPlan!==undefined||dto.planningGuard!==undefined||
+      !locations.some(l=>l.id===dto.destinationId&&l.type==='BRANCH')))
+    throw new BadRequestException('Operational stock requires a branch destination and individual unit quantities');
+   const variants=await tx.productVariant.findMany({
+    where:{id:{in:dto.items.map(i=>i.variantId)},active:true,product:{active:true}},
+    select:{id:true,product:{select:{enterpriseItemClass:true}}}
+   });
+   if(variants.length!==dto.items.length||variants.some(v=>operational
+    ?!operationalClass(v.product.enterpriseItemClass)
+    :!['FOOTWEAR','ACCESSORY'].includes(v.product.enterpriseItemClass)))
+    throw new BadRequestException('Select active variants belonging to the selected stock channel');
    // R18: Only planner-generated requests use this additional stale-plan fence.
    // Existing transfer approval, reservations and dispatch remain authoritative.
    if(dto.planningGuard!==undefined){
@@ -302,6 +314,7 @@ export class TransfersService {
    const transfer=await tx.stockTransfer.create({data:{transferNumber:`TR-${randomUUID()}`,sourceId:dto.sourceId,destinationId:dto.destinationId,items:{create:dto.items.map(i=>({variantId:i.variantId,requestedQty:i.quantity}))}},include:{items:true}});
    await tx.integrationEvent.create({data:{source:'TRANSFER_CREATE',eventType:transfer.id,idempotencyKey:dto.idempotencyKey,payload:JSON.parse(JSON.stringify(dto)),processedAt:new Date()}});
    await this.audit(tx,u,'TRANSFER_REQUEST',transfer.id,{}, {status:'REQUESTED'});
+   if(operational)await this.audit(tx,u,'TRANSFER_NON_TRADE_CREATED',transfer.id,{}, {stockChannel:'NON_TRADE'});
    if(cartonPlan)await this.audit(tx,u,'TRANSFER_CARTON_PLAN_CREATED',transfer.id,{},cartonPlan);
    return transfer;
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
@@ -317,10 +330,11 @@ export class TransfersService {
     tx,t.sourceId,t.destinationId
    );
 
+   const operational=await transferIsOperational(tx,id);
    const activeVariants=await tx.productVariant.count({
     where:{
      id:{in:t.items.map(item=>item.variantId)},
-     active:true
+     active:true,product:{active:true,enterpriseItemClass:{in:operational?['PACKAGING','CONSUMABLE','FIXED_ASSET']:['FOOTWEAR','ACCESSORY']}}
     }
    });
 
@@ -330,8 +344,13 @@ export class TransfersService {
     );
    }
    for(const item of [...t.items].sort((a,b)=>a.variantId.localeCompare(b.variantId))){
-    const b=await this.lockBalance(tx,t.sourceId,item.variantId);
-    const position=await inventoryPosition(tx,b);
+     const b=await this.lockBalance(tx,t.sourceId,item.variantId);
+     if(operational){
+      await changeOperationalChannel(tx,u,b,item.variantId,0,item.requestedQty,'RESERVATION',id,'reserve');
+      await tx.stockBalance.update({where:{id:b.id},data:{version:{increment:1}}});
+      continue;
+     }
+     const position=await inventoryPosition(tx,b);
 
     if(
      !position.integrityValid||
@@ -426,8 +445,16 @@ export class TransfersService {
    await this.validateTransferLocations(
     tx,t.sourceId,t.destinationId
    );
+   const operational=await transferIsOperational(tx,id);
    for(const item of [...t.items].sort((a,b)=>a.variantId.localeCompare(b.variantId))){
     const b=await this.lockBalance(tx,t.sourceId,item.variantId);
+    if(operational){
+     await changeOperationalChannel(tx,u,b,item.variantId,-item.requestedQty,-item.requestedQty,'DISPATCH',id,'dispatch');
+     await tx.stockBalance.update({where:{id:b.id},data:{onHand:{decrement:item.requestedQty},version:{increment:1}}});
+     await tx.stockTransferItem.update({where:{id:item.id},data:{dispatchedQty:item.requestedQty}});
+     await tx.stockMovement.create({data:{locationId:t.sourceId,variantId:item.variantId,type:'TRANSFER_DISPATCH',quantityDelta:-item.requestedQty,referenceType:'STOCK_TRANSFER',referenceId:id,idempotencyKey:'transfer:'+id+':dispatch:'+item.variantId,actorId:u.id}});
+     continue;
+    }
     // R10_3D29_PROTECTED_DISPATCH
     const dispatchPosition=await inventoryPosition(
      tx,b
@@ -496,11 +523,13 @@ export class TransfersService {
     receivedThisTime+=line.receivedQty+line.damagedQty;
    }
    if(receivedThisTime===0)throw new BadRequestException('Receipt must contain at least one unit');
+   const operational=await transferIsOperational(tx,id);
    for(const line of [...dto.items].sort((a,b)=>a.variantId.localeCompare(b.variantId))){
     const item=expected.get(line.variantId)!;
     const quantity=line.receivedQty+line.damagedQty;
     if(quantity===0)continue;
     const balance=await this.lockBalance(tx,t.destinationId,line.variantId);
+    if(operational&&line.receivedQty>0)await changeOperationalChannel(tx,u,balance,line.variantId,line.receivedQty,0,'RECEIPT_ALLOCATION',id,'receipt:'+dto.idempotencyKey);
     await tx.stockBalance.update({where:{id:balance.id},data:{onHand:{increment:quantity},quarantined:{increment:line.damagedQty},version:{increment:1}}});
     await tx.stockTransferItem.update({where:{id:item.id},data:{receivedQty:{increment:line.receivedQty},damagedQty:{increment:line.damagedQty}}});
     await tx.stockTransferReceipt.create({data:{transferId:id,variantId:line.variantId,receivedQty:line.receivedQty,damagedQty:line.damagedQty,idempotencyKey:dto.idempotencyKey,actorId:u.id}});
@@ -537,9 +566,15 @@ export class TransfersService {
     throw new ConflictException('Only requested or approved transfers can be cancelled');
 
    if(t.status==='APPROVED'){
+    const operational=await transferIsOperational(tx,id);
     for(const item of [...t.items].sort((a,b)=>a.variantId.localeCompare(b.variantId))){
      const balance=await this.lockBalance(tx,t.sourceId,item.variantId);
 
+     if(operational){
+      await changeOperationalChannel(tx,u,balance,item.variantId,0,-item.requestedQty,'RELEASE',id,'cancel');
+      await tx.stockBalance.update({where:{id:balance.id},data:{version:{increment:1}}});
+      continue;
+     }
      if(balance.reservedReplenish<item.requestedQty)
       throw new ConflictException('Reserved stock mismatch; cancellation stopped');
 
@@ -641,7 +676,10 @@ export class TransfersService {
  async list(u:Principal,view?:string){
   const where:Prisma.StockTransferWhereInput=u.roles.includes('SUPER_ADMIN')?{}:{OR:[{sourceId:{in:u.locations}},{destinationId:{in:u.locations}}]};
   if(view==='OPEN')where.status={in:['REQUESTED','APPROVED','PICKING','DISPATCHED','PARTIALLY_RECEIVED']};
-  return this.db.stockTransfer.findMany({where,include:{items:true},orderBy:[{createdAt:'desc'},{id:'desc'}],take:200});
+  const rows=await this.db.stockTransfer.findMany({where,include:{items:true},orderBy:[{createdAt:'desc'},{id:'desc'}],take:200});
+  const evidence=await this.db.auditLog.findMany({where:{entityType:'StockTransfer',entityId:{in:rows.map(t=>t.id)},action:'TRANSFER_NON_TRADE_CREATED'},select:{entityId:true}});
+  const operational=new Set(evidence.map(e=>e.entityId));
+  return rows.map(t=>({...t,stockChannel:operational.has(t.id)?'NON_TRADE':'RETAIL'}));
  }
  async get(id:string,u:Principal){const t=await this.db.stockTransfer.findUnique({where:{id},include:{items:true,source:true,destination:true,receipts:{orderBy:[{createdAt:'asc'},{id:'asc'}]}}});if(!t)throw new BadRequestException('Transfer not found');if(!u.roles.includes('SUPER_ADMIN')&&!u.locations.some(l=>l===t.sourceId||l===t.destinationId))throw new ForbiddenException();const audit = await this.db.auditLog.findMany({
   where: {
@@ -655,7 +693,7 @@ export class TransfersService {
   take: 200,
 });
 const cartonPlan=audit.find(row=>row.action==='TRANSFER_CARTON_PLAN_CREATED')?.after??null;
-return { ...t, audit, cartonPlan };
+return { ...t, audit, cartonPlan,stockChannel:audit.some(row=>row.action==='TRANSFER_NON_TRADE_CREATED')?'NON_TRADE':'RETAIL' };
 }
 }
 @Controller('transfers') @UseGuards(JwtAuthGuard,RolesGuard)

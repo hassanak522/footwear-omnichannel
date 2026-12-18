@@ -140,6 +140,7 @@ export default function ProcurementPage(){
 
  const [session,setSession]=useState<any>(null);
  const [locations,setLocations]=useState<any[]>([]);
+ const [receivingWarehouses,setReceivingWarehouses]=useState<any[]>([]);
  const [catalog,setCatalog]=useState<any[]>([]);
  const [suppliers,setSuppliers]=useState<any[]>([]);
  const [contracts,setContracts]=useState<any[]>([]);
@@ -254,7 +255,8 @@ export default function ProcurementPage(){
    const sources:{key:string;apply:(value:any)=>void}[]=[];
    if(['Requisitions','Reorder'].includes(tab))
     sources.push({key:'locations',apply:setLocations});
-   if(['Requisitions','Rate contracts','Purchase execution'].includes(tab))
+   if(tab==='Requisitions'){sources.push({key:'receiving-warehouses',apply:setReceivingWarehouses});sources.push({key:'catalog?purpose='+encodeURIComponent(request.purpose),apply:setCatalog});}
+   if(['Rate contracts','Purchase execution'].includes(tab))
     sources.push({key:'catalog',apply:setCatalog});
    if(['Requisitions','Purchase execution'].includes(tab))
     sources.push({key:'requisitions',apply:setRequests});
@@ -297,7 +299,7 @@ export default function ProcurementPage(){
  useEffect(()=>{
   void run(async()=>{},'Procurement workspace loaded');
   return ()=>{readRequest.current?.abort();runVersion.current++;};
- },[tab]);
+ },[tab,tab==='Requisitions'?request.purpose:'']);
 
  const locationOptions=locations.map(l=>({
   value:l.id,label:l.code+' - '+l.name
@@ -445,15 +447,16 @@ export default function ProcurementPage(){
 
        <Select label="Destination location"
         value={request.destinationLocationId}
-        options={locationOptions}
+        options={request.purpose==='SERVICES'?locationOptions:receivingWarehouses.map(l=>({value:l.id,label:l.code+' - '+l.name}))}
         onChange={v=>setRequest({...request,destinationLocationId:v})}/>
 
        <Select label="Procurement purpose"
         value={request.purpose}
-        options={session.purposes.map((p:string)=>({
+        options={session.purposes.filter((p:string)=>commercialAccess||['OPERATIONAL_SUPPLIES','CAPITAL_EQUIPMENT','SERVICES'].includes(p)).map((p:string)=>({
          value:p,label:p.replaceAll('_',' ')
         }))}
-        onChange={v=>setRequest({...request,purpose:v})}/>
+        onChange={v=>{if(busy)return;setLoadedTab('');setCatalog([]);setLines([{...blankLine}]);setCartonEditorKey(n=>n+1);setRequest({...request,purpose:v,destinationLocationId:''});}}/>
+       {request.purpose==='SERVICES'&&<p className="muted">Service requisitions require non-stock acceptance and cannot be converted into stock purchase orders. For ordinary authorized expenses use <a href="/admin/expenses">Expenses & petty cash</a>.</p>}
 
        {commercialAccess&&<Select label="Supplier (optional)"
         value={request.supplierId}
@@ -518,7 +521,7 @@ export default function ProcurementPage(){
         />
        :<>
 
-      <h3>SKU requirements</h3>
+      <h3>{merchandiseCartons?'SKU requirements':'Item requirements (base units)'}</h3>
 
       {lines.map((line,index)=>
        <div key={index} style={{

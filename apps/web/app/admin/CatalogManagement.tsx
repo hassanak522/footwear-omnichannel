@@ -22,7 +22,10 @@ type Variant = {
  price:string|number;cost:string|number|null;active:boolean;
 };
 
+const itemClasses=['FOOTWEAR','ACCESSORY','PACKAGING','CONSUMABLE','FIXED_ASSET','SERVICE'];
+const tradeItem=(itemClass:string)=>['FOOTWEAR','ACCESSORY'].includes(itemClass);
 type Product = {
+ enterpriseItemClass:string;
  id:string;title:string;slug:string;description:string|null;
  active:boolean;categoryId:string;brandId:string|null;
  category?:{name:string};brand?:{name:string}|null;
@@ -51,7 +54,7 @@ export default function CatalogManagement({
  }:FocusProps){
  const [newCategory,setNewCategory]=useState({name:'',slug:''});
  const [newProduct,setNewProduct]=useState({
-  title:'',slug:'',categoryId:'',description:''
+  title:'',slug:'',categoryId:'',description:'',enterpriseItemClass:'FOOTWEAR'
  });
  const [newVariant,setNewVariant]=useState({
   productId:'',sku:'',barcode:'',size:'',color:'',price:'',cost:''
@@ -62,6 +65,9 @@ export default function CatalogManagement({
   mode:BulkMode;
  }|null>(null);
  const [products,setProducts]=useState<Product[]>([]);
+ const variantProduct=products.find(p=>p.id===newVariant.productId);
+ const isTradeVariant=!variantProduct||tradeItem(variantProduct.enterpriseItemClass);
+ const [classFilter,setClassFilter]=useState('');
  const [categories,setCategories]=useState<Option[]>([]);
  const [search,setSearch]=useState('');
  const [productPage,setProductPage]=useState(0);
@@ -206,16 +212,16 @@ export default function CatalogManagement({
     v.sku.toLowerCase().includes(q)||
     v.barcode.toLowerCase().includes(q)
    );
-  return matchesSearch&&
+  return matchesSearch&&(!classFilter||p.enterpriseItemClass===classFilter)&&
    (!categoryFilter||p.categoryId===categoryFilter)&&
    (!statusFilter||
     (statusFilter==='active'?p.active:!p.active));
- }),[products,search,categoryFilter,statusFilter,recordFocus]);
+ }),[products,search,categoryFilter,statusFilter,recordFocus,classFilter]);
  const pageSize=20;
  const pageCount=Math.max(1,Math.ceil(filtered.length/pageSize));
  const page=Math.min(productPage,pageCount-1);
  const pageProducts=filtered.slice(page*pageSize,(page+1)*pageSize);
- useEffect(()=>{setProductPage(0);},[search,categoryFilter,statusFilter,recordFocus]);
+ useEffect(()=>{setProductPage(0);},[search,categoryFilter,statusFilter,recordFocus,classFilter]);
 
  async function createCategory(e:React.FormEvent){
   e.preventDefault();
@@ -236,7 +242,7 @@ export default function CatalogManagement({
    await api('/catalog/products','POST',newProduct);
    await load();
    setNewProduct({
-    title:'',slug:'',categoryId:'',description:''
+    title:'',slug:'',categoryId:'',description:'',enterpriseItemClass:'FOOTWEAR'
    });
    setSuccess('Product created');
   }catch(e:any){setError(e.message);}
@@ -247,10 +253,10 @@ export default function CatalogManagement({
   e.preventDefault();
   setBusy(true);setError('');setSuccess('');
   try{
-   const price=Number(newVariant.price);
+       const price=isTradeVariant?Number(newVariant.price):0;
    const cost=newVariant.cost===''?undefined:Number(newVariant.cost);
 
-   if(newVariant.price.trim()===''||
+       if((isTradeVariant&&newVariant.price.trim()==='')||
       !Number.isFinite(price)||price<0||
       (cost!==undefined&&(!Number.isFinite(cost)||cost<0))){
     throw new Error('Enter valid non-negative prices');
@@ -262,8 +268,8 @@ export default function CatalogManagement({
     productId:newVariant.productId,
     sku:newVariant.sku,
     barcode:newVariant.barcode,
-    size:newVariant.size,
-    color:newVariant.color,
+         size:newVariant.size.trim()||(isTradeVariant?'':'N/A'),
+     color:newVariant.color.trim()||(isTradeVariant?'':'N/A'),
     price,
     ...(cost===undefined?{}:{cost})
    });
@@ -415,9 +421,10 @@ export default function CatalogManagement({
    </button>
   </div>
 
-  {bulkPanel&&<BulkVariantCartons
+     <label>Item classification filter <select value={classFilter} onChange={e=>setClassFilter(e.target.value)}><option value="">All classifications</option>{itemClasses.map(c=><option key={c} value={c}>{c.replaceAll('_',' ')}</option>)}</select></label>
+{bulkPanel&&<BulkVariantCartons
    key={bulkPanel.productId+'-'+bulkPanel.mode}
-   products={products}
+       products={bulkPanel.mode==='pricing'?products:products.filter(p=>tradeItem(p.enterpriseItemClass))}
    initialProductId={bulkPanel.productId}
    initialMode={bulkPanel.mode}
    busy={busy}
@@ -456,6 +463,10 @@ export default function CatalogManagement({
 
    <form className="card stack" onSubmit={createProduct}>
     <h3>2. Add product</h3>
+     <label>Item classification<select value={newProduct.enterpriseItemClass}
+      onChange={e=>setNewProduct({...newProduct,enterpriseItemClass:e.target.value})}>
+      {itemClasses.map(c=><option key={c} value={c}>{c.replaceAll('_',' ')}</option>)}
+     </select></label>
     <label>Product title<input required minLength={2}
      value={newProduct.title}
      onChange={e=>setNewProduct({...newProduct,title:e.target.value})}/></label>
@@ -476,14 +487,14 @@ export default function CatalogManagement({
    <form className="card stack" onSubmit={createVariant}>
     <h3>3. Add variant / SKU</h3>
     <label>Product<select required value={newVariant.productId}
-     onChange={e=>setNewVariant({...newVariant,productId:e.target.value})}>
+     onChange={e=>setNewVariant({...newVariant,productId:e.target.value,size:'',color:'',price:''})}>
      <option value="">Select product</option>
      {products.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}
     </select></label>
-    {(['sku','barcode','size','color','price','cost'] as const).map(k=>
-     <label key={k}>{k.toUpperCase()}
+    {(['sku','barcode','size','color','price','cost'] as const).filter(k=>isTradeVariant||k!=='price').map(k=>
+      <label key={k}>{!isTradeVariant&&k==='size'?'Specification (optional)':!isTradeVariant&&k==='color'?'Finish / type (optional)':k.toUpperCase()}
       <input
-       required={k!=='cost'}
+       required={k!=='cost'&&(isTradeVariant||!['size','color'].includes(k))}
        type={k==='price'||k==='cost'?'number':'text'}
        min={k==='price'||k==='cost'?0:undefined}
        step={k==='price'||k==='cost'?'0.01':undefined}
@@ -570,13 +581,14 @@ export default function CatalogManagement({
    <div className="row">
     <strong>{p.title}</strong>
     <span>{p.category?.name||'Uncategorized'}</span>
+     <span>{p.enterpriseItemClass.replaceAll('_',' ')}</span>
     <span>{p.active?'Active':'Inactive'}</span>
 
     <button type="button" className="secondary"
-     disabled={busy||!p.active}
-     onClick={()=>setBulkPanel({
-      productId:p.id,
-      mode:'variants'
+           disabled={busy||!p.active||!tradeItem(p.enterpriseItemClass)}
+      onClick={()=>setBulkPanel({
+       productId:p.id,
+       mode:'variants'
      })}>
      Add variants
     </button>
@@ -591,10 +603,10 @@ export default function CatalogManagement({
     </button>
 
     <button type="button" className="secondary"
-     disabled={busy||!p.active}
-     onClick={()=>setBulkPanel({
-      productId:p.id,
-      mode:'cartons'
+           disabled={busy||!p.active||!tradeItem(p.enterpriseItemClass)}
+      onClick={()=>setBulkPanel({
+       productId:p.id,
+       mode:'cartons'
      })}>
      Cartons
     </button>

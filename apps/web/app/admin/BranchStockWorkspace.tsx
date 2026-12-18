@@ -89,7 +89,7 @@ export default function BranchStockWorkspace(){
         request('/replenishment/requests')
       ]);
 
-      setStock(rows(a));
+      setStock(rows(a).filter(x=>['FOOTWEAR','ACCESSORY'].includes(x.itemClass)));
       setRequests(rows(b));
     }catch(e:any){
       setError(e.message);
@@ -152,7 +152,8 @@ export default function BranchStockWorkspace(){
 
   return <div className="stack">
     <section className="card stack">
-      <h2>My branch inventory</h2>
+      <h2>My branch merchandise inventory</h2>
+      <a href="/admin/operational-supplies">View operational supplies and equipment</a>
 
       <div className="row">
         <label>Branch

@@ -163,7 +163,7 @@ export function useScopedNavigation(
    'FINANCE_MANAGER','FINANCE_OFFICER'
   ]);
 
-  const procurement=warehouse||hasAny(assigned,[
+  const procurement=warehouse||branch||hasAny(assigned,[
    'PROCUREMENT_MANAGER','PROCUREMENT_OFFICER'
   ]);
 
@@ -397,6 +397,8 @@ export function useScopedNavigation(
    'FINANCE_MANAGER','FINANCE_OFFICER'
   ]);
 
+  if(branch||warehouse){add('inventory','Inventory','inventory',[link('Operational supplies','/admin/operational-supplies')]);}
+
   if(caps.classification){
    add('products','Products','products',[
     link('Product classifications','/admin/item-classifications')
@@ -421,7 +423,7 @@ export function useScopedNavigation(
 
   if(caps.procurement){
    add('procurement','Procurement','procurement',[
-    link('Procurement execution','/procurement')
+    link(branch&&!warehouse?'Purchase requisitions':'Procurement execution','/procurement')
    ]);
   }
 

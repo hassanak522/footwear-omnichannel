@@ -632,10 +632,10 @@ export class ReplenishmentController {
   // R10_3D30_ACTIVE_VARIANT_GATE
   const variant=await this.db.productVariant.findUnique({
    where:{id:d.variantId},
-   select:{active:true}
+   select:{active:true,product:{select:{active:true,enterpriseItemClass:true}}}
   });
 
-  if(!variant?.active){
+  if(!variant?.active||!variant.product.active||!['FOOTWEAR','ACCESSORY'].includes(variant.product.enterpriseItemClass)){
    throw new BadRequestException(
     'Unknown or inactive replenishment variant'
    );
@@ -655,10 +655,10 @@ export class ReplenishmentController {
 
    const variant=await tx.productVariant.findUnique({
     where:{id:r.variantId},
-    select:{active:true}
+    select:{active:true,product:{select:{active:true,enterpriseItemClass:true}}}
    });
 
-   if(!variant?.active){
+   if(!variant?.active||!variant.product.active||!['FOOTWEAR','ACCESSORY'].includes(variant.product.enterpriseItemClass)){
     throw new ConflictException(
      'Replenishment variant is no longer active'
     );
@@ -882,10 +882,10 @@ export class ReplenishmentController {
 
    const variant=await tx.productVariant.findUnique({
     where:{id:r.variantId},
-    select:{active:true}
+    select:{active:true,product:{select:{active:true,enterpriseItemClass:true}}}
    });
 
-   if(!variant?.active){
+   if(!variant?.active||!variant.product.active||!['FOOTWEAR','ACCESSORY'].includes(variant.product.enterpriseItemClass)){
     throw new ConflictException(
      'Replenishment variant is no longer active'
     );

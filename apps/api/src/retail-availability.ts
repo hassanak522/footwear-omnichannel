@@ -15,6 +15,7 @@ type Ownership={
  wholesaleOwned:number;
  wholesaleReserved:number;
  nonTradeOwned:number;
+ nonTradeReserved?:number;
 };
 
 export function retailPosition(
@@ -36,6 +37,7 @@ export function retailPosition(
   ownership.nonTradeOwned;
 
  const residual=physicalAvailable-protectedUnits;
+ const nonTradeReserved=ownership.nonTradeReserved??0;
 
  return {
   physicalAvailable,
@@ -48,6 +50,8 @@ export function retailPosition(
      ownership.wholesaleReserved
     ):0,
   nonTradeOwned:ownership.nonTradeOwned,
+  nonTradeReserved,
+  nonTradeAvailable:residual>=0&&nonTradeReserved>=0&&nonTradeReserved<=ownership.nonTradeOwned?ownership.nonTradeOwned-nonTradeReserved:0,
   protectedUnits,
   uncommittedAvailable:Math.max(0,residual),
   retailAvailable:tradeEligible
@@ -56,7 +60,8 @@ export function retailPosition(
   integrityValid:
    residual>=0&&
    ownership.wholesaleReserved>=0&&
-   ownership.wholesaleReserved<=ownership.wholesaleOwned
+   ownership.wholesaleReserved<=ownership.wholesaleOwned&&
+   nonTradeReserved>=0&&nonTradeReserved<=ownership.nonTradeOwned
  };
 }
 
@@ -90,7 +95,8 @@ export async function channelOwnership(
  return {
   wholesaleOwned:wholesale?.allocated??0,
   wholesaleReserved:wholesale?.reserved??0,
-  nonTradeOwned:nonTrade?.allocated??0
+  nonTradeOwned:nonTrade?.allocated??0,
+  nonTradeReserved:nonTrade?.reserved??0
  };
 }
 
@@ -192,6 +198,7 @@ export async function enrichRetailBalances<T extends Balance>(
    row.wholesaleReserved=channel.reserved;
   }else{
    row.nonTradeOwned=channel.allocated;
+   row.nonTradeReserved=channel.reserved;
   }
 
   ownership.set(key,row);

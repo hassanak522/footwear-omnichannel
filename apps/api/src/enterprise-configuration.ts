@@ -699,6 +699,7 @@ export class EnterpriseConfigurationController {
     }),
 
     this.db.enterprisePolicy.findMany({
+     where:{code:{not:{startsWith:'R22_SUPPLY_MIN:'}}},
      orderBy:{code:'asc'}
     })
    ]);

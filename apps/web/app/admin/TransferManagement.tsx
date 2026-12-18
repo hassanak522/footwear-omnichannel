@@ -214,6 +214,10 @@ export default function TransferManagement({
   const [transfers, setTransfers] = useState<Row[]>([]);
   const [locations, setLocations] = useState<Row[]>([]);
   const [variants, setVariants] = useState<Row[]>([]);
+  const [stockChannel,setStockChannel]=useState<'RETAIL'|'NON_TRADE'>('RETAIL');
+  const operationalClasses=['PACKAGING','CONSUMABLE','FIXED_ASSET'];
+  const [operationalCatalogError,setOperationalCatalogError]=useState('');
+  const draftVariants=variants.filter(v=>v.active!==false&&v.productActive!==false&&(stockChannel==='NON_TRADE'?operationalClasses.includes(v.itemClass):['FOOTWEAR','ACCESSORY'].includes(v.itemClass)));
 
   const [direction, setDirection] = useState<'OUTGOING'|'INCOMING'>('OUTGOING');
   const [sourceId, setSourceId] = useState('');
@@ -399,8 +403,7 @@ export default function TransferManagement({
 
     const products = asArray(p);
 
-    setVariants(
-      products.flatMap(product =>
+    const mapped:Row[]=products.flatMap(product =>
         asArray(product.variants).map(variant => ({
           ...variant,
           productTitle: product.title,
@@ -408,8 +411,11 @@ export default function TransferManagement({
           productActive: product.active,
           itemClass: product.enterpriseItemClass,
         })),
-      ),
-    );
+      );
+    const all=new Map<string,Row>(mapped.map(v=>[v.id,v]));
+    setOperationalCatalogError('');
+    try{const supplies=await request('/operational-supplies/catalog');for(const variant of asArray(supplies))if(!all.has(variant.id))all.set(variant.id,variant);}catch(e:any){setOperationalCatalogError(e.message);}
+    setVariants(Array.from(all.values()));
   }, [operationsOnly]);
 
   useEffect(() => {
@@ -594,7 +600,8 @@ export default function TransferManagement({
     let draft:ReturnType<typeof buildTransferDraft>;
     try{draft=buildTransferDraft(cartons,lines);}
     catch(e){setError(e instanceof Error?e.message:'Invalid transfer draft.');return;}
-    const payload={sourceId,destinationId,items:draft.items,...(draft.cartonPlan?{cartonPlan:draft.cartonPlan}:{})};
+         if(draft.items.some(item=>!draftVariants.some(v=>v.id===item.variantId&&v.active!==false))){setError('Select items in the current stock channel');return;}
+const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_TRADE'?{stockChannel}:{}),...(draft.cartonPlan?{cartonPlan:draft.cartonPlan}:{})};
     const signature=JSON.stringify({path:'/transfers',payload});
     const key=pendingOperations.current.get(signature)||crypto.randomUUID();
     pendingOperations.current.set(signature,key);
@@ -876,6 +883,7 @@ export default function TransferManagement({
 
       {!operationsOnly&&<div style={panel}>
         <h3>Create transfer request</h3>
+        <label>Stock category <select style={input} value={stockChannel} disabled={busy} onChange={e=>{if((cartons.length||lines.some(l=>l.variantId))&&!window.confirm('Change category and clear the current draft?'))return;setStockChannel(e.target.value as 'RETAIL'|'NON_TRADE');setLines([{variantId:'',quantity:1}]);setCartons([]);}}><option value="RETAIL">Retail merchandise</option><option value="NON_TRADE">Operational supplies and equipment</option></select></label>
 
         <div className="rs-transfer-direction">
           <button
@@ -957,11 +965,12 @@ export default function TransferManagement({
           </label>
         </div>
 
-        <TransferCartonBuilder variants={variants} groups={cartons} setGroups={setCartons} loose={lines} disabled={busy||!sourceId||!destinationId}/>
-        <h4>Loose pairs / individual SKUs</h4>
+        {stockChannel==='NON_TRADE'&&operationalCatalogError&&<p role="alert">Operational catalog unavailable: {operationalCatalogError}</p>}
+        {stockChannel==='RETAIL'&&<TransferCartonBuilder variants={draftVariants} groups={cartons} setGroups={setCartons} loose={lines} disabled={busy||!sourceId||!destinationId}/>}
+        <h4>{stockChannel==='RETAIL'?'Loose pairs / individual SKUs':'Operational item quantities (base units)'}</h4>
 
         <InventoryBarcodeScanner
-         variants={variants
+         variants={draftVariants
  .filter(v=>typeof v.id==='string'&&v.id.length>0)
  .map(v=>({
   id:String(v.id),
@@ -1032,7 +1041,7 @@ export default function TransferManagement({
                 )}
               >
                 <option value="">Select variant</option>
-                {variants
+                {draftVariants
                   .filter(v => v.active !== false)
                   .map(v => (
                     <option key={v.id} value={v.id}>
@@ -1085,12 +1094,13 @@ export default function TransferManagement({
         </button>
 
         {draftPreview&&<div style={panel}>
-          <strong>{draftPreview.items.reduce((sum,l)=>sum+l.quantity,0)} total pairs across {draftPreview.items.length} SKUs</strong>
+          <strong>{draftPreview.items.reduce((sum,l)=>sum+l.quantity,0)} total {stockChannel==='RETAIL'?'pairs':'units'} across {draftPreview.items.length} SKUs</strong>
           {sourcePreviewError&&<p role="alert">Source preview unavailable: {sourcePreviewError}</p>}
           {canInspectSource&&sourcePreview?.locationId===sourceId&&<div style={{overflowX:'auto'}}>
             <table><thead><tr><th>SKU</th><th>Requested</th><th>Uncommitted at source</th><th>Preview</th></tr></thead><tbody>{draftPreview.items.map(l=>{
               const b=sourceBalanceMap.get(l.variantId);
-              const available=b?.integrityValid===true&&Number.isSafeInteger(b.uncommittedAvailable)?b.uncommittedAvailable:0;
+              const value=stockChannel==='NON_TRADE'?b?.nonTradeAvailable:b?.uncommittedAvailable;
+              const available=b?.integrityValid===true&&Number.isSafeInteger(value)?value:0;
               return <tr key={l.variantId}><td>{variantLabel(variantMap.get(l.variantId)||{sku:l.variantId})}</td><td>{l.quantity}</td><td>{available}</td><td>{available>=l.quantity?'Available':b?.integrityValid===false?'Review stock integrity':'Insufficient'}</td></tr>;
             })}</tbody></table>
             <p className="muted">Availability is a current preview only. The secured approval transaction rechecks protected inventory and reserves stock.</p>
@@ -1188,7 +1198,7 @@ export default function TransferManagement({
             <tbody>
               {filtered.map(t => (
                 <tr key={t.id}>
-                  <td>{t.transferNumber}</td>
+                  <td>{t.transferNumber}{t.stockChannel==='NON_TRADE'&&<small> — Operational</small>}</td>
                   <td>
                     {locationMap.get(t.sourceId)?.name || t.sourceId}
                   </td>
@@ -1224,7 +1234,7 @@ export default function TransferManagement({
 
       {details && (
         <div style={panel}>
-          <h3>Transfer details</h3>
+          <h3>Transfer details {details.stockChannel==='NON_TRADE'?'— Operational supplies / equipment':''}</h3>
 
           <div style={{ marginBottom: 14 }}>
             <TransferStatusBadge status={String(details.status)} />

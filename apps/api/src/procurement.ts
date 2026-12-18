@@ -317,17 +317,23 @@ export class ProcurementController {
   });
  }
 
+ @Get('receiving-warehouses')
+ async receivingWarehouses(){return this.db.location.findMany({where:{active:true,type:'WAREHOUSE'},select:{id:true,code:true,name:true,type:true},orderBy:{name:'asc'}});}
+
  @Get('catalog')
  async catalog(
   @Query('q') q:string|undefined,
+  @Query('purpose') rawPurpose:string|undefined,
   @CurrentUser() user:Principal
  ){
   const search=q?.trim().slice(0,100);
+  const purpose=rawPurpose?choice(rawPurpose,PURPOSES):null;
+  const classes=['FOOTWEAR','ACCESSORY','PACKAGING','CONSUMABLE','FIXED_ASSET','SERVICE'] as const;
 
   const rows=await this.db.productVariant.findMany({
    where:{
     active:true,
-    product:{active:true},
+    product:{active:true,...(purpose?{enterpriseItemClass:{in:classes.filter(itemClass=>purposeAllows(purpose,itemClass))}}:{})},
     ...(search?{
      OR:[
       {sku:{contains:search,mode:'insensitive'}},
@@ -888,12 +894,11 @@ export class ProcurementController {
    }
 
    if(
-    ['RETAIL_MERCHANDISE','WHOLESALE_MERCHANDISE']
-     .includes(purpose)&&
+    purpose!=='SERVICES'&&
     destination.type!=='WAREHOUSE'
    ){
     throw new BadRequestException(
-     'Merchandise procurement must target a warehouse'
+     'Stock procurement must target an active receiving warehouse'
     );
    }
 

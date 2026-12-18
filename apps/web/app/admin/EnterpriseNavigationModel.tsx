@@ -87,6 +87,7 @@ export const GROUPS:Group[]=[
   entries:[
    tabEntry('Stock','Stock by location'),
    tabEntry('Warehouse inventory'),
+   linkEntry('Operational supplies','/admin/operational-supplies','STAFF'),
    tabEntry('Branch stock'),
    tabEntry('Stock movements'),
    tabEntry('Transfers','Stock transfers'),
