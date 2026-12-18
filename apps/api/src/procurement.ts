@@ -15,6 +15,7 @@ import {
 import {Prisma} from '@prisma/client';
 import {randomUUID} from 'node:crypto';
 import {Db} from './db';
+import {procurementPlanningContext,validateProcurementProposal} from './procurement-planning';
 import {
  CARTON_PLAN_ACTION,
  parseCartonPlan,
@@ -965,6 +966,20 @@ export class ProcurementController {
     );
    }
 
+   const planningEvidence=body.planningEvidence===undefined?
+    null:
+    await validateProcurementProposal(
+     tx,
+     user,
+     requestingLocationId,
+     destinationLocationId,
+     supplierId,
+     purpose,
+     lines,
+     cartonPlan?.groups??[],
+     body.planningEvidence
+    );
+
    const result=await tx.procurementRequisition.create({
     data:{
      requestId,
@@ -993,6 +1008,16 @@ export class ProcurementController {
     await audit(
      tx,user,CARTON_PLAN_ACTION,
      'ProcurementRequisition',result.id,cartonPlan
+    );
+   }
+
+   if(planningEvidence){
+    await audit(
+     tx,user,
+     'PROCUREMENT_REPLENISHMENT_PROPOSAL_CREATED',
+     'ProcurementRequisition',
+     result.id,
+     planningEvidence
     );
    }
 
@@ -1189,6 +1214,15 @@ export class ProcurementController {
  // ==========================================================
  // PROCUREMENT REORDER RECOMMENDATIONS
  // ==========================================================
+
+ @Post('replenishment-plan-context')
+ @Roles('SUPER_ADMIN')
+ planningContext(
+  @Body() body:any,
+  @CurrentUser() user:Principal
+ ){
+  return procurementPlanningContext(this.db,user,body);
+ }
 
  @Get('reorder')
  @Roles(...PROCUREMENT_ROLES)

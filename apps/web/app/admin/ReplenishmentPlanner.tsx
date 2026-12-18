@@ -2,6 +2,7 @@
 
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {buildTransferDraft} from './TransferCartons';
+import ProcurementGapPlanner from './ProcurementGapPlanner';
 import {
  buildPlan,packPlan,validPolicy
 } from './ReplenishmentPlanModel';
@@ -120,7 +121,8 @@ export default function ReplenishmentPlanner(){
  const pendingRef=useRef<Attempt[]>([]);
  const lock=useRef(false);
 
- const locked=working||pending.length>0;
+ const [purchaseLock,setPurchaseLock]=useState(false);
+ const locked=working||pending.length>0||purchaseLock;
 
  function resetSelection(){
   setSelected([]);
@@ -431,7 +433,7 @@ export default function ReplenishmentPlanner(){
  }
 
  async function submit(){
-  if(lock.current||loading)return;
+  if(lock.current||loading||purchaseLock)return;
 
   if(!pendingRef.current.length){
    if(!snapshot||!valid||preview.error||!preview.drafts.length)return;
@@ -940,7 +942,7 @@ export default function ReplenishmentPlanner(){
 
    <button type="button"
     disabled={
-     working||loading||
+     working||loading||purchaseLock||
      (!pending.length&&(
       !snapshot||!valid||!!preview.error||!preview.drafts.length
      ))
@@ -964,5 +966,16 @@ export default function ReplenishmentPlanner(){
     Existing transfer approval and dispatch procedures are unchanged.
    </p>
   </section>
+
+  {snapshot&&valid&&
+   <ProcurementGapPlanner
+    key={snapshot.asOf+JSON.stringify(policy)}
+    warehouseId={snapshot.warehouseId}
+    snapshotAt={snapshot.asOf}
+    rows={plan}
+    disabled={working||pending.length>0||loading}
+    onLockChange={setPurchaseLock}
+   />
+  }
  </section>;
 }
