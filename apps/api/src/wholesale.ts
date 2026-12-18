@@ -1,3 +1,4 @@
+import {runtimeSetting} from './runtime-configuration';
 import {
  BadRequestException,
  Body,
@@ -266,7 +267,7 @@ export class WholesaleController {
     role=>MANAGER_ROLES.includes(role)
    ),
    currency:'PKR',
-   fulfillmentEnabled:process.env.R12_WHOLESALE_CHANNEL_EXECUTION_ENABLED==='true'
+   fulfillmentEnabled:runtimeSetting('R12_WHOLESALE_CHANNEL_EXECUTION_ENABLED')==='true'
   };
  }
 

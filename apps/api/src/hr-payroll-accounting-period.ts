@@ -1,3 +1,4 @@
+import {runtimeSetting} from './runtime-configuration';
 import {ConflictException} from '@nestjs/common';
 import {Prisma} from '@prisma/client';
 
@@ -5,7 +6,7 @@ type Tx=Prisma.TransactionClient;
 
 export function payrollAccountingCutover():Date{
 
- const raw=process.env.R12_ACCOUNTING_CUTOVER_AT??'';
+ const raw=runtimeSetting('R12_ACCOUNTING_CUTOVER_AT')??'';
 
  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(raw)){
 
@@ -154,7 +155,7 @@ export async function assertPayrollAccountingPeriod(
 export async function assertPayrollPostingEnabled(){
 
  if(
-  process.env.R12_ACCOUNTING_POSTING_ENABLED!=='true'
+  runtimeSetting('R12_ACCOUNTING_POSTING_ENABLED')!=='true'
  ){
 
   throw new ConflictException(

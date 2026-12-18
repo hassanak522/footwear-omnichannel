@@ -1,3 +1,4 @@
+import {runtimeSetting} from './runtime-configuration';
 import {
  BadRequestException,
  Body,
@@ -668,7 +669,7 @@ export class WholesaleExecutionController {
  private assertExecutionEnabled():void{
 
   if(
-   process.env.R12_WHOLESALE_CHANNEL_EXECUTION_ENABLED
+   runtimeSetting('R12_WHOLESALE_CHANNEL_EXECUTION_ENABLED')
    !=='true'
   ){
    throw new ConflictException(

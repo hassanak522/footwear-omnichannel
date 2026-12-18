@@ -1,3 +1,4 @@
+import {runtimeSetting} from './runtime-configuration';
 import {
   BadRequestException,
   ConflictException,
@@ -621,7 +622,7 @@ export class PosFinancialCorrectionController {
   ){
 
     const raw=
-      process.env.POS_FINANCIAL_CORRECTION_ACCOUNT_MAP;
+      runtimeSetting('POS_FINANCIAL_CORRECTION_ACCOUNT_MAP');
 
     if(!raw){
       throw new ConflictException(
@@ -927,7 +928,7 @@ export class PosFinancialCorrectionController {
       await this.verifyOriginal(tx,investigation);
 
       if(
-        process.env.POS_FINANCIAL_CORRECTION_RECORDING_ENABLED
+        runtimeSetting('POS_FINANCIAL_CORRECTION_RECORDING_ENABLED')
           !=='true'
       ){
         throw new ConflictException(
@@ -1145,7 +1146,7 @@ export class PosFinancialCorrectionController {
           paymentExecutionAuthorized:false,
           financialHoldReleased:false,
           canRecordExecution:
-            process.env.POS_FINANCIAL_CORRECTION_RECORDING_ENABLED==='true'&&
+            runtimeSetting('POS_FINANCIAL_CORRECTION_RECORDING_ENABLED')==='true'&&
             this.canRecordExecution(
               correction,investigation,u
             )
@@ -1436,7 +1437,7 @@ export class PosFinancialCorrectionController {
       }
 
       if(
-        process.env.POS_FINANCIAL_CORRECTION_POSTING_ENABLED
+        runtimeSetting('POS_FINANCIAL_CORRECTION_POSTING_ENABLED')
           !=='true'
       ){
         throw new ConflictException(
@@ -1478,7 +1479,7 @@ export class PosFinancialCorrectionController {
       }
 
       if(
-        process.env.POS_FINANCIAL_CORRECTION_PERIOD_POLICY
+        runtimeSetting('POS_FINANCIAL_CORRECTION_PERIOD_POLICY')
           !=='CURRENT_PERIOD_ADJUSTMENT'
       ){
         throw new ConflictException(
@@ -1868,7 +1869,7 @@ export class PosFinancialCorrectionController {
       }
 
       if(
-        process.env.POS_FINANCIAL_CORRECTION_CLOSURE_ENABLED
+        runtimeSetting('POS_FINANCIAL_CORRECTION_CLOSURE_ENABLED')
           !=='true'
       ){
         throw new ConflictException(
@@ -2210,7 +2211,7 @@ export class PosFinancialCorrectionController {
         this.releaseIntegrationBlockers(correction);
 
       if(
-        process.env.POS_FINANCIAL_CORRECTION_RELEASE_ENABLED
+        runtimeSetting('POS_FINANCIAL_CORRECTION_RELEASE_ENABLED')
           !=='true'
       ){
         blockers.push(
@@ -2607,7 +2608,7 @@ export class PosFinancialCorrectionController {
         earliestRegisteredAt:allocation.registeredAt,
         latestEconomicEventAt:execution.recordedAt,
         canRecordEconomicEvent:
-          process.env.POS_FINANCIAL_CORRECTION_ECONOMIC_EVENT_ENABLED==='true'&&
+          runtimeSetting('POS_FINANCIAL_CORRECTION_ECONOMIC_EVENT_ENABLED')==='true'&&
           u.roles.includes('SUPER_ADMIN')&&
           u.id!==correction.submittedById&&
           u.id!==investigation.paymentOperatorId&&
@@ -2745,7 +2746,7 @@ export class PosFinancialCorrectionController {
       }
 
       if(
-        process.env.POS_FINANCIAL_CORRECTION_ECONOMIC_EVENT_ENABLED
+        runtimeSetting('POS_FINANCIAL_CORRECTION_ECONOMIC_EVENT_ENABLED')
           !=='true'
       ){
         throw new ConflictException(
@@ -3100,7 +3101,7 @@ export class PosFinancialCorrectionController {
         );
 
         if(
-          process.env.POS_FINANCIAL_CORRECTION_RELEASE_ENABLED
+          runtimeSetting('POS_FINANCIAL_CORRECTION_RELEASE_ENABLED')
             !=='true'
         ){
           blockers.push(
@@ -3165,7 +3166,7 @@ export class PosFinancialCorrectionController {
 
         canRecordExecution:
           !execution&&
-          process.env.POS_FINANCIAL_CORRECTION_RECORDING_ENABLED==='true'&&
+          runtimeSetting('POS_FINANCIAL_CORRECTION_RECORDING_ENABLED')==='true'&&
           this.canRecordExecution(
             correction,investigation,u
           ),
@@ -3174,7 +3175,7 @@ export class PosFinancialCorrectionController {
           !!execution&&
           !accountingPosted&&
           originalStateVerified&&
-          process.env.POS_FINANCIAL_CORRECTION_POSTING_ENABLED==='true'&&
+          runtimeSetting('POS_FINANCIAL_CORRECTION_POSTING_ENABLED')==='true'&&
           this.canPostAccounting(
             correction,investigation,execution,u
           ),
@@ -3183,7 +3184,7 @@ export class PosFinancialCorrectionController {
           !!posting&&
           !closure&&
           originalStateVerified&&
-          process.env.POS_FINANCIAL_CORRECTION_CLOSURE_ENABLED==='true'&&
+          runtimeSetting('POS_FINANCIAL_CORRECTION_CLOSURE_ENABLED')==='true'&&
           this.canAuthorizeClosure(
             correction,investigation,execution,posting,u
           ),

@@ -2,6 +2,8 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './module';
+import {Db} from './db';
+import {RuntimeConfigurationInterceptor} from './runtime-configuration';
 async function bootstrap() {
  const app = await NestFactory.create(AppModule);
 
@@ -24,6 +26,7 @@ async function bootstrap() {
 
  app.getHttpAdapter().getInstance().disable('x-powered-by');
  app.setGlobalPrefix('api/v1');
+ app.useGlobalInterceptors(new RuntimeConfigurationInterceptor(app.get(Db)));
  app.useGlobalPipes(new ValidationPipe({ whitelist:true, forbidNonWhitelisted:true, transform:true }));
  app.enableCors({
   origin: [

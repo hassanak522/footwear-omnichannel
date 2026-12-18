@@ -1,3 +1,4 @@
+import {runtimeSetting} from './runtime-configuration';
 import {
   calculateManualDiscount
 } from './pos-discount-policy';
@@ -399,7 +400,7 @@ export class PosClearanceController {
     // Prevent approval issuance before financial integration.
     // This flag must remain disabled until final publication.
 
-    if(process.env.POS_CLEARANCE_CHECKOUT_ENABLED!=='true'||process.env.POS_MANUAL_DISCOUNT_CHECKOUT_ENABLED!=='true'||process.env.POS_MANUAL_DISCOUNT_APPROVAL_ENABLED!=='true'){
+    if(runtimeSetting('POS_CLEARANCE_CHECKOUT_ENABLED')!=='true'||runtimeSetting('POS_MANUAL_DISCOUNT_CHECKOUT_ENABLED')!=='true'||runtimeSetting('POS_MANUAL_DISCOUNT_APPROVAL_ENABLED')!=='true'){
       throw new ForbiddenException(
         'Manual discount authorization is not enabled'
       );

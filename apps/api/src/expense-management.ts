@@ -1,3 +1,4 @@
+import {runtimeSetting} from './runtime-configuration';
 import {
  isPayrollAccountingEvent
 } from './hr-payroll-accounting-mapping';
@@ -137,7 +138,7 @@ function requireRole(user:Principal,roles:string[]){
 
 function assertEnabled(){
 
- if(process.env.R12_EXPENSE_EXECUTION_ENABLED!=='true'){
+ if(runtimeSetting('R12_EXPENSE_EXECUTION_ENABLED')!=='true'){
   throw new ConflictException('Expense execution is disabled');
  }
 
@@ -342,13 +343,13 @@ async function expenseRequest(
 
 function r12AccountingEnabled(){
 
- return process.env.R12_ACCOUNTING_POSTING_ENABLED==='true';
+ return runtimeSetting('R12_ACCOUNTING_POSTING_ENABLED')==='true';
 
 }
 
 function r12AccountingCutover():Date{
 
- const raw=process.env.R12_ACCOUNTING_CUTOVER_AT??'';
+ const raw=runtimeSetting('R12_ACCOUNTING_CUTOVER_AT')??'';
 
  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(raw)){
 
@@ -381,7 +382,7 @@ function r12AccountMap(
  lines:Row[]
 ):Record<string,string>{
 
- const raw=process.env.R12_ACCOUNTING_ACCOUNT_MAP;
+ const raw=runtimeSetting('R12_ACCOUNTING_ACCOUNT_MAP');
 
  if(!raw){
 
@@ -505,7 +506,7 @@ const R12_STATEMENT_CLASSES=[
 
 function r12StatementClassMap():Record<string,string>{
 
- const raw=process.env.R12_STATEMENT_ACCOUNT_CLASS_MAP;
+ const raw=runtimeSetting('R12_STATEMENT_ACCOUNT_CLASS_MAP');
 
  if(!raw)return {};
 
@@ -792,7 +793,7 @@ export class ExpenseManagementController{
    actorId:user.id,
    canConsolidate:user.roles.includes('SUPER_ADMIN'),
    enabled:
-    process.env.R12_EXPENSE_EXECUTION_ENABLED==='true',
+    runtimeSetting('R12_EXPENSE_EXECUTION_ENABLED')==='true',
    canRequest:hasRole(user,REQUEST_ROLES),
    canApprove:hasRole(user,APPROVAL_ROLES),
    canPost:hasRole(user,POSTING_ROLES),
@@ -2706,7 +2707,7 @@ export class ExpenseManagementController{
 
   try{
    configured=JSON.parse(
-    process.env.R12_ACCOUNTING_ACCOUNT_MAP??'{}'
+    runtimeSetting('R12_ACCOUNTING_ACCOUNT_MAP')??'{}'
    );
   }catch{
    throw new ConflictException('Invalid account mapping');
@@ -3179,10 +3180,10 @@ export class ExpenseManagementController{
     manualJournals,
 
     completionEnabled:
-     process.env.R12_FINANCE_COMPLETION_ENABLED==='true',
+     runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')==='true',
 
     compensationEnabled:
-     process.env.R12_FINANCE_COMPLETION_ENABLED==='true'&&
+     runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')==='true'&&
      r12AccountingEnabled(),
 
     automaticClosure:false
@@ -3202,7 +3203,7 @@ export class ExpenseManagementController{
 
   requireRole(user,['SUPER_ADMIN']);
 
-  if(process.env.R12_FINANCE_COMPLETION_ENABLED!=='true'){
+  if(runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')!=='true'){
    throw new ConflictException(
     'Financial completion execution is disabled'
    );
@@ -3413,7 +3414,7 @@ export class ExpenseManagementController{
 
   requireRole(user,['SUPER_ADMIN']);
 
-  if(process.env.R12_FINANCE_COMPLETION_ENABLED!=='true'){
+  if(runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')!=='true'){
    throw new ConflictException(
     'Financial completion execution is disabled'
    );
@@ -5312,7 +5313,7 @@ export class ExpenseManagementController{
     journalSummary,
 
     accountMappingConfigured:
-     Boolean(process.env.R12_ACCOUNTING_ACCOUNT_MAP),
+     Boolean(runtimeSetting('R12_ACCOUNTING_ACCOUNT_MAP')),
 
     automaticJournalPosting:false,
 

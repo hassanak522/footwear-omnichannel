@@ -1,3 +1,4 @@
+import {runtimeSetting} from './runtime-configuration';
 import {
  ConflictException
 } from '@nestjs/common';
@@ -100,7 +101,7 @@ function configuration(
  name:string
 ):Record<string,unknown>{
 
- const raw=process.env[name];
+ const raw=runtimeSetting(name);
 
  if(!raw){
 

@@ -1,3 +1,4 @@
+import {runtimeSetting} from './runtime-configuration';
 import {
  inventoryPosition,
  enrichRetailBalances
@@ -442,7 +443,7 @@ export class PosService {
 
   // R10_3D25_CONTROLLED_ACTIVATION
 
-  if(process.env.POS_OFFLINE_AUTHORIZATION_ENABLED!=='true'){
+  if(runtimeSetting('POS_OFFLINE_AUTHORIZATION_ENABLED')!=='true'){
    throw new ConflictException(
     'Offline authorization is disabled by deployment policy'
    );
@@ -2949,7 +2950,7 @@ const closedAt=new Date();
    this.assertPhysicalTender(tender.type);
   }
   // Disabled by default until clearance rollout is approved.
-  if(process.env.POS_CLEARANCE_CHECKOUT_ENABLED!=='true'){
+  if(runtimeSetting('POS_CLEARANCE_CHECKOUT_ENABLED')!=='true'){
    throw new ForbiddenException(
     'Clearance checkout is not enabled for this deployment'
    );
@@ -8079,7 +8080,7 @@ return stableHash({
   u:Principal
  ){
 
-  if(process.env.POS_EXCHANGE_ENABLED!=='true'){
+  if(runtimeSetting('POS_EXCHANGE_ENABLED')!=='true'){
    throw new ForbiddenException('Exchange checkout is disabled');
   }
 
@@ -8323,7 +8324,7 @@ return stableHash({
   action:'AUTHORIZE'|'CONFIRM'
  ){
 
-  if(process.env.POS_EXCHANGE_ENABLED!=='true'){
+  if(runtimeSetting('POS_EXCHANGE_ENABLED')!=='true'){
    throw new ForbiddenException('Exchange checkout disabled');
   }
 
@@ -9294,7 +9295,7 @@ const updated=await tx.posExchangeAttempt.update({
   quoteOnly=false
  ){
 
-  if(process.env.POS_EXCHANGE_ENABLED!=='true'){
+  if(runtimeSetting('POS_EXCHANGE_ENABLED')!=='true'){
    throw new ForbiddenException('Exchange checkout is not enabled');
   }
 

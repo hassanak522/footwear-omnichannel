@@ -1,3 +1,4 @@
+import {runtimeSetting} from './runtime-configuration';
 import {
  BadRequestException,
  ConflictException,
@@ -914,9 +915,9 @@ export class InventoryCostingController{
     activationAvailable:
      !control?.enabled&&
      evidenceReady&&
-     process.env.R12_INVENTORY_COSTING_ACTIVATION_ENABLED==='true',
+     runtimeSetting('R12_INVENTORY_COSTING_ACTIVATION_ENABLED')==='true',
     productionActivationBlocked:
-     process.env.R12_INVENTORY_COSTING_ACTIVATION_ENABLED!=='true'
+     runtimeSetting('R12_INVENTORY_COSTING_ACTIVATION_ENABLED')!=='true'
    };
 
   });
@@ -1128,7 +1129,7 @@ export class InventoryCostingController{
   id=uuid(id);
 
   if(
-   process.env.R12_INVENTORY_COSTING_ACTIVATION_ENABLED
+   runtimeSetting('R12_INVENTORY_COSTING_ACTIVATION_ENABLED')
     !=='true'
   ){
    throw new ConflictException(

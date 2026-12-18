@@ -1,3 +1,4 @@
+import {runtimeSetting} from './runtime-configuration';
 import {Logger} from '@nestjs/common';
 import {Prisma} from '@prisma/client';
 import {Db} from './db';
@@ -628,8 +629,8 @@ async function payables(tx:Tx){
 
 async function cash(tx:Tx){
 
- const raw=process.env.R12_ACCOUNTING_ACCOUNT_MAP;
- const classification=process.env.R12_STATEMENT_ACCOUNT_CLASS_MAP;
+ const raw=runtimeSetting('R12_ACCOUNTING_ACCOUNT_MAP');
+ const classification=runtimeSetting('R12_STATEMENT_ACCOUNT_CLASS_MAP');
 
  if(!raw||!classification){
 
