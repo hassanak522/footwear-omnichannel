@@ -3,6 +3,7 @@
 
 import {useEffect,useState} from 'react';
 import {createPortal} from 'react-dom';
+import type {ReactNode} from 'react';
 import Link from 'next/link';
 import type {Entry,Group} from './EnterpriseNavigationModel';
 import {workspaceHref} from './EnterpriseNavigationModel';
@@ -165,4 +166,13 @@ export function PortalWorkspaceContext({
   <WorkspaceContext group={group} activeKey={activeKey}/>,
   host
  );
+}
+
+// Defer configuration reads until opening the action; keep drafts mounted afterwards.
+export function DeferredAction({label,children}:{label:string;children:ReactNode}){
+ const [visited,setVisited]=useState(false);
+ return <details className="wf-r21b-action" onToggle={e=>{if(e.currentTarget.open)setVisited(true);}}>
+  <summary>{label}</summary>
+  {visited&&children}
+ </details>;
 }

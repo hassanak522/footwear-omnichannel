@@ -2,7 +2,7 @@
 
 import {WorkflowTabs} from '../WorkflowNavigation';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import styles from './workspace.module.css';
 import OperationalTable from '../OperationalTable';
@@ -113,12 +113,12 @@ const localDate=()=>{
  return `${part('year')}-${part('month')}-${part('day')}`;
 };
 
-async function api(path:string,method='GET',body?:unknown){
+async function api(path:string,method='GET',body?:unknown,signal?:AbortSignal){
 
  const response=await fetch('/api/v1'+path,{
   method,
   credentials:'same-origin',
-  cache:'no-store',
+  cache:'no-store',signal,
   headers:body===undefined?undefined:{
    'Content-Type':'application/json'
   },
@@ -592,6 +592,10 @@ export default function FinanceWorkspace(){
  const [roles,setRoles]=useState<string[]>([]);
  const [ready,setReady]=useState(false);
  const [tab,setTab]=useState('overview');
+ const [loadedTab,setLoadedTab]=useState('');
+ const financeRead=useRef<AbortController|null>(null);
+ const financeTab=useRef(tab);
+ financeTab.current=tab;
 
  const [suppliers,setSuppliers]=
   useState<SupplierReport|null>(null);
@@ -689,56 +693,51 @@ export default function FinanceWorkspace(){
 
  },[router]);
 
+
  async function refresh(){
+  if(!ready||financeTab.current!==tab)return;
+  financeRead.current?.abort();
+  const controller=new AbortController();
+  financeRead.current=controller;
+  setBusy(true);setErrors({});
 
-  setBusy(true);
-  setErrors({});
+  const sources:{key:string;url:string;apply:(value:any)=>void}[]=[];
+  if(tab==='overview'||tab==='suppliers')sources.push({
+   key:'suppliers',url:'/finance-reconciliation/supplier-balances',apply:setSuppliers
+  });
+  if(tab==='overview'||tab==='cash')sources.push({
+   key:'variances',url:'/cash-reconciliation/finance/variances',apply:setVariances
+  });
+  if(tab==='purchases')sources.push({
+   key:'purchases',url:'/purchasing/financial-summary?'+new URLSearchParams({from,to}).toString(),apply:setPurchases
+  });
 
-  const results=await Promise.allSettled([
-
-   api('/finance-reconciliation/supplier-balances'),
-
-   api('/cash-reconciliation/finance/variances'),
-
-   api('/purchasing/financial-summary?'+
-    new URLSearchParams({from,to}).toString())
-
-  ]);
-
-  const failures:Record<string,string>={};
-
-  const [supplierResult,varianceResult,purchaseResult]=results;
-
-  if(supplierResult.status==='fulfilled'){
-   setSuppliers(supplierResult.value);
-  }else{
-   setSuppliers(null);
-   failures.suppliers=String(supplierResult.reason);
+  if(tab==='purchases')setPurchases(null);
+  try{
+   const results=await Promise.allSettled(sources.map(source=>
+    api(source.url,'GET',undefined,controller.signal)
+   ));
+   if(controller.signal.aborted||financeTab.current!==tab)return;
+   const failures:Record<string,string>={};
+   results.forEach((result,index)=>{
+    const source=sources[index];
+    if(result.status==='fulfilled')source.apply(result.value);
+    else{source.apply(null);failures[source.key]=String(result.reason);}
+   });
+   setErrors(failures);
+   setLoadedTab(tab);
+  }finally{
+   if(financeRead.current===controller){
+    financeRead.current=null;
+    setBusy(false);
+   }
   }
-
-  if(varianceResult.status==='fulfilled'){
-   setVariances(varianceResult.value);
-  }else{
-   setVariances(null);
-   failures.variances=String(varianceResult.reason);
-  }
-
-  if(purchaseResult.status==='fulfilled'){
-   setPurchases(purchaseResult.value);
-  }else{
-   setPurchases(null);
-   failures.purchases=String(purchaseResult.reason);
-  }
-
-  setErrors(failures);
-  setBusy(false);
  }
 
  useEffect(()=>{
   if(ready)void refresh();
-  // Initial load after verified session.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[ready]);
+  return ()=>financeRead.current?.abort();
+ },[ready,tab]);
 
  function openDialog(next:Dialog){
 
@@ -967,6 +966,7 @@ export default function FinanceWorkspace(){
 
   <WorkflowTabs
    label="Finance workflow"
+   disabled={busy||saving}
    value={tab}
    onChange={setTab}
    labels={{
@@ -1004,7 +1004,8 @@ export default function FinanceWorkspace(){
    </div>
   )}
 
-  {tab==='overview'&&<>
+  {loadedTab!==tab&&<p role="status">Loading selected financial records...</p>}
+  {loadedTab===tab&&tab==='overview'&&<>
 
    <h2>Supplier financial position</h2>
 
@@ -1053,7 +1054,7 @@ export default function FinanceWorkspace(){
 
   </>}
 
-  {tab==='suppliers'&&<>
+  {loadedTab===tab&&tab==='suppliers'&&<>
 
    <FinanceWorkflowControls
     canManage={canManage}
@@ -1184,7 +1185,7 @@ export default function FinanceWorkspace(){
 
   </>}
 
-  {tab==='cash'&&<>
+  {loadedTab===tab&&tab==='cash'&&<>
 
    <div className={styles.toolbar}>
     <h2>Cash variance register</h2>
@@ -1335,7 +1336,7 @@ export default function FinanceWorkspace(){
 
   </>}
 
-  {tab==='purchases'&&<>
+  {loadedTab===tab&&tab==='purchases'&&<>
 
    <section data-wf-u2-panel="true" className={styles.panel}>
     <h2>Purchasing financial summary</h2>

@@ -1,9 +1,9 @@
 'use client';
 
-import {WorkflowTabs} from '../admin/WorkflowNavigation';
+import {WorkflowTabs,DeferredAction} from '../admin/WorkflowNavigation';
 /* R14D3_OPERATIONAL_CONTROLS */
 
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useState,useRef} from 'react';
 import PortalSignIn from '../PortalSignIn';
 import OperationalTable from '../admin/OperationalTable';
 import ExecutionWorkspace from './ExecutionWorkspace';
@@ -46,10 +46,10 @@ const fieldGrid:React.CSSProperties={
  gap:12
 };
 
-async function api(path:string,body?:unknown){
+async function api(path:string,body?:unknown,signal?:AbortSignal){
  const response=await fetch('/api/v1/procurement/'+path,{
   credentials:'same-origin',
-  cache:'no-store',
+  cache:'no-store',signal,
   ...(body!==undefined?{
    method:'POST',
    headers:{'Content-Type':'application/json'},
@@ -148,6 +148,11 @@ export default function ProcurementPage(){
  const [reorder,setReorder]=useState<any[]>([]);
 
  const [tab,setTab]=useState('Requisitions');
+ const [loadedTab,setLoadedTab]=useState('');
+ const readRequest=useRef<AbortController|null>(null);
+ const runVersion=useRef(0);
+ const activeTab=useRef(tab);
+ activeTab.current=tab;
  const [createRequestOpen,setCreateRequestOpen]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
@@ -216,59 +221,83 @@ export default function ProcurementPage(){
   'WHOLESALE_MERCHANDISE'
  ].includes(request.purpose);
 
+
  async function refresh(){
-  const s=await api('session');
-  setSession(s);
-
-  const [l,c,r]=await Promise.all([
-   api('locations'),
-   api('catalog'),
-   api('requisitions')
-  ]);
-
-  setLocations(l);
-  setCatalog(c);
-  setRequests(r);
-
-  if(s.roles.some((role:string)=>[
-   'SUPER_ADMIN','PROCUREMENT_MANAGER','PROCUREMENT_OFFICER'
-  ].includes(role))){
-   const [sup,con,sc]=await Promise.all([
-    api('suppliers'),
-    api('contracts'),
-    api('scorecards')
-   ]);
-
-   setSuppliers(sup);
-   setContracts(con);
-   setScorecards(sc.rows);
-  }
- }
-
- async function run(
-  operation:()=>Promise<any>,
-  message:string,
-  reload=true
- ){
-  setBusy(true);
-  setError('');
-  setNotice('');
+  if(activeTab.current!==tab)return;
+  readRequest.current?.abort();
+  const controller=new AbortController();
+  readRequest.current=controller;
+  const read=(key:string)=>api(key,undefined,controller.signal);
 
   try{
-   await operation();
-   if(reload)await refresh();
-   setNotice(message);
+   const s=await read('session');
+   if(controller.signal.aborted||activeTab.current!==tab)return;
+   setSession(s);
+
+   const commercial=s.roles.some((role:string)=>[
+    'SUPER_ADMIN','PROCUREMENT_MANAGER','PROCUREMENT_OFFICER'
+   ].includes(role));
+
+   if(!commercial){setSuppliers([]);setContracts([]);setScorecards([]);}
+
+   const execution=s.roles.some((role:string)=>[
+    'SUPER_ADMIN','PROCUREMENT_MANAGER','PROCUREMENT_OFFICER','WAREHOUSE_MANAGER'
+   ].includes(role));
+
+   if((['Suppliers','Rate contracts','Reorder','Scorecards'].includes(tab)&&!commercial)||
+      (tab==='Purchase execution'&&!execution)){
+    setLoadedTab('');
+    setTab('Requisitions');
+    return;
+   }
+
+   const sources:{key:string;apply:(value:any)=>void}[]=[];
+   if(['Requisitions','Reorder'].includes(tab))
+    sources.push({key:'locations',apply:setLocations});
+   if(['Requisitions','Rate contracts','Purchase execution'].includes(tab))
+    sources.push({key:'catalog',apply:setCatalog});
+   if(['Requisitions','Purchase execution'].includes(tab))
+    sources.push({key:'requisitions',apply:setRequests});
+   if(commercial&&['Requisitions','Suppliers','Rate contracts'].includes(tab))
+    sources.push({key:'suppliers',apply:setSuppliers});
+   if(commercial&&['Requisitions','Rate contracts','Purchase execution'].includes(tab))
+    sources.push({key:'contracts',apply:setContracts});
+   if(commercial&&tab==='Scorecards')
+    sources.push({key:'scorecards',apply:value=>setScorecards(value.rows)});
+
+   const values=await Promise.all(sources.map(source=>read(source.key)));
+   if(controller.signal.aborted||activeTab.current!==tab)return;
+   sources.forEach((source,i)=>source.apply(values[i]));
+   setLoadedTab(tab);
   }catch(e){
-   setError(e instanceof Error?e.message:String(e));
+   if(!controller.signal.aborted&&activeTab.current===tab){
+    setLoadedTab('');
+    throw e;
+   }
   }finally{
-   setBusy(false);
+   if(readRequest.current===controller)readRequest.current=null;
   }
  }
 
+ async function run(operation:()=>Promise<any>,message:string,reload=true){
+  const version=++runVersion.current;
+  setBusy(true);setError('');setNotice('');
+  try{
+   await operation();
+   if(reload&&version===runVersion.current)await refresh();
+   if(version===runVersion.current)setNotice(message);
+  }catch(e){
+   if(version===runVersion.current)setError(e instanceof Error?e.message:String(e));
+  }finally{
+   if(version===runVersion.current)setBusy(false);
+  }
+ }
+
+ useEffect(()=>{setRequestId(crypto.randomUUID());},[]);
  useEffect(()=>{
-  setRequestId(crypto.randomUUID());
-  run(async()=>{},'Procurement workspace loaded');
- },[]);
+  void run(async()=>{},'Procurement workspace loaded');
+  return ()=>{readRequest.current?.abort();runVersion.current++;};
+ },[tab]);
 
  const locationOptions=locations.map(l=>({
   value:l.id,label:l.code+' - '+l.name
@@ -360,6 +389,7 @@ export default function ProcurementPage(){
    {session&&<>
     <WorkflowTabs
      label="Procurement workflow"
+     disabled={busy}
      available={tabs}
      value={tab}
      onChange={setTab}
@@ -370,38 +400,39 @@ export default function ProcurementPage(){
      ]}
     />
 
-    <div style={fieldGrid}>
+    {loadedTab!==tab&&<p role="status">{busy?'Loading selected procurement records...':'Selected task data unavailable. Use Refresh to retry.'}</p>}
+    {loadedTab===tab&&['Requisitions','Purchase execution'].includes(tab)&&<div style={fieldGrid}>
      {[
       ['Requisitions',requests.length],
       ['Awaiting approval',requests.filter(
        r=>['SUBMITTED','MANAGER_APPROVED'].includes(r.status)
       ).length],
       ['Approved',requests.filter(r=>r.status==='APPROVED').length],
-      ['Active contracts',contracts.filter(
+      ['Active contracts',commercialAccess?contracts.filter(
        c=>c.status==='ACTIVE'&&new Date(c.endsAt)>new Date()
-      ).length]
+      ).length:'Unavailable']
      ].map(([label,value])=>
       <div data-wf-u2-panel="true" key={label} style={panel}>
        <div style={{fontSize:13,color:'#64748b'}}>{label}</div>
        <strong style={{fontSize:28,color:navy}}>{value}</strong>
       </div>
      )}
-    </div>
+    </div>}
 
-    {tab==='Purchase execution'&&executionAccess&&
+    {loadedTab===tab&&tab==='Purchase execution'&&executionAccess&&
      <>
-      <details className="wf-r21b-action"><summary>Convert approved requisitions into purchase orders</summary>
+      <DeferredAction label="Convert approved requisitions into purchase orders">
       <PurchaseConversion
        requests={requests}
        contracts={contracts}
        roles={session.roles}
       />
-      </details>
+      </DeferredAction>
       <ExecutionWorkspace roles={session.roles} catalog={catalog}/>
      </>
     }
 
-    {tab==='Requisitions'&&<>
+    {loadedTab===tab&&tab==='Requisitions'&&<>
      <details className="wf-r21b-action" open={createRequestOpen} onToggle={e=>setCreateRequestOpen(e.currentTarget.open)}><summary>New purchase requisition</summary>
 <section data-wf-u2-panel="true" style={panel}>
       <h2>Create purchase requisition</h2>
@@ -621,7 +652,7 @@ export default function ProcurementPage(){
      </section>
     </>}
 
-    {tab==='Suppliers'&&<>
+    {loadedTab===tab&&tab==='Suppliers'&&<>
      {session.canManageCommercial&&<details className="wf-r21b-action"><summary>Register supplier</summary>
 <section data-wf-u2-panel="true" style={panel}>
       <h2>Register supplier</h2>
@@ -721,7 +752,7 @@ export default function ProcurementPage(){
      </section>}
     </>}
 
-    {tab==='Rate contracts'&&<>
+    {loadedTab===tab&&tab==='Rate contracts'&&<>
      {session.canManageCommercial&&<details className="wf-r21b-action"><summary>New rate contract</summary>
 <section data-wf-u2-panel="true" style={panel}>
       <h2>Create rate contract</h2>
@@ -836,7 +867,7 @@ export default function ProcurementPage(){
      </section>
     </>}
 
-    {tab==='Reorder'&&<section data-wf-u2-panel="true" style={panel}>
+    {loadedTab===tab&&tab==='Reorder'&&<section data-wf-u2-panel="true" style={panel}>
      <h2>Size-level reorder recommendations</h2>
      <p>Review suggested quantities before creating a requisition.</p>
 
@@ -904,7 +935,7 @@ export default function ProcurementPage(){
      </button>
     </section>}
 
-    {tab==='Scorecards'&&<section data-wf-u2-panel="true" style={panel}>
+    {loadedTab===tab&&tab==='Scorecards'&&<section data-wf-u2-panel="true" style={panel}>
      <h2>Supplier performance evidence</h2>
 
      <DataTable headers={[

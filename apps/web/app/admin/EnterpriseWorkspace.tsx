@@ -38,13 +38,18 @@ type Props={
  onNavigate:(tab:string)=>void;
  onRecordFocus?:(target:RecordFocus)=>void;
  onRefresh:()=>void|Promise<void>;
+ canRefresh?:boolean;
+ onLoadSearchRecords?:(force?:boolean)=>void|Promise<void>;
+ searchRecordsBusy?:boolean;
+ searchRecordsError?:string;
  onLogout:()=>void|Promise<void>;
  children:ReactNode;
 };
 
 export default function EnterpriseWorkspace({
  tabs,tab,roles,ready,busy,workspace,records,
- onNavigate,onRecordFocus,onRefresh,onLogout,children
+ onNavigate,onRecordFocus,onRefresh,onLogout,children,
+ canRefresh=true,onLoadSearchRecords,searchRecordsBusy=false,searchRecordsError=''
 }:Props){
 
  const [collapsed,setCollapsed]=useState(false);
@@ -98,6 +103,12 @@ export default function EnterpriseWorkspace({
  const [query,setQuery]=useState('');
  const [searchOpen,setSearchOpen]=useState(false);
  const [selectedRecord,setSelectedRecord]=useState<string|null>(null);
+
+ useEffect(()=>{
+  if(!ready||!searchOpen||query.trim().length<2||!onLoadSearchRecords)return;
+  const timer=window.setTimeout(()=>void onLoadSearchRecords(),450);
+  return ()=>window.clearTimeout(timer);
+ },[ready,searchOpen,query,onLoadSearchRecords]);
 
  // R15D3A_DATABASE_SEARCH
 
@@ -250,7 +261,8 @@ export default function EnterpriseWorkspace({
 
   if(!ready||term.length<2)return [];
 
-  return records.filter(record=>
+  const remoteIds=new Set(remoteMatches.map(record=>record.id));
+  return records.filter(record=>!remoteIds.has(record.id)&&
    [
     record.title,
     record.subtitle,
@@ -259,7 +271,7 @@ export default function EnterpriseWorkspace({
    ].join(' ').toLowerCase().includes(term)
   ).slice(0,15);
 
- },[records,query,ready]);
+ },[records,query,ready,remoteMatches]);
 
  useEffect(()=>{
   setSelectedRecord(null);
@@ -735,7 +747,7 @@ export default function EnterpriseWorkspace({
        </div>
 
        {!results.length&&!recordMatches.length&&
-        !remoteMatches.length&&!remoteBusy&&
+        !remoteMatches.length&&!remoteBusy&&!searchRecordsBusy&&
         <p className="wf-no-results">
          No matching workspaces or loaded records.
         </p>
@@ -777,6 +789,11 @@ export default function EnterpriseWorkspace({
 
        )}
 
+       {onLoadSearchRecords&&query.trim().length>=2&&<div className="wf-search-feedback">
+        {searchRecordsBusy?<span role="status">Loading permitted register matches...</span>:
+         <button type="button" className="wf-tool-button" onClick={()=>void onLoadSearchRecords(true)}>Refresh register matches</button>}
+        {searchRecordsError&&<p role="alert">{searchRecordsError}</p>}
+       </div>}
        {recordMatches.length>0&&
         <div className="wf-search-section">BUSINESS RECORDS</div>
        }
@@ -864,7 +881,7 @@ export default function EnterpriseWorkspace({
 
     <div className="wf-topbar-actions">
 
-     <button
+     {canRefresh&&<button
       type="button"
       className="wf-icon-button"
       aria-label="Refresh workspace data"
@@ -873,7 +890,7 @@ export default function EnterpriseWorkspace({
       onClick={()=>void onRefresh()}
      >
       <Icon name="refresh"/>
-     </button>
+     </button>}
 
      <div className="wf-user">
 
@@ -1010,14 +1027,14 @@ export default function EnterpriseWorkspace({
 
        if(!isHQ)scoped.refresh();
 
-       if(tabs.length)void onRefresh();
+       if(canRefresh&&tabs.length)void onRefresh();
 
       }}
      >
       <Icon name="refresh"/>
       {busy||(!isHQ&&scoped.pending)
        ?'Refreshing...'
-       :tabs.length
+       :canRefresh&&tabs.length
         ?'Refresh data'
         :'Refresh access'}
      </button>}

@@ -64,6 +64,7 @@ export default function CatalogManagement({
  const [products,setProducts]=useState<Product[]>([]);
  const [categories,setCategories]=useState<Option[]>([]);
  const [search,setSearch]=useState('');
+ const [productPage,setProductPage]=useState(0);
  const [categoryFilter,setCategoryFilter]=useState('');
  const [statusFilter,setStatusFilter]=useState('');
  const [editingProduct,setEditingProduct]=useState<Product|null>(null);
@@ -210,6 +211,11 @@ export default function CatalogManagement({
    (!statusFilter||
     (statusFilter==='active'?p.active:!p.active));
  }),[products,search,categoryFilter,statusFilter,recordFocus]);
+ const pageSize=20;
+ const pageCount=Math.max(1,Math.ceil(filtered.length/pageSize));
+ const page=Math.min(productPage,pageCount-1);
+ const pageProducts=filtered.slice(page*pageSize,(page+1)*pageSize);
+ useEffect(()=>{setProductPage(0);},[search,categoryFilter,statusFilter,recordFocus]);
 
  async function createCategory(e:React.FormEvent){
   e.preventDefault();
@@ -522,7 +528,12 @@ export default function CatalogManagement({
   </div>
 
   <div className="row">
-   <p>{filtered.length} products found</p>
+   <p>{filtered.length} matching products</p>
+   <div className="row">
+    <button type="button" className="secondary" disabled={page===0} onClick={()=>setProductPage(page-1)}>Previous</button>
+    <span>Page {page+1} of {pageCount}</span>
+    <button type="button" className="secondary" disabled={page>=pageCount-1} onClick={()=>setProductPage(page+1)}>Next</button>
+   </div>
 
    <button type="button"
     className="secondary"
@@ -534,7 +545,7 @@ export default function CatalogManagement({
        .map(v=>v.id)
       )
     )}>
-    Select displayed active variants
+    Select all matching active variants
    </button>
 
    <button type="button"
@@ -555,7 +566,7 @@ export default function CatalogManagement({
    onClose={()=>setPrintLabels(null)}
   />}
 
-  {filtered.map(p=><article className="card" key={p.id}>
+  {pageProducts.map(p=><article className="card" key={p.id}>
    <div className="row">
     <strong>{p.title}</strong>
     <span>{p.category?.name||'Uncategorized'}</span>

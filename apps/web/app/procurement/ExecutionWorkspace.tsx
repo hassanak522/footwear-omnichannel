@@ -208,7 +208,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
     await loadOrders();
     await loadDetails(selected);
 
-    if(warehouse){
+    if(warehouse&&tab==='Barcodes'){
      setBarcodes(await request('barcode-jobs'));
     }
    }
@@ -230,11 +230,14 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
   void run(async()=>{
    await loadOrders();
 
-   if(warehouse){
-    setBarcodes(await request('barcode-jobs'));
-   }
   },'Execution workspace loaded',false);
  },[]);
+
+ useEffect(()=>{
+  if(tab==='Barcodes'&&warehouse){
+   void run(async()=>{setBarcodes(await request('barcode-jobs'));},'Barcode jobs loaded',false);
+  }
+ },[tab,warehouse]);
 
  function action(
   path:string,
@@ -386,10 +389,8 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
     await loadOrders();
     await loadDetails(selected);
 
-    if(warehouse){
-     setBarcodes(
-      await request('barcode-jobs')
-     );
+    if(warehouse&&tab==='Barcodes'){
+     setBarcodes(await request('barcode-jobs'));
     }
    }}
   />

@@ -2330,6 +2330,8 @@ export default function WholesalePage(){
  const [customers,setCustomers]=useState<Row[]>([]);
  const [catalog,setCatalog]=useState<Row[]>([]);
  const [orders,setOrders]=useState<Row[]>([]);
+ const [orderQuery,setOrderQuery]=useState('');
+ const [orderPage,setOrderPage]=useState(0);
  const [invoices,setInvoices]=useState<Row[]>([]);
  const [profit,setProfit]=useState<Row|null>(null);
  const [tab,setTab]=useState('Overview');
@@ -2706,6 +2708,13 @@ export default function WholesalePage(){
   )}
  </select>;
 
+ const matchingOrders=orders.filter(order=>[order.orderNumber,order.customerName,order.status].join(' ').toLowerCase().includes(orderQuery.trim().toLowerCase()));
+ const orderPageSize=25;
+ const orderPages=Math.max(1,Math.ceil(matchingOrders.length/orderPageSize));
+ const currentOrderPage=Math.min(orderPage,orderPages-1);
+ const visibleOrders=matchingOrders.slice(currentOrderPage*orderPageSize,(currentOrderPage+1)*orderPageSize);
+ useEffect(()=>{setOrderPage(0);},[warehouseId,orderQuery]);
+
  return <main data-wf-u2-page="wholesale" style={{
   minHeight:'100vh',
   background:'#f5f7fa',
@@ -2992,7 +3001,11 @@ export default function WholesalePage(){
       Load orders
      </button>
 
-     {orders.map(o=>
+     <div style={{...grid,marginTop:12}}>
+      <Field label="Search loaded orders"><input style={input} value={orderQuery} onChange={e=>setOrderQuery(e.target.value)} placeholder="Order, customer or status"/></Field>
+      <div><p>{matchingOrders.length} matching loaded orders</p><button type="button" style={button} disabled={currentOrderPage===0} onClick={()=>setOrderPage(currentOrderPage-1)}>Previous</button>{' '}<span>Page {currentOrderPage+1} of {orderPages}</span>{' '}<button type="button" style={button} disabled={currentOrderPage>=orderPages-1} onClick={()=>setOrderPage(currentOrderPage+1)}>Next</button></div>
+     </div>
+     {visibleOrders.map(o=>
       <article key={o.id} style={{
        borderBottom:'1px solid #e2e8f0',
        padding:'14px 0'

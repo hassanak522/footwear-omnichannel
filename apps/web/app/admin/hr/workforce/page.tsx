@@ -2,7 +2,7 @@
 
 import {WorkflowTabs} from '../../WorkflowNavigation';
 
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useRef} from 'react';
 
 type Row=Record<string,any>;
 
@@ -55,7 +55,13 @@ export default function Workforce(){
  const [tab,setTab]=useState('Attendance');
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
- const [busy,setBusy]=useState(false);
+ const [writing,setBusy]=useState(false);
+ const [loading,setLoading]=useState(false);
+ const [loadedDate,setLoadedDate]=useState('');
+ const readSequence=useRef(0);
+ const currentDate=useRef(date);
+ currentDate.current=date;
+ const busy=writing||loading||loadedDate!==date;
 
  const [locationId,setLocationId]=useState('');
  const [employeeId,setEmployeeId]=useState('');
@@ -68,9 +74,9 @@ export default function Workforce(){
  const [reason,setReason]=useState('');
  const [overtime,setOvertime]=useState(0);
 
- async function api(path:string,body?:Row){
+ async function api(path:string,body?:Row,signal?:AbortSignal){
   const response=await fetch('/api/v1/hr/workforce/'+path,{
-   credentials:'same-origin',cache:'no-store',
+   credentials:'same-origin',cache:'no-store',signal,
    ...(body===undefined?{}:{
     method:'POST',
     headers:{'Content-Type':'application/json'},
@@ -86,17 +92,30 @@ export default function Workforce(){
   return result;
  }
 
- async function load(){
-  setError('');
+
+ async function load(signal?:AbortSignal){
+  const sequence=++readSequence.current;
+  const requestedDate=date;
+  setError('');setLoading(true);
   try{
-   setData(await api('workspace?date='+encodeURIComponent(date)));
+   const result=await api('workspace?date='+encodeURIComponent(requestedDate),undefined,signal);
+   if(signal?.aborted||sequence!==readSequence.current||currentDate.current!==requestedDate)return;
+   setData(result);setLoadedDate(requestedDate);
   }catch(e:any){
-   setData({});
-   setError(e.message);
+   if(!signal?.aborted&&sequence===readSequence.current&&currentDate.current===requestedDate){
+    setData({});setLoadedDate(requestedDate);setError(e.message);
+   }
+  }finally{
+   if(sequence===readSequence.current)setLoading(false);
   }
  }
 
- useEffect(()=>{void load();},[date]);
+ useEffect(()=>{
+  const controller=new AbortController();
+  setData({});setLoadedDate('');
+  void load(controller.signal);
+  return ()=>controller.abort();
+ },[date]);
 
  async function submit(path:string,body:Row){
   if(busy)return;
@@ -121,14 +140,15 @@ export default function Workforce(){
 
  useEffect(()=>{
   let active=true;
-
+  const controller=new AbortController();
   setEffectiveRows([]);
   setEffectiveError('');
+  if(tab!=='Attendance'||loadedDate!==date||!Object.keys(data).length)return;
 
   fetch(
    '/api/v1/hr/workforce/effective-attendance?date='+
    encodeURIComponent(date),
-   {credentials:'same-origin',cache:'no-store'}
+   {credentials:'same-origin',cache:'no-store',signal:controller.signal}
   )
    .then(async response=>{
     if(!response.ok)
@@ -143,8 +163,8 @@ export default function Workforce(){
     if(active)setEffectiveError(e.message);
    });
 
-  return ()=>{active=false;};
- },[date,data]);
+  return ()=>{active=false;controller.abort();};
+ },[tab,date,loadedDate,data]);
 
  const punches:Row[]=data.punches||[];
  const reviews:Row[]=data.reviews||[];
@@ -225,7 +245,7 @@ export default function Workforce(){
   <section data-wf-u2-panel="true" style={panel}>
    <Field label="Working date">
     <input type="date" style={input}
-     value={date} onChange={e=>setDate(e.target.value)}/>
+     value={date} disabled={writing} onChange={e=>setDate(e.target.value)}/>
    </Field>
    <WorkflowTabs
     label="Workforce workflow"
@@ -237,6 +257,7 @@ export default function Workforce(){
      {label:'Day closure',tabs:['Day closure']}
     ]}
    />
+   {loading&&<p role="status">Loading workforce records...</p>}
    {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
    {notice&&<p role="status" style={{color:'#166534'}}>{notice}</p>}
   </section>
