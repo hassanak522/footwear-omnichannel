@@ -32,6 +32,7 @@ const spec:Record<string,Cluster[]>={
    'Stock','Warehouse inventory','Branch stock',
    'Stock movements','Aging inventory'
   ]},
+  {label:'Stock requests',keys:['Stock requests']},
   {label:'Stock transfers',keys:[
    'Transfers','Dispatch & receiving','Transfer exceptions'
   ]},

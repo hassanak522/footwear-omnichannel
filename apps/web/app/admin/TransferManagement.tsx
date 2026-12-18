@@ -900,7 +900,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
             Send stock
           </button>
 
-          <button
+          {isBranch&&!isHQ&&!isWarehouse?<a href="/admin?workspaceTab=Stock%20requests">Request incoming stock</a>:<button
             type="button"
             className={direction === 'INCOMING' ? 'active' : 'secondary'}
             disabled={busy || assignedBranches.length === 0}
@@ -912,7 +912,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
             }}
           >
             Request incoming stock
-          </button>
+          </button>}
         </div>
 
         <p className="muted">

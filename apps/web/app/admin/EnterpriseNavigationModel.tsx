@@ -19,7 +19,7 @@ export type Group={
 
 export const HQ_TABS=[
    'Overview','Stock','Stock movements','Warehouse inventory',
-   'Catalog','Purchasing','Transfers','Replenishment planner',
+   'Catalog','Purchasing','Transfers','Stock requests','Replenishment planner',
    'Replenishment approvals','Dispatch & receiving',
    'Transfer exceptions','Stock adjustment','Stock counts',
    'Count history','Customers','Clearance sales',
@@ -89,6 +89,7 @@ export const GROUPS:Group[]=[
    tabEntry('Warehouse inventory'),
    linkEntry('Operational supplies','/admin/operational-supplies','STAFF'),
    tabEntry('Branch stock'),
+   tabEntry('Stock requests','Stock requests','branch pos carton request'),
    tabEntry('Stock movements'),
    tabEntry('Transfers','Stock transfers'),
    tabEntry('Dispatch & receiving'),

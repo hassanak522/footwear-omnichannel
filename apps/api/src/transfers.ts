@@ -1,4 +1,5 @@
 import {buildCartonPlan,parseCartonPlan} from './procurement-cartons';
+import {BranchRequestDto,BranchReviewDto,DraftPayload,Origin,DRAFT,DECISION,draftKey,decisionKey,transferKey,json,manager,branch,lockRequest,readDraft,readDecision,saveDecision,transferPayload,cashierTerminal} from './branch-request-model';
 import {inventoryPosition} from './retail-availability';
 import {operationalClass,changeOperationalChannel,transferIsOperational} from './operational-stock';
 import {replenishmentSnapshot,assertPlanningGuard} from './replenishment-planning';
@@ -236,31 +237,12 @@ export class TransfersService {
  private async audit(tx:Prisma.TransactionClient,u:Principal,action:string,id:string,before:unknown,after:unknown){
   await tx.auditLog.create({data:{actorId:u.id,action,entityType:'StockTransfer',entityId:id,before:before as Prisma.InputJsonValue,after:after as Prisma.InputJsonValue}});
  }
- async create(dto:CreateTransferDto,u:Principal){
-  this.requireRole(u,'BRANCH_MANAGER','WAREHOUSE_MANAGER');
-
-  const isHQ=u.roles.includes('SUPER_ADMIN');
-
-  const ownsSource=u.locations.includes(dto.sourceId);
-
-  const ownsDestination=u.locations.includes(dto.destinationId);
-
-  const incomingBranchRequest=
-    !ownsSource &&
-    ownsDestination &&
-    u.roles.includes('BRANCH_MANAGER');
-
-  if(!isHQ && !ownsSource && !incomingBranchRequest){
-    throw new ForbiddenException(
-      'Transfer must involve an authorized source or assigned destination branch'
-    );
-  }
+ private validateRequestLines(dto:CreateTransferDto){
   if(dto.sourceId===dto.destinationId)throw new BadRequestException('Source and destination must differ');
   if(new Set(dto.items.map(i=>i.variantId.toLowerCase())).size!==dto.items.length)throw new BadRequestException('Duplicate variants');
   if(dto.items.some(i=>!Number.isSafeInteger(i.quantity)||i.quantity<1||i.quantity>2147483647))throw new BadRequestException('Invalid transfer quantity');
-  return this.retrySerializable(()=>this.db.$transaction(async tx=>{
-   const prior=await tx.integrationEvent.findUnique({where:{idempotencyKey:dto.idempotencyKey}});
-   if(prior){if(prior.source!=='TRANSFER_CREATE'||canonicalJson(prior.payload)!==canonicalJson(dto))throw new ConflictException('Idempotency key reused');return tx.stockTransfer.findUniqueOrThrow({where:{id:(prior.eventType)},include:{items:true}});}
+ }
+ private async validateNewTransfer(tx:Prisma.TransactionClient,dto:CreateTransferDto,u:Principal,isHQ:boolean,incomingBranchRequest:boolean){
    const locations=await tx.location.findMany({where:{id:{in:[dto.sourceId,dto.destinationId]},active:true}});
    if(locations.length!==2 || !locations.some(l=>l.id===dto.sourceId&&['WAREHOUSE','BRANCH'].includes(l.type)) || !locations.some(l=>l.id===dto.destinationId&&['BRANCH','ONLINE'].includes(l.type)))throw new BadRequestException('Only active warehouse/branch to branch/online transfers are supported');
    if(!isHQ && incomingBranchRequest &&
@@ -311,11 +293,67 @@ export class TransfersService {
      }
     }
    }
+   return {operational,cartonPlan};
+ }
+ async create(dto:CreateTransferDto,u:Principal,origin?:Origin){
+  this.requireRole(u,'BRANCH_MANAGER','WAREHOUSE_MANAGER');
+  if(!origin&&dto.idempotencyKey.startsWith('r22b:'))throw new BadRequestException('Reserved branch request key');
+  if(origin&&(!manager(u)||dto.idempotencyKey!==transferKey(origin.requestId)))throw new ForbiddenException('Branch request authorization required');
+
+  const isHQ=u.roles.includes('SUPER_ADMIN');
+
+  const ownsSource=u.locations.includes(dto.sourceId);
+
+  const ownsDestination=u.locations.includes(dto.destinationId);
+
+  const incomingBranchRequest=
+    !ownsSource &&
+    ownsDestination &&
+    u.roles.includes('BRANCH_MANAGER');
+
+  if(!isHQ && !ownsSource && !incomingBranchRequest){
+    throw new ForbiddenException(
+      'Transfer must involve an authorized source or assigned destination branch'
+    );
+  }
+  this.validateRequestLines(dto);
+  return this.retrySerializable(()=>this.db.$transaction(async tx=>{
+   let reviewed:DraftPayload|null=null;
+   if(origin){
+    await branch(tx,dto.destinationId,u);
+    await lockRequest(tx,origin.requestId);
+    if(origin.mode==='REVIEW'){
+     reviewed=await readDraft(tx,origin.requestId);
+     if(reviewed.requestedById===u.id||canonicalJson(reviewed.transfer)!==canonicalJson(dto))throw new ForbiddenException('Independent review and matching draft required');
+     const decision=await readDecision(tx,origin.requestId);
+     if(decision){
+      if(decision.decision!=='APPROVED'||!decision.transferId)throw new ConflictException('Request was rejected');
+      return tx.stockTransfer.findUniqueOrThrow({where:{id:decision.transferId},include:{items:true}});
+     }
+    }else if(await tx.integrationEvent.findUnique({where:{idempotencyKey:draftKey(origin.requestId)}})){
+     throw new ConflictException('Draft must be independently reviewed');
+    }
+   }
+   const prior=await tx.integrationEvent.findUnique({where:{idempotencyKey:dto.idempotencyKey}});
+   if(prior){
+    if(prior.source!=='TRANSFER_CREATE'||canonicalJson(prior.payload)!==canonicalJson(dto))throw new ConflictException('Idempotency key reused');
+    if(origin){
+     const evidence=await tx.auditLog.findFirst({where:{entityType:'StockTransfer',entityId:prior.eventType,action:'BRANCH_STOCK_REQUEST_DIRECT',actorId:u.id}});
+     if(origin.mode!=='DIRECT'||!evidence||canonicalJson(evidence.after)!==canonicalJson({requestId:origin.requestId,note:origin.note,requestedById:u.id}))throw new ConflictException('Branch request evidence does not match');
+    }
+    return tx.stockTransfer.findUniqueOrThrow({where:{id:prior.eventType},include:{items:true}});
+   }
+   const {operational,cartonPlan}=await this.validateNewTransfer(tx,dto,u,isHQ,incomingBranchRequest);
    const transfer=await tx.stockTransfer.create({data:{transferNumber:`TR-${randomUUID()}`,sourceId:dto.sourceId,destinationId:dto.destinationId,items:{create:dto.items.map(i=>({variantId:i.variantId,requestedQty:i.quantity}))}},include:{items:true}});
    await tx.integrationEvent.create({data:{source:'TRANSFER_CREATE',eventType:transfer.id,idempotencyKey:dto.idempotencyKey,payload:JSON.parse(JSON.stringify(dto)),processedAt:new Date()}});
    await this.audit(tx,u,'TRANSFER_REQUEST',transfer.id,{}, {status:'REQUESTED'});
    if(operational)await this.audit(tx,u,'TRANSFER_NON_TRADE_CREATED',transfer.id,{}, {stockChannel:'NON_TRADE'});
    if(cartonPlan)await this.audit(tx,u,'TRANSFER_CARTON_PLAN_CREATED',transfer.id,{},cartonPlan);
+   if(origin?.mode==='DIRECT')await this.audit(tx,u,'BRANCH_STOCK_REQUEST_DIRECT',transfer.id,{}, {requestId:origin.requestId,note:origin.note,requestedById:u.id});
+   if(origin?.mode==='REVIEW'&&reviewed){
+    await saveDecision(tx,reviewed,u,'APPROVED',origin.note,transfer.id);
+    await this.audit(tx,u,'BRANCH_STOCK_REQUEST_LINKED',transfer.id,{}, {requestId:reviewed.requestId,note:reviewed.note,requestedById:reviewed.requestedById,reviewedById:u.id});
+   }
    return transfer;
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
  }
@@ -662,6 +700,100 @@ export class TransfersService {
  ){
   return replenishmentSnapshot(this.db,u,warehouseId,days,search);
  }
+ async branchRequestContext(locationId:string,u:Principal){
+  const destination=await branch(this.db,locationId,u);
+  const [sources,variants,templates]=await Promise.all([
+   this.db.location.findMany({where:{active:true,id:{not:locationId},type:{in:['WAREHOUSE','BRANCH']}},select:{id:true,name:true,type:true},orderBy:{name:'asc'}}),
+   this.db.productVariant.findMany({where:{active:true,product:{active:true,enterpriseItemClass:{in:['FOOTWEAR','ACCESSORY','PACKAGING','CONSUMABLE','FIXED_ASSET']}}},
+    select:{id:true,sku:true,barcode:true,size:true,color:true,productId:true,product:{select:{title:true,enterpriseItemClass:true}}},
+    orderBy:{sku:'asc'},take:10001}),
+   this.cartonTemplates()
+  ]);
+  if(variants.length>10000)throw new ConflictException('Branch request catalog exceeds supported size; contact HQ');
+  return {destination,sources,variants:variants.map(v=>({id:v.id,sku:v.sku,barcode:v.barcode,size:v.size,color:v.color,
+   productId:v.productId,productTitle:v.product.title,itemClass:v.product.enterpriseItemClass})),templates,canReview:manager(u)};
+ }
+ async submitBranchRequest(d:BranchRequestDto,u:Principal){
+  d.requestId=d.requestId.toLowerCase();
+  const dto=transferPayload(d);
+  this.validateRequestLines(dto);
+  const note=(d.note||'').trim();
+  if(manager(u)){
+   return this.create(dto,u,{mode:'DIRECT',requestId:d.requestId,note});
+  }
+  if(!u.roles.includes('CASHIER'))throw new ForbiddenException('Cashier or branch manager required');
+  return this.retrySerializable(()=>this.db.$transaction(async tx=>{
+   await branch(tx,d.destinationId,u);
+   await lockRequest(tx,d.requestId);
+   const p:DraftPayload={requestId:d.requestId,requestedById:u.id,requestedBy:u.email,
+    deviceId:d.deviceId||null,shiftId:d.shiftId||null,note,destinationId:d.destinationId,transfer:dto};
+   const prior=await tx.integrationEvent.findUnique({where:{idempotencyKey:draftKey(d.requestId)}});
+   if(prior){
+    if(prior.source!==DRAFT||canonicalJson(prior.payload)!==canonicalJson(p))throw new ConflictException('Stock request identifier already used');
+    return {requestId:d.requestId,status:'PENDING_REVIEW',decision:await readDecision(tx,d.requestId)};
+   }
+   if(await tx.integrationEvent.findUnique({where:{idempotencyKey:transferKey(d.requestId)}}))throw new ConflictException('Stock request identifier already used');
+   await cashierTerminal(tx,d,u);
+   await this.validateNewTransfer(tx,dto,u,false,true);
+   await tx.integrationEvent.create({data:{source:DRAFT,eventType:d.requestId,idempotencyKey:draftKey(d.requestId),payload:json(p),processedAt:new Date()}});
+   await tx.auditLog.create({data:{actorId:u.id,action:'BRANCH_STOCK_REQUEST_SUBMITTED',entityType:'BranchStockRequest',entityId:d.requestId,before:json({}),after:json(p)}});
+   return {requestId:d.requestId,status:'PENDING_REVIEW'};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,maxWait:10000,timeout:30000}));
+ }
+ async reviewBranchRequest(d:BranchReviewDto,u:Principal){
+  d.requestId=d.requestId.toLowerCase();
+  if(!manager(u))throw new ForbiddenException('Branch manager required');
+  const reason=d.reason.trim();
+  if(reason.length<5)throw new BadRequestException('Enter a specific decision reason');
+  const draft=await readDraft(this.db,d.requestId);
+  await branch(this.db,draft.destinationId,u);
+  if(draft.requestedById===u.id)throw new ForbiddenException('A different manager must review this request');
+  if(d.decision==='APPROVED'){
+   return this.create(draft.transfer,u,{mode:'REVIEW',requestId:d.requestId,note:reason});
+  }
+  return this.retrySerializable(()=>this.db.$transaction(async tx=>{
+   await lockRequest(tx,d.requestId);
+   const current=await readDraft(tx,d.requestId);
+   await branch(tx,current.destinationId,u);
+   if(current.requestedById===u.id)throw new ForbiddenException('A different manager must review this request');
+   const prior=await readDecision(tx,d.requestId);
+   if(prior){
+    if(prior.decision==='REJECTED')return prior;
+    throw new ConflictException('Request has already been converted to a transfer');
+   }
+   return saveDecision(tx,current,u,'REJECTED',reason,null);
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,maxWait:10000,timeout:30000}));
+ }
+ async branchRequestHistory(locationId:string,u:Principal,offsetRaw?:string){
+  const offset=Number(offsetRaw||0);
+  if(!Number.isSafeInteger(offset)||offset<0||offset>100000)throw new BadRequestException('Invalid history offset');
+  return this.db.$transaction(async tx=>{
+   await branch(tx,locationId,u);
+   const canReview=manager(u);
+   const records=await tx.integrationEvent.findMany({where:{source:DRAFT,AND:[
+    {payload:{path:['destinationId'],equals:locationId}},
+    ...(canReview?[]:[{payload:{path:['requestedById'],equals:u.id}}])
+   ]},orderBy:[{createdAt:'desc'},{id:'desc'}],skip:offset,take:51});
+   const drafts=records.slice(0,50).map(r=>({createdAt:r.createdAt,request:r.payload as unknown as DraftPayload}));
+   const decisions=await tx.integrationEvent.findMany({where:{source:DECISION,idempotencyKey:{in:drafts.map(r=>decisionKey(r.request.requestId))}}});
+   const byRequest=new Map(decisions.map(r=>[r.eventType,r.payload as unknown as {decision:string;transferId:string|null;reason:string}]));
+   const linkedIds=decisions.map(r=>(r.payload as unknown as {transferId:string|null}).transferId).filter((id):id is string=>Boolean(id));
+   const linked=await tx.stockTransfer.findMany({where:{id:{in:linkedIds},destinationId:locationId},select:{id:true,transferNumber:true,status:true}});
+   const byTransfer=new Map(linked.map(t=>[t.id,t]));
+   const draftVariants=await tx.productVariant.findMany({where:{id:{in:[...new Set(drafts.flatMap(r=>r.request.transfer.items.map(i=>i.variantId)))]}},select:{id:true,sku:true,size:true,color:true,product:{select:{title:true}}}});
+   const variantMap=new Map(draftVariants.map(v=>[v.id,v]));
+   const transferRows=canReview?await tx.stockTransfer.findMany({where:{destinationId:locationId},orderBy:[{createdAt:'desc'},{id:'desc'}],skip:offset,take:51,
+    select:{id:true,transferNumber:true,status:true,createdAt:true,source:{select:{name:true}},items:{select:{requestedQty:true,receivedQty:true,damagedQty:true,shortageQty:true,variant:{select:{sku:true,size:true,color:true,product:{select:{title:true}}}}}}}}):[];
+   const evidence=await tx.auditLog.findMany({where:{entityType:'StockTransfer',entityId:{in:transferRows.slice(0,50).map(t=>t.id)},action:{in:['TRANSFER_NON_TRADE_CREATED','BRANCH_STOCK_REQUEST_DIRECT','BRANCH_STOCK_REQUEST_LINKED']}},select:{entityId:true,action:true,after:true}});
+   return {drafts:drafts.map(r=>{
+    const decision=byRequest.get(r.request.requestId)||null;
+    const transfer=decision?.transferId?byTransfer.get(decision.transferId)||null:null;
+    return {...r,decision,transfer,items:r.request.transfer.items.map(i=>({...i,variant:variantMap.get(i.variantId)||null}))};
+   }),transfers:transferRows.slice(0,50).map(t=>({...t,stockChannel:evidence.some(e=>e.entityId===t.id&&e.action==='TRANSFER_NON_TRADE_CREATED')?'NON_TRADE':'RETAIL',
+    origin:evidence.find(e=>e.entityId===t.id&&['BRANCH_STOCK_REQUEST_DIRECT','BRANCH_STOCK_REQUEST_LINKED'].includes(e.action))?.after||null})),
+    hasMore:records.length>50||transferRows.length>50};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:30000});
+ }
  async cartonTemplates(){
   // Packing definitions only: no supplier rates, commercial contracts or stock balances.
   const rows=await this.db.enterpriseAssortment.findMany({
@@ -712,6 +844,14 @@ export class TransfersController {
   return this.svc.replenishmentPlanning(u,warehouseId,days,search);
  }
  @Get('carton-templates') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') cartonTemplates(){return this.svc.cartonTemplates();}
+ @Get('branch-request-context') @Roles('SUPER_ADMIN','BRANCH_MANAGER','CASHIER')
+ branchRequestContext(@Query('locationId') locationId:string,@CurrentUser() u:Principal){return this.svc.branchRequestContext(locationId,u);}
+ @Get('branch-request-history') @Roles('SUPER_ADMIN','BRANCH_MANAGER','CASHIER')
+ branchRequestHistory(@Query('locationId') locationId:string,@Query('offset') offset:string,@CurrentUser() u:Principal){return this.svc.branchRequestHistory(locationId,u,offset);}
+ @Post('branch-request-submit') @Roles('SUPER_ADMIN','BRANCH_MANAGER','CASHIER')
+ submitBranchRequest(@Body() d:BranchRequestDto,@CurrentUser() u:Principal){return this.svc.submitBranchRequest(d,u);}
+ @Post('branch-request-review') @Roles('SUPER_ADMIN','BRANCH_MANAGER')
+ reviewBranchRequest(@Body() d:BranchReviewDto,@CurrentUser() u:Principal){return this.svc.reviewBranchRequest(d,u);}
  @Get(':id') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') get(@Param('id') id:string,@CurrentUser() u:Principal){return this.svc.get(id,u);}
  @Post(':id/approve') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') approve(@Param('id') id:string,@Body() dto:ActionDto,@CurrentUser() u:Principal){return this.svc.approve(id,dto,u);}
  @Post(':id/dispatch') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') dispatch(@Param('id') id:string,@Body() dto:TransferDispatchDto,@CurrentUser() u:Principal){return this.svc.dispatch(id,dto,u);}

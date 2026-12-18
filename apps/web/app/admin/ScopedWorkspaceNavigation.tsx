@@ -30,6 +30,7 @@ export const WAREHOUSE_TABS=[
 
 export const BRANCH_TABS=[
  'Branch stock',
+ 'Stock requests',
  'Transfers',
  'Stock counts',
  'Count history',
