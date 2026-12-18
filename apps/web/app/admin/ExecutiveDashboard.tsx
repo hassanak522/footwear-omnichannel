@@ -161,13 +161,22 @@ function Tile({
 }
 
 function Section({
- title,description,children,actions
+ title,description,children,actions,expanded=false
 }:{
  title:string;
  description?:string;
  children:ReactNode;
  actions?:ReactNode;
+ expanded?:boolean;
 }){
+ if(!expanded)return <details style={styles.panel} className="wf-r21-report">
+  <summary>{title}</summary>
+  <div className="wf-r21-report-body">
+   {description&&<p style={styles.muted}>{description}</p>}
+   {actions&&<div style={{marginBottom:12}}>{actions}</div>}
+   {children}
+  </div>
+ </details>;
 
  return <section style={styles.panel}>
   <div style={{
@@ -545,6 +554,8 @@ export default function ExecutiveDashboard({
    .toLowerCase().includes(branchSearch.toLowerCase())
  );
 
+ const rankedBranches=[...branches].sort((a,b)=>Number(b.gross||0)-Number(a.gross||0));
+ const branchMax=Math.max(1,...rankedBranches.map(row=>available(row.gross)?Number(row.gross):0));
  const busy=main.loading||finance.loading||governance.loading;
 
  const jump=(tab:string,label:string)=>
@@ -558,8 +569,8 @@ export default function ExecutiveDashboard({
  return <div style={{minWidth:0}}>
 
   <Section
-   title="Consolidated business overview"
-   description="Enterprise sales, inventory, purchasing, finance and workforce"
+   expanded
+   title="Reporting period"
    actions={<button type="button" className="secondary"
     disabled={busy}
     onClick={()=>setRevision(value=>value+1)}>
@@ -590,6 +601,7 @@ export default function ExecutiveDashboard({
 
    </div>
 
+   <details className="wf-r21-date-range"><summary>Custom date range</summary>
    <div style={{
     ...styles.grid,
     alignItems:'end',
@@ -620,6 +632,7 @@ export default function ExecutiveDashboard({
      Apply period
     </button>
    </div>
+   </details>
 
    {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
 
@@ -649,6 +662,225 @@ export default function ExecutiveDashboard({
 
   </Section>
 
+
+  <Section expanded title="Business at a glance">
+   <div className="wf-r21-kpi-grid">
+
+    <Tile label="Retail POS gross sales"
+     value={money(retail?.gross)}
+     note={delta(retail?.gross,retail?.previousGross)}/>
+
+    <Tile label="Wholesale invoiced gross"
+     value={money(wholesale?.gross)}
+     note={delta(wholesale?.gross,wholesale?.previousGross)}/>
+
+    <Tile label="Posted net revenue"
+     value={money(pnl?.netRevenue)}
+     note="Selected period"/>
+
+    <Tile label="Posted net profit"
+     value={money(pnl?.netProfit)}
+     note="Selected period"/>
+
+    <Tile label="Recorded inventory value"
+     value={money(valuation?.recordedValue)}
+     note="Current recorded valuation"/>
+
+    <Tile label="Mapped cash and bank"
+     value={
+      cash?.available&&available(cash.cash)&&available(cash.bank)
+       ?money(Number(cash.cash)+Number(cash.bank))
+       :'Unavailable'
+     }
+     note="Current posted balances"/>
+
+    <Tile label="Wholesale receivables"
+     value={
+      receivables?.reconciled
+       ?money(receivables.outstanding)
+       :'Unavailable'
+     }
+     note="Current outstanding"/>
+
+    <Tile label="Recognized supplier payables"
+     value={money(payables?.outstanding)}
+     note="Current recognized liabilities"/>
+
+   </div>
+
+   <p style={styles.muted}>
+    Sales sources use gross transaction totals; posted financial figures
+    use accounting journals. They are not interchangeable.
+   </p>
+
+   {finance.error&&<Status>
+    Posted financial statements unavailable: {finance.error}
+   </Status>}
+
+   {!finance.loading&&finance.value&&<Status>
+    {pnl
+     ?'Posted financial figures are provisional, not certified financial statements.'
+     :'Profit and loss is withheld because accounting requirements are not satisfied.'}
+
+    {readiness?.blockers?.length>0&&<>
+     {' '+readiness.blockers.length} accounting readiness conditions.
+     {' '}
+     <LinkTo label="Financial statements" href="/admin/financial-statements"/>.
+    </>}
+   </Status>}
+
+   {receivables&&!receivables.reconciled&&<Status>
+    Wholesale receivable totals withheld: settlement evidence does not reconcile.
+   </Status>}
+
+   {cash&&!cash.available&&<Status>
+    {cash.reason}. Cash and bank balances are withheld.
+   </Status>}
+
+   {Number(valuation?.unreconciledRows)>0&&<Status>
+    Recorded inventory value is not fully reconciled.
+   </Status>}
+
+   {workforce?.payroll&&!workforce.payroll.reconciled&&<Status>
+    Payroll evidence requires reconciliation.
+   </Status>}
+
+  </Section>
+
+  <Section expanded
+   title="Needs attention"
+   actions={jump('Attention','All operational priorities')}
+  >
+
+   {governance.loading&&<p role="status">
+    Loading governance controls...
+   </p>}
+
+   {governance.error&&<Status>
+    Governance source unavailable: {governance.error}
+   </Status>}
+
+   <div className="wf-r21-priorities">
+    {[
+     {
+      label:'Unresolved payment exceptions',
+      value:controls?.payments?.unresolved,
+      href:'/admin/payment-reconciliation'
+     },
+     {
+      label:'POS stock conflicts',
+      value:controls?.inventory?.stockConflicts,
+      tab:'Stock'
+     },
+     {
+      label:'Overdue issued purchase orders',
+      value:procurement?.overdueOrders,
+      href:'/procurement'
+     },
+     {
+      label:'Pending branch replenishment requests',
+      value:operations?.pendingBranchRequests,
+      tab:'Replenishment planner'
+     },
+     {
+      label:'Open physical stock counts',
+      value:operations?.openPhysicalCounts,
+      tab:'Count history'
+     }
+    ].map(item=><div className="wf-r21-priority" key={item.label}>
+
+      <span>{item.label}</span>
+
+      <strong className={
+       available(item.value)&&Number(item.value)>0
+        ?'wf-r21-alert-count':''
+      }>{number(item.value)}</strong>
+
+      {item.href
+       ?<LinkTo label="Open" href={item.href}/>
+       :item.tab?jump(item.tab,'Open'):null}
+
+     </div>)}
+   </div>
+
+  </Section>
+
+  <div style={styles.columns}>
+
+   <Section expanded title="Sales trend"
+    description="Daily results, grouped by month for periods longer than 31 days">
+
+    {retail&&wholesale
+     ?<SalesTrend range={range}
+       retail={retail}
+       wholesale={wholesale}/>
+     :<p style={styles.muted}>
+       Both sales sources must be available to compare channels.
+      </p>}
+
+   </Section>
+
+   <Section
+    expanded
+    title="Branch sales performance"
+    description="Gross accepted POS sales by location"
+   >
+
+    <input
+     aria-label="Filter branches"
+     placeholder="Find branch"
+     value={branchSearch}
+     onChange={e=>setBranchSearch(e.target.value)}
+    />
+
+    <div className="wf-r21-branches">
+
+     {!retail&&<p style={styles.muted}>
+      Branch sales source unavailable.
+     </p>}
+
+     {retail&&!rankedBranches.length&&<p style={styles.muted}>
+      No matching branch records.
+     </p>}
+
+     {rankedBranches.slice(0,6).map((row,index)=><div
+      key={String(row.code||row.name)+'-'+index}
+     >
+      <div className="wf-r21-branch-label">
+       <span>{row.name}{row.active?'':' (inactive)'}</span>
+       <strong>{money(row.gross)}</strong>
+      </div>
+
+      <div className="wf-r21-bar-track">
+       <div style={{
+        width:(available(row.gross)
+         ?Math.max(0,Number(row.gross)/branchMax*100)
+         :0)+'%'
+       }}/>
+      </div>
+
+     </div>)}
+    </div>
+
+    <details className="wf-r21-date-range">
+     <summary>All matching branches ({branches.length})</summary>
+     <Table
+      headers={['Location','Transactions','Gross sales']}
+      rows={branches.map(row=>[
+       row.name+(row.active?'':' (inactive)'),
+       number(row.transactions),
+       money(row.gross)
+      ])}
+     />
+    </details>
+
+   </Section>
+
+  </div>
+
+  <details className="wf-r21-detail-reports" style={styles.panel}>
+   <summary>Detailed business reports</summary>
+   <div className="wf-r21-report-body">
   <Section
    title="Commercial performance"
    description="Recorded sales activity for the selected period"
@@ -693,46 +925,6 @@ export default function ExecutiveDashboard({
    </p>
 
   </Section>
-
-  <div style={styles.columns}>
-
-   <Section title="Sales trend"
-    description="Daily results, grouped by month for periods longer than 31 days">
-
-    {retail&&wholesale
-     ?<SalesTrend range={range}
-       retail={retail}
-       wholesale={wholesale}/>
-     :<p style={styles.muted}>
-       Both sales sources must be available to compare channels.
-      </p>}
-
-   </Section>
-
-   <Section
-    title="Branch sales performance"
-    description="Gross accepted POS sales by location"
-   >
-
-    <input
-     aria-label="Filter branches"
-     placeholder="Find branch"
-     value={branchSearch}
-     onChange={e=>setBranchSearch(e.target.value)}
-    />
-
-    <Table
-     headers={['Location','Transactions','Gross sales']}
-     rows={branches.map(row=>[
-      row.name+(row.active?'':' (inactive)'),
-      number(row.transactions),
-      money(row.gross)
-     ])}
-    />
-
-   </Section>
-
-  </div>
 
   <Section
    title="Financial performance"
@@ -1132,7 +1324,7 @@ export default function ExecutiveDashboard({
    </Section>
 
    <Section
-    title="Operational priorities"
+    title="Operational control detail"
     description="Open exceptions and administrative workload"
     actions={jump('Attention','Operational priorities')}
    >
@@ -1222,6 +1414,9 @@ export default function ExecutiveDashboard({
    </p>
 
   </Section>
+
+   </div>
+  </details>
 
   <p style={{...styles.muted,textAlign:'center'}}>
    Read-only enterprise overview. Source sections are reconciled

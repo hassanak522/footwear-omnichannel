@@ -2,13 +2,12 @@
 'use client';
 
 import {useEffect,useState} from 'react';
-import Link from 'next/link';
+import CompactWorkspaceNavigation from './admin/CompactWorkspaceNavigation';
 
 import {
  HQ_GROUPS as groups,
  Icon,
- routeGroup,
- workspaceHref
+ routeGroup
 } from './admin/EnterpriseNavigationModel';
 
 import './admin/enterprise-workspace.css';
@@ -34,8 +33,7 @@ export default function EnterprisePortalNavigation({
 
   if(group){
    setExpanded(previous=>
-    previous.includes(group.id)
-     ?previous:[...previous,group.id]
+    [group.id]
    );
   }
  },[pathname]);
@@ -279,7 +277,7 @@ export default function EnterprisePortalNavigation({
        onClick={()=>setExpanded(previous=>
         previous.includes(group.id)
          ?previous.filter(id=>id!==group.id)
-         :[...previous,group.id]
+         :[group.id]
        )}
       >
 
@@ -301,28 +299,8 @@ export default function EnterprisePortalNavigation({
       {expandedGroup&&
        <div className="wf-submenu">
 
-        {group.entries.map(entry=>{
-
-         const href=entry.href||
-          workspaceHref(entry.tab||'Overview');
-
-         const selected=entry.href===pathname;
-
-         return <Link
-          key={href}
-          href={href}
-          prefetch={false}
-          aria-current={selected?'page':undefined}
-          className={
-           'wf-submenu-entry'+
-           (selected?' wf-selected':'')
-          }
-          onClick={()=>setOpen(false)}
-         >
-          {entry.label}
-         </Link>;
-
-        })}
+        <CompactWorkspaceNavigation group={group} activeKey={pathname}
+         onHref={()=>setOpen(false)}/>
 
        </div>
       }

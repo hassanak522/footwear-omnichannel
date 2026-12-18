@@ -1785,3 +1785,171 @@
  }
 
 }
+
+
+/* R21-A compact navigation and executive overview */
+
+.wf-r21-clusters {
+ display:flex;
+ flex-direction:column;
+ gap:3px;
+}
+
+.wf-r21-cluster-row {
+ display:flex;
+ align-items:center;
+ gap:2px;
+ min-width:0;
+}
+
+.wf-r21-cluster-row .wf-submenu-entry {
+ flex:1;
+ min-width:0;
+ width:auto;
+}
+
+.wf-shell .wf-r21-more {
+ flex:0 0 25px;
+ width:25px;
+ height:28px;
+ display:grid;
+ place-items:center;
+ padding:0;
+ margin:0;
+ border:0;
+ border-radius:5px;
+ background:transparent;
+ color:#aabbd0;
+ box-shadow:none;
+ cursor:pointer;
+}
+
+.wf-shell .wf-r21-more:hover,
+.wf-shell .wf-r21-more:focus-visible {
+ color:#fff;
+ background:#ffffff15;
+}
+
+.wf-r21-more svg {
+ width:14px;
+ height:14px;
+ transition:transform .15s;
+}
+
+.wf-r21-more-open svg {
+ transform:rotate(90deg);
+}
+
+.wf-r21-related {
+ margin:2px 0 5px 9px;
+ padding-left:7px;
+ border-left:1px solid #ffffff25;
+}
+
+.wf-r21-related .wf-submenu-entry {
+ font-size:11px;
+ padding:6px 8px;
+}
+
+.wf-r21-kpi-grid {
+ display:grid;
+ grid-template-columns:repeat(4,minmax(0,1fr));
+ gap:12px;
+}
+
+.wf-r21-report summary,
+.wf-r21-detail-reports>summary {
+ cursor:pointer;
+ color:#104c72;
+ font-size:16px;
+ font-weight:650;
+}
+
+.wf-r21-report-body {
+ padding-top:14px;
+ min-width:0;
+}
+
+.wf-r21-date-range {
+ margin:12px 0;
+}
+
+.wf-r21-date-range>summary {
+ cursor:pointer;
+ color:#104c72;
+ font-size:13px;
+ font-weight:600;
+}
+
+.wf-r21-priorities {
+ display:grid;
+ gap:0;
+}
+
+.wf-r21-priority {
+ display:grid;
+ grid-template-columns:minmax(0,1fr) auto 66px;
+ align-items:center;
+ gap:12px;
+ padding:11px 0;
+ border-bottom:1px solid #e2e8f0;
+ font-size:13px;
+}
+
+.wf-r21-priority:last-child {
+ border-bottom:0;
+}
+
+.wf-r21-alert-count {
+ color:#92400e;
+}
+
+.wf-r21-branches {
+ display:grid;
+ gap:12px;
+ margin-top:16px;
+}
+
+.wf-r21-branch-label {
+ display:flex;
+ justify-content:space-between;
+ flex-wrap:wrap;
+ gap:6px;
+ font-size:12px;
+ margin-bottom:4px;
+}
+
+.wf-r21-bar-track {
+ height:9px;
+ background:#e2e8f0;
+ border-radius:4px;
+ overflow:hidden;
+}
+
+.wf-r21-bar-track>div {
+ height:100%;
+ background:#0f766e;
+ border-radius:4px;
+}
+
+@media(max-width:1150px){
+ .wf-r21-kpi-grid {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+ }
+}
+
+@media(max-width:580px){
+ .wf-r21-kpi-grid {
+  grid-template-columns:1fr;
+ }
+
+ .wf-r21-priority {
+  grid-template-columns:minmax(0,1fr) auto;
+ }
+
+ .wf-r21-priority>button,
+ .wf-r21-priority>a {
+  grid-column:1/-1;
+  justify-self:start;
+ }
+}

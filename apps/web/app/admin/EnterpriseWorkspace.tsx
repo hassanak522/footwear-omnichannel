@@ -18,6 +18,7 @@ import {
 } from './EnterpriseNavigationModel';
 import type {Entry} from './EnterpriseNavigationModel';
 import {useScopedNavigation} from './ScopedWorkspaceNavigation';
+import CompactWorkspaceNavigation from './CompactWorkspaceNavigation';
 import './enterprise-workspace.css';
 import {LoadingState} from './EnterpriseDesign';
 import {RecordDrawer} from './EnterpriseProductivity';
@@ -337,9 +338,9 @@ export default function EnterpriseWorkspace({
 
   if(activeGroup){
    setExpanded(current=>
-    current.includes(activeGroup.id)
+    current.length===1&&current[0]===activeGroup.id
      ?current
-     :[...current,activeGroup.id]
+     :[activeGroup.id]
    );
   }
 
@@ -491,7 +492,7 @@ export default function EnterpriseWorkspace({
    setCollapsed(false);
 
    setExpanded(current=>
-    current.includes(id)?current:[...current,id]
+    [id]
    );
 
    return;
@@ -501,7 +502,7 @@ export default function EnterpriseWorkspace({
   setExpanded(current=>
    current.includes(id)
     ?current.filter(value=>value!==id)
-    :[...current,id]
+    :[id]
   );
 
  }
@@ -569,7 +570,10 @@ export default function EnterpriseWorkspace({
       {open&&!collapsed&&
        <div className="wf-submenu">
 
-        {group.entries.map(entry=>
+        {isHQ?<CompactWorkspaceNavigation
+         group={group} activeKey={tab} onTab={navigate}
+         onHref={()=>setMobileOpen(false)}
+        />:group.entries.map(entry=>
 
          entry.href?
 
@@ -993,15 +997,11 @@ export default function EnterpriseWorkspace({
 
       <h1>{activeEntry?.label||workspace}</h1>
 
-      <p>
-       {activeGroup?.title||'Business operations'}
-       {' / '}
-       {workspace}
-      </p>
+      {!isHQ&&<p>{workspace}</p>}
 
      </div>
 
-     <button
+     {!isHQ&&<button
       type="button"
       className="wf-refresh-button"
       disabled={busy||(!isHQ&&scoped.pending)}
@@ -1019,7 +1019,7 @@ export default function EnterpriseWorkspace({
        :tabs.length
         ?'Refresh data'
         :'Refresh access'}
-     </button>
+     </button>}
 
     </div>
 

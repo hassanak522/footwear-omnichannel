@@ -119,8 +119,7 @@ export const GROUPS:Group[]=[
   icon:'wholesale',
   entries:[
    linkEntry('Wholesale operations','/wholesale','HQ',
-    'customers quotations orders delivery collections'),
-   linkEntry('Commercial settlements','/admin/commercial-settlements')
+    'customers quotations orders delivery collections')
   ]
  },
 
@@ -141,6 +140,7 @@ export const GROUPS:Group[]=[
    linkEntry('Retail finance cases','/admin/retail-finance/cases'),
    linkEntry('Historical retail finance','/admin/retail-finance/historical'),
    linkEntry('Finance operations','/admin/finance-operations'),
+   linkEntry('Commercial settlements','/admin/commercial-settlements'),
    linkEntry('Finance casework','/admin/finance-casework'),
    linkEntry('Customer finance','/admin/customer-finance'),
    linkEntry('Inventory costing','/admin/inventory-costing'),
