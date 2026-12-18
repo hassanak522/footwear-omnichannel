@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { Controller, Get, Post, Query, UseGuards, BadRequestException } from '@nestjs/common';
 import { IsDateString, IsOptional, IsUUID } from 'class-validator';
 import { Db } from './db';
+import { businessOverview } from './business-overview';
 import { JwtAuthGuard, Roles, RolesGuard } from './auth';
 
 class PeriodQuery {
@@ -27,6 +28,46 @@ export class HqController {
   if (!(from < to) || to.getTime() - from.getTime() > 366 * 86400000) throw new BadRequestException('Invalid period (maximum 366 days; to is exclusive)');
   return { from, to };
  }
+ @Get('business-overview')
+ async businessOverview(@Query() q:PeriodQuery){
+
+  if(q.locationId){
+   throw new BadRequestException(
+    'Business overview uses enterprise-wide scope'
+   );
+  }
+
+  const now=new Date();
+
+  const defaultTo=new Date(Date.UTC(
+   now.getUTCFullYear(),
+   now.getUTCMonth(),
+   now.getUTCDate()+1
+  ));
+
+  const defaultFrom=new Date(
+   defaultTo.getTime()-30*86400000
+  );
+
+  const {from,to}=this.period({
+   from:q.from??defaultFrom.toISOString(),
+   to:q.to??defaultTo.toISOString()
+  });
+
+  if(
+   from.toISOString().slice(11)!=='00:00:00.000Z'||
+   to.toISOString().slice(11)!=='00:00:00.000Z'||
+   to.getTime()>defaultTo.getTime()
+  ){
+
+   throw new BadRequestException(
+    'Business overview requires valid UTC calendar dates'
+   );
+  }
+
+  return businessOverview(this.db,from,to);
+ }
+
  @Get('overview')
  async overview(@Query() q: PeriodQuery) {
   const {from,to}=this.period(q);

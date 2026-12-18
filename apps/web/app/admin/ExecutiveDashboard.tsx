@@ -1,496 +1,1232 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import {useEffect,useMemo,useState} from 'react';
+import type {ReactNode} from 'react';
 
-type Any = Record<string, any>;
+type Row=Record<string,any>;
 
-type DashboardData = {
-  overview: Any;
-  sales: Any;
-  attention: Any;
-  controls: Any;
+type Range={
+ from:string;
+ through:string;
 };
 
-const money = (value: unknown) => {
-  const amount = Number(value ?? 0);
-
-  if (!Number.isFinite(amount)) return 'Unavailable';
-
-  return 'PKR ' + amount.toLocaleString('en-PK', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
+type Result={
+ loading:boolean;
+ value:Row|null;
+ error:string;
 };
 
-const number = (value: unknown) =>
-  Number(value ?? 0).toLocaleString('en-PK');
+const day=86400000;
 
-const card: React.CSSProperties = {
-  background: '#ffffff',
-  border: '1px solid #dbe3ed',
-  borderRadius: 12,
-  padding: 18
-};
-
-const grid: React.CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))',
-  gap: 14,
-  marginBottom: 20
-};
-
-export default function ExecutiveDashboard() {
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [updated, setUpdated] = useState('');
-
-  async function load() {
-    setLoading(true);
-    setError('');
-
-    try {
-      const paths = [
-        '/api/v1/hq/overview',
-        '/api/v1/hq/sales-analytics',
-        '/api/v1/hq/attention',
-        '/api/v1/hq/operational-control-summary'
-      ];
-
-      const responses = await Promise.all(
-        paths.map(path =>
-          fetch(path, {
-            credentials: 'same-origin',
-            cache: 'no-store'
-          })
-        )
-      );
-
-      for (let i = 0; i < responses.length; i++) {
-        if (!responses[i].ok) {
-          throw new Error(
-            paths[i] + ' returned HTTP ' + responses[i].status
-          );
-        }
-      }
-
-      const results = await Promise.all(
-        responses.map(response => response.json())
-      );
-
-      setData({
-        overview: results[0],
-        sales: results[1],
-        attention: results[2],
-        controls: results[3]
-      });
-
-      setUpdated(new Date().toLocaleString());
-    } catch (e) {
-      setError(
-        e instanceof Error ? e.message : 'Unable to load dashboard'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    void load();
-  }, []);
-
-  const locations: Any[] = Array.isArray(data?.overview?.locations)
-    ? data!.overview.locations
-    : [];
-
-  const branchNames = new Map(
-    locations.map(location => [
-      location.id,
-      location.name || location.code || location.id
-    ])
-  );
-
-  const rows: Any[] = Array.isArray(data?.sales?.byLocation)
-    ? data!.sales.byLocation
-    : [];
-
-  const branches = rows
-    .map(row => ({
-      locationId: String(row.locationId ?? ''),
-      name: branchNames.get(row.locationId) || String(row.locationId ?? ''),
-      grossNumber: Number(row.gross ?? 0),
-      acceptedSales: Number(row.acceptedSales ?? 0)
-    }))
-    .sort((a, b) => b.grossNumber - a.grossNumber);
-
-  const maxSales = Math.max(
-    1,
-    ...branches.map(branch => branch.grossNumber)
-  );
-
-  const alerts = [
-    {
-      label: 'Low availability',
-      count: data?.controls?.inventory?.lowAvailability ?? 0,
-      href: '/admin'
-    },
-    {
-      label: 'Open POS shifts',
-      count: data?.controls?.shifts?.open ?? 0,
-      href: '/admin'
-    },
-    {
-      label: 'POS stock conflicts',
-      count: data?.controls?.inventory?.stockConflicts ?? 0,
-      href: '/admin'
-    },
-    {
-      label: 'In-transit transfers',
-      count: data?.controls?.transfers?.inTransit ?? 0,
-      href: '/admin'
-    }
-  ];
-
-  return (
-    <section style={{ margin: '24px 0' }}>
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: 12,
-        marginBottom: 18
-      }}>
-        <div>
-          <h2 style={{ color: '#104c72', margin: 0 }}>
-            Executive Operations Dashboard
-          </h2>
-          <p style={{ color: '#64748b', margin: '6px 0' }}>
-            Consolidated retail performance and operational visibility
-          </p>
-        </div>
-
-        <button
-          type="button"
-          className="secondary"
-          disabled={loading}
-          onClick={() => void load()}
-        >
-          {loading ? 'Loading...' : 'Refresh executive data'}
-        </button>
-      </div>
-
-      {error && (
-        <div role="alert" style={{
-          ...card,
-          borderColor: '#ef3321',
-          marginBottom: 16
-        }}>
-          <strong>Dashboard data unavailable</strong>
-          <p>{error}</p>
-          <p style={{ fontSize: 12, color: '#64748b' }}>
-            Existing HQ functions remain available.
-          </p>
-        </div>
-      )}
-
-      {!data && loading && <p>Loading executive dashboard...</p>}
-
-      {data && (
-        <>
-          <div style={grid}>
-            {[
-              {
-                label: 'Accepted POS sales',
-                value: number(data.overview.pos?.acceptedSales)
-              },
-              {
-                label: 'Gross accepted sales',
-                value: money(data.overview.pos?.grossAcceptedSales)
-              },
-              {
-                label: 'Available stock units',
-                value: number(data.overview.stock?.available)
-              },
-              {
-                label: 'Active locations',
-                value: number(
-                  locations.filter(location => location.active).length
-                )
-              }
-            ].map(item => (
-              <div key={item.label} style={card}>
-                <div style={{ color: '#64748b', fontSize: 13 }}>
-                  {item.label}
-                </div>
-                <div style={{
-                  color: '#104c72',
-                  fontSize: 23,
-                  fontWeight: 700,
-                  marginTop: 10,
-                  overflowWrap: 'anywhere'
-                }}>
-                  {item.value}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))',
-            gap: 18
-          }}>
-            <div style={card}>
-              <h3 style={{ color: '#104c72', marginTop: 0 }}>
-                Sales by Location
-              </h3>
-
-              {branches.length === 0 && (
-                <p style={{ color: '#64748b' }}>
-                  No POS sales found for the reporting period.
-                </p>
-              )}
-
-              {branches.map(branch => (
-                <div key={branch.locationId} style={{
-                  marginBottom: 18
-                }}>
-                  <div style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 8,
-                    fontSize: 13,
-                    marginBottom: 7
-                  }}>
-                    <strong>{branch.name}</strong>
-                    <span>{money(branch.grossNumber)}</span>
-                  </div>
-
-                  <div style={{
-                    height: 10,
-                    background: '#eaf4fb',
-                    borderRadius: 8,
-                    overflow: 'hidden'
-                  }}>
-                    <div style={{
-                      height: '100%',
-                      width: Math.max(
-                        0,
-                        Math.min(
-                          100,
-                          (branch.grossNumber / maxSales) * 100
-                        )
-                      ) + '%',
-                      background: '#104c72',
-                      borderRadius: 8
-                    }} />
-                  </div>
-
-                  <div style={{
-                    fontSize: 12,
-                    color: '#64748b',
-                    marginTop: 5
-                  }}>
-                    {number(branch.acceptedSales)} accepted sales
-                  </div>
-                </div>
-              ))}
-
-              {data.sales.truncated && (
-                <p role="alert" style={{ color: '#b45309' }}>
-                  Sales analytics returned incomplete results.
-                  Branch comparisons may be incomplete.
-                </p>
-              )}
-            </div>
-
-            <div style={card}>
-              <h3 style={{ color: '#104c72', marginTop: 0 }}>
-                Operational Attention
-              </h3>
-
-              {alerts.map(alert => (
-                <div key={alert.label} style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '12px 0',
-                  borderBottom: '1px solid #e2e8f0',
-                  gap: 10
-                }}>
-                  <span>{alert.label}</span>
-                  <strong style={{
-                    color: alert.count > 0 ? '#ef3321' : '#104c72',
-                    fontSize: 20
-                  }}>
-                    {number(alert.count)}
-                  </strong>
-                </div>
-              ))}
-
-              <p style={{
-                fontSize: 12,
-                color: '#64748b',
-                marginTop: 14
-              }}>
-                Alert counts use complete database aggregations.
-                Individual attention lists may still be capped.
-              </p>
-
-              <a href="/admin/finance-command-center" style={{
-                display: 'inline-block',
-                color: '#104c72',
-                fontWeight: 700,
-                marginTop: 10
-              }}>
-                Open Finance Command Center
-              </a>
-            </div>
-          </div>
-
-          <div style={{...card,marginTop:18}}>
-            <h3 style={{color:'#104c72',marginTop:0}}>
-              Operational Governance & Security
-            </h3>
-
-            {data.controls ? (
-              <>
-                <div style={grid}>
-                  {[
-                    ['Active staff',
-                      data.controls.staff.active],
-                    ['Inactive staff',
-                      data.controls.staff.inactive],
-                    ['Active POS devices',
-                      data.controls.devices.active],
-                    ['Inactive POS devices',
-                      data.controls.devices.inactive],
-                    ['Unresolved payment exceptions',
-                      data.controls.payments.unresolved],
-                    ['Reconciliations awaiting attention',
-                      data.controls.reconciliation.awaitingAttention],
-                    ['Partially received transfers',
-                      data.controls.transfers.partiallyReceived]
-                  ].map(([label,value])=>(
-                    <div key={String(label)} style={card}>
-                      <div style={{color:'#64748b',fontSize:13}}>
-                        {label}
-                      </div>
-                      <strong style={{
-                        display:'block',
-                        fontSize:22,
-                        color:'#104c72',
-                        marginTop:8
-                      }}>
-                        {number(value)}
-                      </strong>
-                    </div>
-                  ))}
-                </div>
-
-                <h4>Access & Inventory Integrity</h4>
-
-                {[
-                  ['Active staff without roles',
-                    data.controls.staff.activeWithoutRoles],
-                  ['Active devices at inactive locations',
-                    data.controls.devices.activeAtInactiveLocations],
-                  ['Open shifts with inactive devices',
-                    data.controls.shifts.openWithInactiveDevices],
-                  ['Open shifts with inactive cashiers',
-                    data.controls.shifts.openWithInactiveCashiers],
-                  ['Open shifts at inactive locations',
-                    data.controls.shifts.openAtInactiveLocations],
-                  ['Negative stock availability records',
-                    data.controls.inventory.negativeAvailability]
-                ].map(([label,value])=>(
-                  <div key={String(label)} style={{
-                    display:'flex',
-                    justifyContent:'space-between',
-                    gap:12,
-                    padding:'12px 0',
-                    borderBottom:'1px solid #e2e8f0'
-                  }}>
-                    <span>{label}</span>
-                    <strong style={{
-                      color:Number(value)>0
-                        ?'#b91c1c':'#166534'
-                    }}>
-                      {number(value)}
-                    </strong>
-                  </div>
-                ))}
-
-                <p style={{fontSize:12,color:'#64748b'}}>
-                  Device activation does not indicate live
-                  network connectivity. Exception categories
-                  may overlap.
-                </p>
-
-                <div style={{
-                  display:'flex',
-                  gap:18,
-                  flexWrap:'wrap',
-                  marginTop:16
-                }}>
-                  <a href="/admin/payment-reconciliation">
-                    Payment Reconciliation
-                  </a>
-                  <a href="/admin/closing-oversight">
-                    Closing Oversight
-                  </a>
-                  <a href="/admin/finance-command-center">
-                    Finance Command Center
-                  </a>
-                  <a href="/retail-ops/corrective-actions">
-                    Corrective Actions
-                  </a>
-                </div>
-
-                <p style={{fontSize:12,color:'#64748b'}}>
-                  Observed at: {
-                    new Date(
-                      data.controls.generatedAt
-                    ).toLocaleString()
-                  }
-                </p>
-              </>
-            ):(
-              <p>Operational governance data is unavailable.</p>
-            )}
-          </div>
-
-          <div style={{
-            ...card,
-            marginTop: 18,
-            fontSize: 12,
-            color: '#64748b'
-          }}>
-            <strong>Reporting information</strong>
-
-            <p>
-              Period: {String(data.overview.period?.from || 'N/A')}
-              {' to '}
-              {String(data.overview.period?.to || 'N/A')}
-              {' (exclusive, UTC)'}
-            </p>
-
-            <p>
-              Gross accepted sales exclude unsynchronized offline
-              transactions and are not net revenue or profit.
-              Inventory figures are current snapshots.
-            </p>
-
-            <p>
-              Last refreshed: {updated}
-            </p>
-          </div>
-        </>
-      )}
-    </section>
-  );
+function utcToday(){
+ return new Date().toISOString().slice(0,10);
 }
 
+function moveDate(date:string,amount:number){
+ return new Date(
+  new Date(date+'T00:00:00Z').getTime()+amount*day
+ ).toISOString().slice(0,10);
+}
 
+function initialRange():Range{
+ const today=utcToday();
+ return {from:moveDate(today,-29),through:today};
+}
+
+function pending():Result{
+ return {loading:true,value:null,error:''};
+}
+
+function available(value:unknown){
+
+ if(value===null||value===undefined||value==='')return false;
+
+ return Number.isFinite(Number(value));
+}
+
+function number(value:unknown){
+
+ if(!available(value))return 'Unavailable';
+
+ return Number(value).toLocaleString('en-PK',{
+  maximumFractionDigits:2
+ });
+}
+
+function money(value:unknown){
+
+ if(!available(value))return 'Unavailable';
+
+ return 'PKR '+Number(value).toLocaleString('en-PK',{
+  minimumFractionDigits:2,
+  maximumFractionDigits:2
+ });
+}
+
+function delta(current:unknown,previous:unknown){
+
+ if(!available(current)||!available(previous))return 'No comparison';
+
+ const a=Number(current);
+ const b=Number(previous);
+
+ if(b===0)return a===0?'No change':'No prior-period activity';
+
+ const result=(a-b)/Math.abs(b)*100;
+
+ return (result>0?'+':'')+result.toFixed(1)+'% vs prior period';
+}
+
+async function get(path:string,signal:AbortSignal){
+
+ const response=await fetch('/api/v1'+path,{
+  credentials:'same-origin',
+  cache:'no-store',
+  signal
+ });
+
+ if(!response.ok){
+  throw new Error('Source returned HTTP '+response.status);
+ }
+
+ return response.json();
+}
+
+const styles={
+ panel:{
+  background:'var(--wf-surface,#fff)',
+  border:'1px solid #dce5ec',
+  borderRadius:12,
+  padding:18,
+  marginBottom:16,
+  minWidth:0
+ },
+ grid:{
+  display:'grid',
+  gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,190px),1fr))',
+  gap:12
+ },
+ columns:{
+  display:'grid',
+  gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,360px),1fr))',
+  gap:16
+ },
+ muted:{
+  color:'#64748b',
+  fontSize:13
+ },
+ action:{
+  padding:'8px 12px',
+  borderRadius:7,
+  border:'1px solid #cbd5e1',
+  background:'#fff',
+  color:'#104c72',
+  cursor:'pointer'
+ },
+ warning:{
+  background:'#fff7ed',
+  color:'#92400e',
+  border:'1px solid #fed7aa',
+  borderRadius:8,
+  padding:12,
+  margin:'12px 0'
+ }
+};
+
+function Tile({
+ label,value,note
+}:{
+ label:string;
+ value:ReactNode;
+ note?:ReactNode;
+}){
+
+ return <div style={{
+  border:'1px solid #e2e8f0',
+  borderRadius:9,
+  padding:13,
+  minWidth:0,
+  background:'#fff'
+ }}>
+  <div style={styles.muted}>{label}</div>
+  <div style={{
+   color:'#104c72',
+   fontSize:22,
+   fontWeight:700,
+   margin:'7px 0',
+   overflowWrap:'anywhere'
+  }}>{value}</div>
+  {note&&<div style={styles.muted}>{note}</div>}
+ </div>;
+}
+
+function Section({
+ title,description,children,actions
+}:{
+ title:string;
+ description?:string;
+ children:ReactNode;
+ actions?:ReactNode;
+}){
+
+ return <section style={styles.panel}>
+  <div style={{
+   display:'flex',
+   justifyContent:'space-between',
+   alignItems:'flex-start',
+   flexWrap:'wrap',
+   gap:10,
+   marginBottom:12
+  }}>
+   <div>
+    <h2 style={{fontSize:19,margin:'0 0 5px',color:'#104c72'}}>
+     {title}
+    </h2>
+    {description&&<div style={styles.muted}>{description}</div>}
+   </div>
+   {actions}
+  </div>
+  {children}
+ </section>;
+}
+
+function LinkTo({
+ label,href
+}:{
+ label:string;
+ href:string;
+}){
+
+ return <a href={href} style={{
+  color:'#0f766e',
+  fontWeight:600,
+  fontSize:13
+ }}>{label}</a>;
+}
+
+function Status({
+ children
+}:{
+ children:ReactNode;
+}){
+ return <div role="status" style={styles.warning}>{children}</div>;
+}
+
+function Table({
+ headers,rows
+}:{
+ headers:string[];
+ rows:ReactNode[][];
+}){
+
+ if(!rows.length)return <p style={styles.muted}>No records for this view.</p>;
+
+ return <div style={{overflowX:'auto'}}>
+  <table style={{
+   width:'100%',
+   borderCollapse:'collapse',
+   textAlign:'left',
+   fontSize:13
+  }}>
+   <thead><tr>
+    {headers.map((head,index)=>
+     <th key={index} style={{
+      padding:'10px 8px',
+      background:'#f1f5f9',
+      borderBottom:'1px solid #dbe3ed',
+      whiteSpace:'nowrap'
+     }}>{head}</th>
+    )}
+   </tr></thead>
+   <tbody>
+    {rows.map((row,index)=>
+     <tr key={index}>
+      {row.map((cell,i)=>
+       <td key={i} style={{
+        padding:'10px 8px',
+        borderBottom:'1px solid #e2e8f0',
+        whiteSpace:'nowrap'
+       }}>{cell}</td>
+      )}
+     </tr>
+    )}
+   </tbody>
+  </table>
+ </div>;
+}
+
+function sumStatus(rows:Row[]|undefined,statuses:string[]){
+
+ if(!Array.isArray(rows))return null;
+
+ return rows.filter(row=>statuses.includes(row.status))
+  .reduce((total,row)=>total+Number(row.count),0);
+}
+
+function SalesTrend({
+ range,retail,wholesale
+}:{
+ range:Range;
+ retail:Row;
+ wholesale:Row;
+}){
+
+ const series=useMemo(()=>{
+
+  const retailMap=new Map<string,number>(
+   (retail.trend??[]).map((row:Row)=>[
+    String(row.day),Number(row.gross)
+   ])
+  );
+
+  const wholesaleMap=new Map<string,number>(
+   (wholesale.trend??[]).map((row:Row)=>[
+    String(row.day),Number(row.gross)
+   ])
+  );
+
+  const days=Math.round((
+   new Date(range.through+'T00:00:00Z').getTime()-
+   new Date(range.from+'T00:00:00Z').getTime()
+  )/day)+1;
+
+  const grouped=new Map<string,{
+   label:string;
+   retail:number;
+   wholesale:number;
+  }>();
+
+  for(let i=0;i<days;i++){
+
+   const date=moveDate(range.from,i);
+   const key=days>31?date.slice(0,7):date;
+
+   const row=grouped.get(key)??{
+    label:key,retail:0,wholesale:0
+   };
+
+   row.retail+=retailMap.get(date)??0;
+   row.wholesale+=wholesaleMap.get(date)??0;
+
+   grouped.set(key,row);
+  }
+
+  return [...grouped.values()];
+
+ },[range,retail,wholesale]);
+
+ const max=Math.max(
+  1,
+  ...series.flatMap(row=>[row.retail,row.wholesale])
+ );
+
+ return <>
+
+  <div style={{
+   display:'flex',
+   flexWrap:'wrap',
+   gap:15,
+   marginBottom:12,
+   fontSize:12
+  }}>
+   <span style={{color:'#0f766e'}}>Retail accepted gross</span>
+   <span style={{color:'#426ca9'}}>Wholesale invoiced gross</span>
+  </div>
+
+  <div style={{overflowX:'auto'}}>
+   <div style={{
+    display:'grid',
+    gridTemplateColumns:'repeat('+series.length+',minmax(24px,1fr))',
+    minWidth:Math.max(280,series.length*25),
+    alignItems:'end',
+    gap:5,
+    height:180
+   }}>
+
+    {series.map((row,index)=>
+     <div key={row.label} style={{minWidth:0}}>
+      <div style={{
+       height:145,
+       display:'flex',
+       alignItems:'end',
+       justifyContent:'center',
+       gap:3,
+       borderBottom:'1px solid #cbd5e1'
+      }}
+       title={row.label+' | Retail '+money(row.retail)+
+        ' | Wholesale '+money(row.wholesale)}
+      >
+       <div style={{
+        width:'42%',
+        height:Math.max(0,row.retail/max*100)+'%',
+        background:'#0f766e',
+        borderRadius:'3px 3px 0 0'
+       }}/>
+       <div style={{
+        width:'42%',
+        height:Math.max(0,row.wholesale/max*100)+'%',
+        background:'#426ca9',
+        borderRadius:'3px 3px 0 0'
+       }}/>
+      </div>
+      <div style={{
+       fontSize:10,
+       textAlign:'center',
+       color:'#64748b',
+       paddingTop:5
+      }}>
+       {series.length<=15||index%5===0
+        ?row.label.length===7
+         ?row.label
+         :row.label.slice(5)
+        :''}
+      </div>
+     </div>
+    )}
+   </div>
+  </div>
+
+  <details style={{marginTop:10}}>
+   <summary>View exact period values</summary>
+   <Table
+    headers={['Period','Retail gross','Wholesale invoiced']}
+    rows={series.map(row=>[
+     row.label,money(row.retail),money(row.wholesale)
+    ])}
+   />
+  </details>
+
+ </>;
+}
+
+export default function ExecutiveDashboard({
+ onNavigate
+}:{
+ onNavigate?:(tab:string)=>void;
+}){
+
+ const [range,setRange]=useState(initialRange);
+ const [draft,setDraft]=useState(initialRange);
+ const [revision,setRevision]=useState(0);
+ const [main,setMain]=useState<Result>(pending);
+ const [finance,setFinance]=useState<Result>(pending);
+ const [governance,setGovernance]=useState<Result>(pending);
+ const [error,setError]=useState('');
+ const [branchSearch,setBranchSearch]=useState('');
+
+ useEffect(()=>{
+
+  const controller=new AbortController();
+
+  let active=true;
+
+  setMain(pending());
+  setFinance(pending());
+  setGovernance(pending());
+
+  const until=moveDate(range.through,1);
+
+  const params=new URLSearchParams({
+   from:range.from,
+   to:until
+  });
+
+  const financeParams=new URLSearchParams({
+   from:range.from,
+   until
+  });
+
+  const request=(
+   url:string,
+   setter:(result:Result)=>void
+  )=>{
+
+   get(url,controller.signal).then(value=>{
+
+    if(active)setter({
+     loading:false,value,error:''
+    });
+
+   }).catch(e=>{
+
+    if(active&&!controller.signal.aborted){
+     setter({
+      loading:false,
+      value:null,
+      error:e instanceof Error?e.message:'Unable to load source'
+     });
+    }
+   });
+  };
+
+  request('/hq/business-overview?'+params,setMain);
+
+  request(
+   '/expenses/accounting/statements/enterprise?'+financeParams,
+   setFinance
+  );
+
+  request('/hq/operational-control-summary',setGovernance);
+
+  return()=>{
+   active=false;
+   controller.abort();
+  };
+
+ },[range,revision]);
+
+ function apply(next:Range){
+
+  setError('');
+
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(next.from)||
+     !/^\d{4}-\d{2}-\d{2}$/.test(next.through)){
+   setError('Select valid reporting dates');
+   return;
+  }
+
+  const from=new Date(next.from+'T00:00:00Z').getTime();
+  const through=new Date(next.through+'T00:00:00Z').getTime();
+
+  if(!Number.isFinite(from)||
+     !Number.isFinite(through)||
+     from>through||
+     (through-from)/day>=366||
+     next.through>utcToday()){
+
+   setError('Choose a reporting period of 1 to 366 days ending today or earlier');
+   return;
+  }
+
+  setDraft(next);
+  setRange(next);
+ }
+
+ function preset(days:number){
+
+  const today=utcToday();
+
+  apply({
+   from:moveDate(today,1-days),
+   through:today
+  });
+ }
+
+ const sections=main.value?.sections??{};
+
+ function data(name:string):Row|null{
+  const value=sections[name];
+
+  return value?.status==='AVAILABLE'?value.data:null;
+ }
+
+ const retail=data('retail');
+ const wholesale=data('wholesale');
+ const inventory=data('inventory');
+ const procurement=data('procurement');
+ const receivables=data('receivables');
+ const payables=data('payables');
+ const valuation=data('valuation');
+ const aging=data('aging');
+ const cash=data('cash');
+ const workforce=data('workforce');
+ const operations=data('operations');
+
+ const pnl=finance.value?.profitAndLoss??null;
+ const readiness=finance.value?.closingReadiness;
+ const controls=governance.value;
+
+ const unavailable=Object.entries(sections)
+  .filter(([,value])=>(value as Row).status!=='AVAILABLE')
+  .map(([name])=>name);
+
+ const branches:Row[]=(retail?.branches??[]).filter((row:Row)=>
+  [row.name,row.code].join(' ')
+   .toLowerCase().includes(branchSearch.toLowerCase())
+ );
+
+ const busy=main.loading||finance.loading||governance.loading;
+
+ const jump=(tab:string,label:string)=>
+  onNavigate?<button type="button"
+   className="secondary"
+   style={styles.action}
+   onClick={()=>onNavigate(tab)}>
+   {label}
+  </button>:null;
+
+ return <div style={{minWidth:0}}>
+
+  <Section
+   title="Consolidated business overview"
+   description="Enterprise sales, inventory, purchasing, finance and workforce"
+   actions={<button type="button" className="secondary"
+    disabled={busy}
+    onClick={()=>setRevision(value=>value+1)}>
+    {busy?'Refreshing...':'Refresh overview'}
+   </button>}
+  >
+
+   <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+
+    {[
+     ['Today',1],['Last 7 days',7],
+     ['Last 30 days',30],['Last 90 days',90]
+    ].map(([label,days])=>
+     <button type="button" key={String(label)}
+      style={styles.action}
+      onClick={()=>preset(Number(days))}>
+      {label}
+     </button>
+    )}
+
+    <button type="button" style={styles.action}
+     onClick={()=>apply({
+      from:utcToday().slice(0,7)+'-01',
+      through:utcToday()
+     })}>
+     This month
+    </button>
+
+   </div>
+
+   <div style={{
+    ...styles.grid,
+    alignItems:'end',
+    marginTop:12
+   }}>
+    <label>
+     From (UTC)
+     <input type="date"
+      value={draft.from}
+      max={utcToday()}
+      onChange={e=>setDraft(old=>({
+       ...old,from:e.target.value
+      }))}/>
+    </label>
+
+    <label>
+     Through (UTC, inclusive)
+     <input type="date"
+      max={utcToday()}
+      value={draft.through}
+      onChange={e=>setDraft(old=>({
+       ...old,through:e.target.value
+      }))}/>
+    </label>
+
+    <button type="button"
+     onClick={()=>apply(draft)}>
+     Apply period
+    </button>
+   </div>
+
+   {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
+
+   <p style={styles.muted}>
+    Selected period: {range.from} to {range.through}.
+    Stock, open commitments, receivables and workforce are current
+    snapshots, not historical balances.
+   </p>
+
+   {main.value?.generatedAt&&<p style={styles.muted}>
+    Operational data refreshed:
+    {' '+new Date(main.value.generatedAt).toLocaleString()}
+   </p>}
+
+   {main.loading&&<p role="status">
+    Loading operational business summaries...
+   </p>}
+
+   {!!main.error&&<Status>
+    Operational summaries unavailable: {main.error}
+   </Status>}
+
+   {!!unavailable.length&&<Status>
+    Unavailable source sections: {unavailable.join(', ')}.
+    Unavailable values are not treated as zero.
+   </Status>}
+
+  </Section>
+
+  <Section
+   title="Commercial performance"
+   description="Recorded sales activity for the selected period"
+  >
+
+   <div style={styles.grid}>
+
+    <Tile label="Retail POS gross sales"
+     value={money(retail?.gross)}
+     note={delta(retail?.gross,retail?.previousGross)}/>
+
+    <Tile label="Wholesale invoiced gross"
+     value={money(wholesale?.gross)}
+     note={delta(wholesale?.gross,wholesale?.previousGross)}/>
+
+    <Tile label="Retail transactions"
+     value={number(retail?.transactions)}
+     note={delta(retail?.transactions,retail?.previousTransactions)}/>
+
+    <Tile label="Retail pairs / units sold"
+     value={number(retail?.units)}/>
+
+    <Tile label="Wholesale invoices"
+     value={number(wholesale?.invoices)}/>
+
+    <Tile label="Wholesale pairs / units invoiced"
+     value={number(wholesale?.units)}/>
+
+    <Tile label="Approved retail returns"
+     value={money(retail?.approvedReturnAmount)}
+     note={retail
+      ?number(retail.approvedReturns)+' return records; '+
+       number(retail.approvedReturnUnits)+' units'
+      :'Approval evidence unavailable'}/>
+
+   </div>
+
+   <p style={styles.muted}>
+    Gross figures are recorded transaction totals before return
+    and accounting adjustments. Unsynchronized POS sales are excluded.
+    Approved return amounts are not proof of completed refunds.
+   </p>
+
+  </Section>
+
+  <div style={styles.columns}>
+
+   <Section title="Sales trend"
+    description="Daily results, grouped by month for periods longer than 31 days">
+
+    {retail&&wholesale
+     ?<SalesTrend range={range}
+       retail={retail}
+       wholesale={wholesale}/>
+     :<p style={styles.muted}>
+       Both sales sources must be available to compare channels.
+      </p>}
+
+   </Section>
+
+   <Section
+    title="Branch sales performance"
+    description="Gross accepted POS sales by location"
+   >
+
+    <input
+     aria-label="Filter branches"
+     placeholder="Find branch"
+     value={branchSearch}
+     onChange={e=>setBranchSearch(e.target.value)}
+    />
+
+    <Table
+     headers={['Location','Transactions','Gross sales']}
+     rows={branches.map(row=>[
+      row.name+(row.active?'':' (inactive)'),
+      number(row.transactions),
+      money(row.gross)
+     ])}
+    />
+
+   </Section>
+
+  </div>
+
+  <Section
+   title="Financial performance"
+   description="Actual posted journals, using the existing enterprise financial statement engine"
+   actions={<LinkTo
+    label="Financial statements"
+    href="/admin/financial-statements"
+   />}
+  >
+
+   {finance.loading&&<p>Loading financial statements...</p>}
+
+   {finance.error&&<Status>
+    Posted financial statements unavailable: {finance.error}
+   </Status>}
+
+   {!finance.loading&&finance.value&&<Status>
+
+    {pnl
+     ?'Posted-ledger figures are provisional and not certified financial statements.'
+     :'Profit and loss is withheld because the accounting requirements are not satisfied.'}
+
+    {readiness?.blockers?.length>0&&
+     <details>
+      <summary>
+       {readiness.blockers.length} accounting readiness conditions
+      </summary>
+      <ul>
+       {readiness.blockers.map((item:string)=>
+        <li key={item}>{item.replace(/_/g,' ')}</li>
+       )}
+      </ul>
+     </details>
+    }
+
+   </Status>}
+
+   <div style={styles.grid}>
+
+    <Tile label="Posted net revenue"
+     value={money(pnl?.netRevenue)}/>
+
+    <Tile label="Posted sales returns"
+     value={money(pnl?.salesReturns)}/>
+
+    <Tile label="Posted cost of goods sold"
+     value={money(pnl?.cogs)}/>
+
+    <Tile label="Posted gross profit"
+     value={money(pnl?.grossProfit)}/>
+
+    <Tile label="Gross margin"
+     value={available(pnl?.grossProfit)&&
+      Number(pnl?.netRevenue)>0
+      ?(Number(pnl.grossProfit)/
+        Number(pnl.netRevenue)*100).toFixed(1)+'%'
+      :'Unavailable'}/>
+
+    <Tile label="Posted operating expenses"
+     value={money(pnl?.operatingExpenses)}/>
+
+    <Tile label="Posted net profit"
+     value={money(pnl?.netProfit)}/>
+
+    <Tile label="Posted balance sheet assets"
+     value={money(finance.value?.balanceSheet?.assets)}/>
+
+   </div>
+
+  </Section>
+
+  <Section
+   title="Collections, obligations and liquidity"
+   description="Current balances; not restricted to the sales reporting period"
+   actions={<LinkTo
+    label="Finance command center"
+    href="/admin/finance-command-center"
+   />}
+  >
+
+   {receivables&&!receivables.reconciled&&<Status>
+    Wholesale settlement evidence does not reconcile.
+    Receivable totals have been withheld.
+   </Status>}
+
+   {cash&&!cash.available&&<Status>
+    {cash.reason}. Cash and bank balances are withheld.
+   </Status>}
+
+   <div style={styles.grid}>
+
+    <Tile label="Wholesale receivables"
+     value={money(receivables?.outstanding)}/>
+
+    <Tile label="Overdue wholesale receivables"
+     value={money(receivables?.overdue)}/>
+
+    <Tile label="Wholesale payments awaiting verification"
+     value={money(receivables?.pendingPayments)}/>
+
+    <Tile label="Verified wholesale payments"
+     value={money(receivables?.verifiedPayments)}
+     note="Cumulative evidence against wholesale invoices"/>
+
+    <Tile label="Recognized supplier and landed-cost payables"
+     value={money(payables?.outstanding)}
+     note="Recognized payable register only"/>
+
+    <Tile label="Mapped cash balances"
+     value={money(cash?.cash)}
+     note="Posted retail cash and petty cash accounts"/>
+
+    <Tile label="Mapped settlement bank balances"
+     value={money(cash?.bank)}
+     note="Posted settlement bank accounting balances"/>
+
+   </div>
+
+   <p style={styles.muted}>
+    Mapped accounting balances are not independently confirmed
+    physical cash counts or live bank balances.
+   </p>
+
+  </Section>
+
+  <Section
+   title="Inventory and stock health"
+   description="Physical balances and channel-specific sellable stock"
+   actions={<div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
+    {jump('Stock','Stock by location')}
+    <LinkTo label="Inventory costing" href="/admin/inventory-costing"/>
+   </div>}
+  >
+
+   <div style={styles.grid}>
+
+    <Tile label="Physical stock"
+     value={number(inventory?.physical)}
+     note="All configured location balances"/>
+
+    <Tile label="Retail sellable stock"
+     value={number(inventory?.retailAvailable)}/>
+
+    <Tile label="Wholesale sellable stock"
+     value={number(inventory?.wholesaleAvailable)}/>
+
+    <Tile label="Wholesale-owned stock"
+     value={number(inventory?.wholesaleOwned)}/>
+
+    <Tile label="Quarantined stock"
+     value={number(inventory?.quarantined)}/>
+
+    <Tile label="Recorded inventory valuation"
+     value={money(valuation?.recordedValue)}
+     note={valuation?.enabled
+      ?'Weighted-average cost ledger; historical coverage may be incomplete'
+      :'Valuation engine inactive or unavailable'}/>
+
+    <Tile label="Unreconciled valuation records"
+     value={number(valuation?.unreconciledRows)}/>
+
+    <Tile label="Stock integrity exceptions"
+     value={number(inventory?.integrityExceptions)}/>
+
+    <Tile label="Active merchandise products"
+     value={number(inventory?.products)}/>
+
+    <Tile label="Active merchandise SKUs"
+     value={number(inventory?.skus)}/>
+
+    <Tile label="Active saved carton definitions"
+     value={number(inventory?.cartons)}/>
+
+    <Tile label="Active locations"
+     value={number(inventory?.activeLocations)}/>
+
+   </div>
+
+   {Number(valuation?.unreconciledRows)>0&&<Status>
+    Recorded inventory value is not a fully reconciled valuation.
+   </Status>}
+
+   <h3 style={{color:'#104c72'}}>Stock by location</h3>
+
+   <Table
+    headers={[
+     'Location','Type','Physical','Retail available',
+     'Wholesale available','Quarantined'
+    ]}
+    rows={(inventory?.locations??[]).map((row:Row)=>[
+     row.name+(row.active?'':' (inactive)'),
+     row.type,
+     number(row.physical),
+     number(row.retailAvailable),
+     number(row.wholesaleAvailable),
+     number(row.quarantined)
+    ])}
+   />
+
+  </Section>
+
+  <div style={styles.columns}>
+
+   <Section
+    title="Stock aging and replenishment"
+    description="Current branch inventory indicators"
+    actions={jump('Replenishment planner','Open planner')}
+   >
+    <div style={styles.grid}>
+
+     <Tile label="Potential aging branch stock (90 days)"
+      value={number(aging?.units)}/>
+
+     <Tile label="Estimated aging stock cost"
+      value={money(aging?.estimatedCost)}
+      note="Current SKU cost, not historical valuation"/>
+
+     <Tile label="Aging SKU-location records"
+      value={number(aging?.candidateRows)}/>
+
+     <Tile label="Aging records with unknown cost"
+      value={number(aging?.unknownCostRows)}/>
+
+     <Tile label="Low retail availability records"
+      value={number(inventory?.lowRetailRows)}/>
+
+     <Tile label="Pending branch requests"
+      value={number(operations?.pendingBranchRequests)}/>
+
+     <Tile label="Requested replenishment pairs"
+      value={number(operations?.requestedPairs)}/>
+
+     <Tile label="Transfers in transit"
+      value={number(operations?.inTransitTransfers)}/>
+
+    </div>
+
+    <p style={styles.muted}>
+     Aging uses old positive receipt evidence and absence of recent
+     accepted POS sales. Demand-led purchasing proposals still
+     require running the existing replenishment planner.
+    </p>
+
+    {jump('Aging inventory','Detailed aging analysis')}
+
+   </Section>
+
+   <Section
+    title="Procurement performance"
+    description="Controlled purchasing and supplier commitments"
+    actions={<LinkTo
+     label="Procurement workspace"
+     href="/procurement"
+    />}
+   >
+
+    <div style={styles.grid}>
+
+     <Tile label="Open unconverted requisitions"
+      value={number(procurement?.requisitions)}/>
+
+     <Tile label="Estimated requisition value"
+      value={money(procurement?.estimatedRequisitionValue)}/>
+
+     <Tile label="Issued PO value in period"
+      value={money(procurement?.issuedValue)}
+      note="Current non-cancelled controlled orders"/>
+
+     <Tile label="Issued purchase orders in period"
+      value={number(procurement?.issuedOrders)}/>
+
+     <Tile label="Outstanding issued PO pairs"
+      value={Number(procurement?.commitments?.invalidRows)===0
+       ?number(procurement?.commitments?.outstandingPairs)
+       :'Unavailable'}/>
+
+     <Tile label="Outstanding PO line value"
+      value={Number(procurement?.commitments?.invalidRows)===0
+       ?money(procurement?.commitments?.remainingLineValue)
+       :'Unavailable'}/>
+
+     <Tile label="Accepted receipt units in period"
+      value={number(procurement?.acceptedReceiptPairs)}/>
+
+     <Tile label="Overdue issued orders"
+      value={number(procurement?.overdueOrders)}/>
+
+     <Tile label="Unresolved supplier claims"
+      value={number(procurement?.unresolvedClaims)}/>
+
+     <Tile label="Unclassified legacy open POs"
+      value={number(procurement?.legacyOpenOrders)}/>
+
+    </div>
+
+    <p style={styles.muted}>
+     Outstanding PO line value is a purchasing commitment,
+     not an accounts-payable balance.
+    </p>
+
+   </Section>
+
+  </div>
+
+  <Section
+   title="Wholesale performance"
+   description="Wholesale invoicing and recorded packing evidence"
+   actions={<LinkTo label="Wholesale workspace" href="/wholesale"/>}
+  >
+
+   <div style={styles.grid}>
+
+    <Tile label="Active wholesale customers"
+     value={number(wholesale?.customers)}/>
+
+    <Tile label="Draft and quotation orders"
+     value={number(sumStatus(
+      wholesale?.statuses,['DRAFT','QUOTATION']
+     ))}/>
+
+    <Tile label="Confirmed and partially dispatched orders"
+     value={number(sumStatus(
+      wholesale?.statuses,['CONFIRMED','PARTIALLY_DISPATCHED']
+     ))}/>
+
+    <Tile label="Cartons dispatched in period"
+     value={number(wholesale?.packing?.cartons)}/>
+
+    <Tile label="Carton pairs dispatched in period"
+     value={number(wholesale?.packing?.cartonPairs)}/>
+
+    <Tile label="Loose pairs dispatched in period"
+     value={number(wholesale?.packing?.loosePairs)}/>
+
+    <Tile label="Invoices with recorded packing evidence"
+     value={number(wholesale?.packing?.packedInvoices)}/>
+
+   </div>
+
+   <p style={styles.muted}>
+    Carton and loose-pair totals cover recorded R19-W packing evidence.
+    Earlier invoices are not automatically classified as cartons.
+   </p>
+
+  </Section>
+
+  <div style={styles.columns}>
+
+   <Section
+    title="Human resources and payroll"
+    description="Current employment status and latest authorized payroll"
+    actions={<LinkTo label="HR workspace" href="/admin/hr"/>}
+   >
+
+    <div style={styles.grid}>
+
+     <Tile label="Active employees"
+      value={number(sumStatus(workforce?.statuses,['ACTIVE']))}/>
+
+     <Tile label="Employees on probation"
+      value={number(sumStatus(workforce?.statuses,['PROBATION']))}/>
+
+     <Tile label="Suspended employees"
+      value={number(sumStatus(workforce?.statuses,['SUSPENDED']))}/>
+
+     <Tile label="Leave applications awaiting decision"
+      value={number(workforce?.pendingLeaveApplications)}/>
+
+     <Tile label="Latest authorized gross payroll"
+      value={money(workforce?.payroll?.authorizedGross)}/>
+
+     <Tile label="Latest authorized net payroll"
+      value={money(workforce?.payroll?.authorizedNet)}/>
+
+     <Tile label="Recorded payroll salary payments"
+      value={money(workforce?.payroll?.recordedPayments)}/>
+
+     <Tile label="Remaining authorized payroll"
+      value={money(workforce?.payroll?.outstanding)}/>
+
+    </div>
+
+    <p style={styles.muted}>
+     {workforce?.payroll
+      ?'Latest authorized payroll period: '+
+       workforce.payroll.month+'/'+workforce.payroll.year
+      :'No authorized payroll period available.'}
+    </p>
+
+    {workforce?.payroll&&
+     !workforce.payroll.reconciled&&<Status>
+      Payroll evidence requires reconciliation.
+     </Status>}
+
+    <LinkTo label="Payroll workspace" href="/admin/hr/payroll"/>
+
+   </Section>
+
+   <Section
+    title="Operational priorities"
+    description="Open exceptions and administrative workload"
+    actions={jump('Attention','Operational priorities')}
+   >
+
+    {governance.loading&&<p>Loading governance controls...</p>}
+
+    {governance.error&&<Status>
+     Governance source unavailable: {governance.error}
+    </Status>}
+
+    <div style={styles.grid}>
+
+     <Tile label="Open POS shifts"
+      value={number(controls?.shifts?.open)}/>
+
+     <Tile label="POS stock conflicts"
+      value={number(controls?.inventory?.stockConflicts)}/>
+
+     <Tile label="Unresolved payment exceptions"
+      value={number(controls?.payments?.unresolved)}/>
+
+     <Tile label="Reconciliations awaiting attention"
+      value={number(controls?.reconciliation?.awaitingAttention)}/>
+
+     <Tile label="Partially received transfers"
+      value={number(controls?.transfers?.partiallyReceived)}/>
+
+     <Tile label="Open physical stock counts"
+      value={number(operations?.openPhysicalCounts)}/>
+
+     <Tile label="Unresolved expense requests"
+      value={number(operations?.pendingExpenses)}/>
+
+     <Tile label="Active POS devices"
+      value={number(controls?.devices?.active)}/>
+
+    </div>
+
+   </Section>
+
+  </div>
+
+  <Section title="Governance and access integrity">
+
+   <Table
+    headers={['Control','Current records']}
+    rows={[
+     ['Active system users',number(controls?.staff?.active)],
+     ['Inactive system users',number(controls?.staff?.inactive)],
+     ['Active users without roles',number(controls?.staff?.activeWithoutRoles)],
+     ['Inactive POS devices',number(controls?.devices?.inactive)],
+     ['Active devices at inactive locations',number(
+      controls?.devices?.activeAtInactiveLocations
+     )],
+     ['Open shifts with inactive devices',number(
+      controls?.shifts?.openWithInactiveDevices
+     )],
+     ['Open shifts with inactive cashiers',number(
+      controls?.shifts?.openWithInactiveCashiers
+     )],
+     ['Open shifts at inactive locations',number(
+      controls?.shifts?.openAtInactiveLocations
+     )],
+     ['Negative physical availability records',number(
+      controls?.inventory?.negativeAvailability
+     )]
+    ]}
+   />
+
+   <div style={{
+    display:'flex',
+    flexWrap:'wrap',
+    gap:18,
+    marginTop:16
+   }}>
+    <LinkTo label="Payment reconciliation"
+     href="/admin/payment-reconciliation"/>
+    <LinkTo label="Closing oversight"
+     href="/admin/closing-oversight"/>
+    <LinkTo label="Corrective actions"
+     href="/retail-ops/corrective-actions"/>
+   </div>
+
+   <p style={styles.muted}>
+    Device activation is not a live connectivity check.
+    Related exception counts can overlap.
+   </p>
+
+  </Section>
+
+  <p style={{...styles.muted,textAlign:'center'}}>
+   Read-only enterprise overview. Source sections are reconciled
+   independently and may have different observation times.
+  </p>
+
+ </div>;
+}
