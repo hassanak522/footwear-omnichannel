@@ -1,3 +1,4 @@
+import {recordOwnerDecision,soleOwner} from './owner-authorization';
 import {runtimeSetting} from './runtime-configuration';
 import {
  BadRequestException,
@@ -354,11 +355,6 @@ export class InventoryCostingController{
 
    assertLocation(user,a.locationId);
 
-   if(a.requestedBy===user.id){
-    throw new ConflictException(
-     'Independent approval required'
-    );
-   }
 
    if(
     a.status===decision&&
@@ -371,6 +367,11 @@ export class InventoryCostingController{
     throw new ConflictException(
      'Authorization has already been decided'
     );
+   }
+
+   if(a.requestedBy===user.id){
+    if(a.purpose!=='OPENING')throw new ConflictException('Independent approval required for stock adjustments');
+    await recordOwnerDecision(tx,user,body,decision==='APPROVED'?'OPENING_APPROVED':'OPENING_REJECTED',id);
    }
 
    const result=await tx.$queryRaw<Authorization[]>`
@@ -808,13 +809,15 @@ export class InventoryCostingController{
 
   assertLocation(user,locationId);
 
-  return this.db.$queryRaw`
+  const rows=await this.db.$queryRaw<any[]>`
    SELECT *
    FROM "InventoryValuationAuthorization"
    WHERE "locationId"=${locationId}::uuid
    ORDER BY "createdAt" DESC
    LIMIT 500
   `;
+  const eligible=await soleOwner(this.db,user);
+  return rows.map(r=>({...r,ownerDirectAvailable:eligible&&r.status==='PENDING'&&r.purpose==='OPENING'&&r.requestedBy===user.id}));
 
  }
 
@@ -926,9 +929,9 @@ export class InventoryCostingController{
 
  @Get('activation-requests')
  @Roles('SUPER_ADMIN')
- async activationRequests(){
+ async activationRequests(@CurrentUser() user:Principal){
 
-  return this.db.$queryRaw`
+  const rows=await this.db.$queryRaw<any[]>`
    SELECT
     "id",
     "requestId",
@@ -947,7 +950,8 @@ export class InventoryCostingController{
    ORDER BY "createdAt" DESC
    LIMIT 100
   `;
-
+  const eligible=await soleOwner(this.db,user);
+  return rows.map(r=>({...r,ownerDirectAvailable:eligible&&r.status==='PENDING'&&r.requestedBy===user.id}));
  }
 
  @Post('activation-requests')
@@ -1062,6 +1066,7 @@ export class InventoryCostingController{
  @Roles('SUPER_ADMIN')
  async rejectActivationRequest(
   @Param('id') id:string,
+  @Body() body:any,
   @CurrentUser() user:Principal
  ){
 
@@ -1084,11 +1089,6 @@ export class InventoryCostingController{
     );
    }
 
-   if(record.requestedBy===user.id){
-    throw new ConflictException(
-     'Independent activation decision is required'
-    );
-   }
 
    if(
     record.status==='REJECTED'&&
@@ -1103,6 +1103,9 @@ export class InventoryCostingController{
     );
    }
 
+   if(record.requestedBy===user.id){
+    await recordOwnerDecision(tx,user,body,'ACTIVATION_REJECTED',id);
+   }
    await tx.$executeRaw`
     UPDATE "InventoryCostActivation"
     SET
@@ -1149,6 +1152,12 @@ export class InventoryCostingController{
 
   return this.transact(async tx=>{
 
+   const records=await tx.$queryRaw<any[]>`
+    SELECT "requestedBy","status" FROM "InventoryCostActivation" WHERE "id"=${id}::uuid
+   `;
+   if(records[0]?.requestedBy===user.id&&records[0]?.status==='PENDING'){
+    await recordOwnerDecision(tx,user,body,'ACTIVATION_ACTIVATED',id);
+   }
    const rows=await tx.$queryRaw<
     Array<{result:Prisma.JsonValue}>
    >`

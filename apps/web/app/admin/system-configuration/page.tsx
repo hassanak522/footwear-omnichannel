@@ -21,6 +21,7 @@ type Model={
  values:Values;
  pending:Proposal|null;
  canApprove:boolean;
+ canOwnerAuthorize:boolean;
  operational:string[];
  financial:string[];
  locked:string[];
@@ -171,6 +172,7 @@ export default function SystemConfiguration(){
  const [newCode,setNewCode]=useState('');
  const [newClass,setNewClass]=useState('ASSET');
  const [reason,setReason]=useState('');
+ const [ownerPassword,setOwnerPassword]=useState('');
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -180,6 +182,7 @@ export default function SystemConfiguration(){
   setModel(result);
   setValues(result.values);
   setReason('');
+  setOwnerPassword('');
   setLocationId(id=>result.locations.some(l=>l.id===id)
    ?id:result.locations[0]?.id||'');
  }
@@ -200,13 +203,14 @@ export default function SystemConfiguration(){
    const result=await request(path,body);
    await load();
    setNotice(result.status==='PENDING_APPROVAL'
-    ?'Proposal saved. A different Super Admin must approve it.'
+    ?'Proposal saved. Review and authorize it using the available approval method.'
     :result.status==='APPLIED'
      ?'Configuration applied to new API requests.'
      :'Configuration updated.');
   }catch(e){
    setError(e instanceof Error?e.message:'Configuration request failed');
   }finally{
+   setOwnerPassword('');
    setBusy(false);
   }
  }
@@ -364,19 +368,27 @@ export default function SystemConfiguration(){
     value={reason}
     onChange={e=>setReason(e.target.value)}
    />
-   <div style={{display:'flex',gap:10,marginTop:12,flexWrap:'wrap'}}>
-    {(model.canApprove?['APPROVE','REJECT']:['CANCEL']).map(decision=>
+    {model.canOwnerAuthorize&&<label style={{display:'grid',gap:6,marginTop:10}}>
+     Sole-owner authorization password (reason must be at least 10 characters)
+     <input type="password" autoComplete="current-password" style={field}
+      value={ownerPassword} onChange={e=>setOwnerPassword(e.target.value)}/>
+    </label>}
+    <div style={{display:'flex',gap:10,marginTop:12,flexWrap:'wrap'}}>
+     {(model.canApprove?['APPROVE','REJECT']:model.canOwnerAuthorize?['APPROVE','CANCEL']:['CANCEL']).map(decision=>
      <button
       key={decision}
       style={decision==='APPROVE'?button:field}
-      disabled={busy||reason.trim().length<5}
-      onClick={()=>action('/decision',{
+      disabled={busy||reason.trim().length<5||(model.canOwnerAuthorize&&decision==='APPROVE'&&(!ownerPassword||reason.trim().length<10))}
+       onClick={()=>action('/decision',{
        decision,
        reason:reason.trim(),
-       proposalId:model.pending?.id,
-       expectedVersion:model.version
-      })}
-     >{decision==='APPROVE'?'Approve proposal':
+        proposalId:model.pending?.id,
+        expectedVersion:model.version,
+        ...(model.canOwnerAuthorize&&decision==='APPROVE'?{
+         ownerPassword,ownerReason:reason.trim(),ownerConfirmation:'AUTHORIZE AS OWNER'
+        }:{})
+       })}
+     >{decision==='APPROVE'?(model.canOwnerAuthorize?'Authorize as sole owner':'Approve proposal'):
         decision==='REJECT'?'Reject proposal':'Cancel my proposal'}</button>
     )}
    </div>

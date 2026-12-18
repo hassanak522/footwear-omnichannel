@@ -1,3 +1,4 @@
+import {reauthenticateOwner,soleOwner} from './owner-authorization';
 import {
  BadRequestException,
  ConflictException,
@@ -632,6 +633,7 @@ export class RuntimeConfigurationController{
    values:state.values,
    pending:state.pending,
    canApprove:Boolean(state.pending&&state.pending.by!==user.id),
+   canOwnerAuthorize:Boolean(state.pending&&state.pending.by===user.id&&await soleOwner(this.db,user)),
    operational:OPERATIONAL,
    financial:FINANCIAL,
    locked:LOCKED,
@@ -782,12 +784,14 @@ export class RuntimeConfigurationController{
     throw new ConflictException('Configuration proposal unavailable');
    }
 
+   let ownerReason:string|null=null;
    if(decision==='CANCEL'){
     if(proposal.by!==user.id){
      throw new ConflictException('Only the proposer can cancel');
     }
    }else if(proposal.by===user.id){
-    throw new ConflictException('Independent SUPER_ADMIN decision required');
+    if(decision!=='APPROVE')throw new ConflictException('Use cancellation for your own proposal');
+    ownerReason=await reauthenticateOwner(tx,user,body);
    }
 
    if(decision==='APPROVE'){
@@ -808,7 +812,8 @@ export class RuntimeConfigurationController{
    await this.audit(
     tx,user,row.id,'RUNTIME_CONFIGURATION_'+decision,
     {values:state.values,proposal},
-    {values,reason,proposalId:proposal.id,changed:proposal.changed}
+    {values,reason,proposalId:proposal.id,changed:proposal.changed,
+      authorizationMode:ownerReason?'OWNER_DIRECT':decision==='CANCEL'?'PROPOSER_CANCEL':'INDEPENDENT',ownerReason}
    );
 
    return {status:decision,version:updated.version};

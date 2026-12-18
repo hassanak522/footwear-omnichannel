@@ -237,8 +237,25 @@ const blank={
 };
 
 
+function OwnerCredentials({password,reason,setPassword,setReason}:{
+ password:string;reason:string;setPassword:(v:string)=>void;setReason:(v:string)=>void
+}){
+ return <div style={{display:'grid',gap:8,margin:'12px 0'}}>
+  <strong>Sole-owner authorization</strong>
+  <label>Decision reason (10-500 characters)
+   <input style={input} value={reason} maxLength={500} onChange={e=>setReason(e.target.value)}/>
+  </label>
+  <label>Re-enter your administrator password
+   <input style={input} type="password" autoComplete="current-password"
+    value={password} onChange={e=>setPassword(e.target.value)}/>
+  </label>
+ </div>;
+}
+
 function CutoverWorkspace(){
 
+ const [ownerPassword,setOwnerPassword]=useState('');
+ const [ownerReason,setOwnerReason]=useState('');
  const [readiness,setReadiness]=useState<any>(null);
  const [requests,setRequests]=useState<any[]>([]);
  const [reason,setReason]=useState('');
@@ -271,6 +288,8 @@ function CutoverWorkspace(){
     e instanceof Error?e.message:String(e)
    );
   }finally{
+   setOwnerPassword('');
+   setOwnerReason('');
    setBusy(false);
   }
 
@@ -312,6 +331,8 @@ function CutoverWorkspace(){
 
 
  async function activate(id:string){
+  const direct=requests.some(r=>r.id===id&&r.ownerDirectAvailable);
+  const owner=direct?{ownerPassword,ownerReason,ownerConfirmation:'AUTHORIZE AS OWNER'}:{};
 
   const confirmation=window.prompt(
    'This operation permanently enables authoritative inventory costing. Type ACTIVATE INVENTORY COSTING to continue.'
@@ -340,7 +361,7 @@ function CutoverWorkspace(){
     {
      confirmation,
      operationsPaused:true,
-     backupVerified:true
+      backupVerified:true,...owner
     }
    );
 
@@ -351,6 +372,8 @@ function CutoverWorkspace(){
  }
 
  async function reject(id:string){
+  const direct=requests.some(r=>r.id===id&&r.ownerDirectAvailable);
+  const owner=direct?{ownerPassword,ownerReason,ownerConfirmation:'AUTHORIZE AS OWNER'}:{};
 
   if(!window.confirm(
    'Reject this activation request?'
@@ -362,7 +385,7 @@ function CutoverWorkspace(){
 
    await api(
     'activation-requests/'+id+'/reject',
-    {}
+    owner
    );
 
    await refresh();
@@ -491,7 +514,9 @@ function CutoverWorkspace(){
 
    </>}
 
-   <h3>Activation authorization register</h3>
+    <h3>Activation authorization register</h3>
+    {requests.some(r=>r.ownerDirectAvailable)&&<OwnerCredentials password={ownerPassword} reason={ownerReason}
+     setPassword={setOwnerPassword} setReason={setOwnerReason}/>}
 
    {requests.map(r=>
     <article
@@ -520,9 +545,9 @@ function CutoverWorkspace(){
       <button
        style={{...button,marginRight:8}}
        disabled={busy}
-       onClick={()=>activate(r.id)}
+        onClick={()=>activate(r.id)}
       >
-       Independently approve and activate
+        {r.ownerDirectAvailable?'Authorize as owner and activate':'Independently approve and activate'}
       </button>
      }
 
@@ -558,6 +583,8 @@ function CutoverWorkspace(){
 
 export default function InventoryCostingPage(){
 
+ const [ownerPassword,setOwnerPassword]=useState('');
+ const [ownerReason,setOwnerReason]=useState('');
  const [locations,setLocations]=useState<any[]>([]);
  const [locationId,setLocationId]=useState('');
 
@@ -693,11 +720,15 @@ export default function InventoryCostingPage(){
    return;
   }
 
+  const direct=authorizations.some(a=>a.id===id&&a.ownerDirectAvailable);
+  const owner=direct?{ownerPassword,ownerReason,ownerConfirmation:'AUTHORIZE AS OWNER'}:{};
+  setOwnerPassword('');
+  setOwnerReason('');
   await run(async()=>{
 
    await api(
     'authorizations/'+id+'/decision',
-    {decision}
+    {decision,...owner}
    );
 
    await refresh(locationId);
@@ -1133,6 +1164,8 @@ export default function InventoryCostingPage(){
 
       <h2>Valuation authorization register</h2>
 
+      {authorizations.some(a=>a.ownerDirectAvailable)&&<OwnerCredentials password={ownerPassword} reason={ownerReason}
+       setPassword={setOwnerPassword} setReason={setOwnerReason}/>}
       {authorizations.map(a=>
 
        <article key={a.id} style={{
@@ -1179,24 +1212,24 @@ export default function InventoryCostingPage(){
          Authorization: {a.id}
         </p>
 
-        {a.status==='PENDING'&&
-         <div style={{
+         {a.status==='PENDING'&&
+          <div style={{
           display:'flex',gap:8,flexWrap:'wrap'
          }}>
 
           <button style={button}
            disabled={busy}
            onClick={()=>decide(a.id,'APPROVED')}>
-           Approve
-          </button>
+            {a.ownerDirectAvailable?'Authorize as owner':'Approve'}
+           </button>
 
           <button style={{
            ...button,background:'#b91c1c'
           }}
            disabled={busy}
            onClick={()=>decide(a.id,'REJECTED')}>
-           Reject
-          </button>
+            {a.ownerDirectAvailable?'Reject as owner':'Reject'}
+           </button>
 
          </div>}
 
