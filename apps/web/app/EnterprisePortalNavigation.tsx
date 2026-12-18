@@ -3,6 +3,7 @@
 
 import {useEffect,useState} from 'react';
 import CompactWorkspaceNavigation from './admin/CompactWorkspaceNavigation';
+import {PortalWorkspaceContext} from './admin/WorkflowNavigation';
 
 import {
  HQ_GROUPS as groups,
@@ -226,6 +227,7 @@ export default function EnterprisePortalNavigation({
    className="wf-portal-navigation wf-u-sidebar wf-shell"
    aria-label="Primary navigation"
   >
+   <PortalWorkspaceContext groups={groups} activeKey={pathname}/>
 
    <div className="wf-brand">
     <div className="wf-brand-mark">W</div>

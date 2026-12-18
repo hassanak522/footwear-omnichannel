@@ -19,6 +19,7 @@ import {
 import type {Entry} from './EnterpriseNavigationModel';
 import {useScopedNavigation} from './ScopedWorkspaceNavigation';
 import CompactWorkspaceNavigation from './CompactWorkspaceNavigation';
+import {WorkspaceContext} from './WorkflowNavigation';
 import './enterprise-workspace.css';
 import {LoadingState} from './EnterpriseDesign';
 import {RecordDrawer} from './EnterpriseProductivity';
@@ -1030,6 +1031,7 @@ export default function EnterpriseWorkspace({
     :
 
      <div className="wf-module-content">
+      {activeGroup&&(isHQ||!scoped.pending)&&<WorkspaceContext group={activeGroup} activeKey={tab} onTab={navigate}/>}
 
       {busy&&
        <div className="wf-refresh-progress" role="status">

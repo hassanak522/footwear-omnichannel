@@ -1,5 +1,7 @@
 'use client';
 
+import {WorkflowTabs} from '../../WorkflowNavigation';
+
 import {useEffect,useState} from 'react';
 
 type Row=Record<string,any>;
@@ -248,26 +250,17 @@ function PayrollWorkspaceContent(){
    ...panel,color:'#166534'
   }}>{notice}</p>}
 
-  <nav style={{
-   display:'flex',gap:8,flexWrap:'wrap',
-   marginBottom:20
-  }}>
-   {[
-    'Overview',
-    'Salary structures',
-    'Payroll periods',
-    'Adjustments',
-    'Calculate payroll',
-    'Payroll register'
-   ].map(t=><button data-wf-u2-tab="true" data-wf-u2-active={tab===t} aria-pressed={tab===t}
-    key={t}
-    style={{
-     ...button,
-     background:tab===t?'#0f766e':'#475569'
-    }}
-    onClick={()=>setTab(t)}
-   >{t}</button>)}
-  </nav>
+  <WorkflowTabs
+   label="Payroll preparation workflow"
+   value={tab}
+   onChange={setTab}
+   groups={[
+    {label:'Overview',tabs:['Overview']},
+    {label:'Compensation setup',tabs:['Salary structures','Adjustments']},
+    {label:'Prepare payroll',tabs:['Payroll periods','Calculate payroll']},
+    {label:'Payroll register',tabs:['Payroll register']}
+   ]}
+  />
 
   {tab==='Overview'&&<section style={grid}>
    {[

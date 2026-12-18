@@ -226,6 +226,7 @@ export default function EnterprisePortalFrame({
    )}
 
    <div className="wf-portal-content">
+    {!isLogin&&<div id="wf-r21b-context-slot"/>}
     {children}
    </div>
 

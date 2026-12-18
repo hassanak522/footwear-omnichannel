@@ -1,5 +1,7 @@
 'use client';
 
+import {WorkflowTabs} from '../../WorkflowNavigation';
+
 import {useEffect,useState} from 'react';
 
 type Row=Record<string,any>;
@@ -225,13 +227,16 @@ export default function Workforce(){
     <input type="date" style={input}
      value={date} onChange={e=>setDate(e.target.value)}/>
    </Field>
-   <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:16}}>
-    {['Attendance','Scheduling','Shifts','Holidays','Day closure'].map(t=>
-     <button data-wf-u2-tab="true" data-wf-u2-active={tab===t} aria-pressed={tab===t} key={t} style={{
-      ...button,background:tab===t?'#0f766e':'#475569'
-     }} onClick={()=>setTab(t)}>{t}</button>
-    )}
-   </div>
+   <WorkflowTabs
+    label="Workforce workflow"
+    value={tab}
+    onChange={setTab}
+    groups={[
+     {label:'Attendance',tabs:['Attendance']},
+     {label:'Roster & calendar',tabs:['Scheduling','Shifts','Holidays']},
+     {label:'Day closure',tabs:['Day closure']}
+    ]}
+   />
    {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
    {notice&&<p role="status" style={{color:'#166534'}}>{notice}</p>}
   </section>

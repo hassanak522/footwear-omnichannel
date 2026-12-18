@@ -1,5 +1,7 @@
 'use client';
 
+import {WorkflowTabs} from '../WorkflowNavigation';
+
 
 import OperationalTable from '../OperationalTable';
 import {
@@ -384,22 +386,15 @@ export default function HrWorkspace(){
     marginBottom:20
    }}>
 
-    {[
-     'Employees',
-     'Employee form',
-     'Organization',
-     'Employment history'
-    ].map(name=>
-     <button data-wf-u2-tab="true" data-wf-u2-active={tab===name} aria-pressed={tab===name} key={name}
-      onClick={()=>setTab(name)}
-      style={{
-       ...button,
-       background:tab===name?'#0f766e':'#e2e8f0',
-       color:tab===name?'#fff':'#172b3a'
-      }}>
-      {name}
-     </button>
-    )}
+    <WorkflowTabs
+     label="HR workflow"
+     value={tab}
+     onChange={setTab}
+     groups={[
+      {label:'Employees',tabs:['Employees','Employee form']},
+      {label:'Organization',tabs:['Organization','Employment history']}
+     ]}
+    />
 
     <button style={button}
      disabled={busy}

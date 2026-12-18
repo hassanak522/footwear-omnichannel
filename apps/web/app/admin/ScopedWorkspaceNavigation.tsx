@@ -2,6 +2,7 @@
 
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
+import {PortalWorkspaceContext} from './WorkflowNavigation';
 
 import {
  GROUPS,
@@ -548,6 +549,7 @@ export function ScopedPortalSidebar({
   aria-label="Authorized workspaces"
   aria-busy={scoped.pending}
  >
+  {!scoped.pending&&<PortalWorkspaceContext groups={scoped.groups} activeKey={pathname}/>}
 
   <div className="wf-u5-brand">
 

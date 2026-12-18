@@ -61,7 +61,8 @@ export default function FinanceCommandCenter() {
 
       <RetailFinanceOverview />
 
-      <section style={{marginTop:28}}>
+      <details className="wf-r21b-action" style={{marginTop:28}}><summary>Finance activity links</summary>
+      <section style={{marginTop:12}}>
         <h2 style={{
           color:"#104c72",
           fontSize:19,
@@ -109,6 +110,7 @@ export default function FinanceCommandCenter() {
           ))}
         </div>
       </section>
+      </details>
 
       <p style={{
         marginTop:24,

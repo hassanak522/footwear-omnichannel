@@ -1,4 +1,6 @@
 'use client';
+
+import {WorkflowTabs} from '../admin/WorkflowNavigation';
 /* R14D3_OPERATIONAL_CONTROLS */
 
 import React,{useEffect,useState} from 'react';
@@ -336,17 +338,19 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
     flexWrap:'wrap',
     marginTop:16
    }}>
-    {tabs.map(name=>
-     <button key={name}
-      style={{
-       ...button,
-       background:tab===name?'#0f766e':'#e2e8f0',
-       color:tab===name?'#fff':'#172b3a'
-      }}
-      disabled={busy}
-      onClick={()=>setTab(name)}
-     >{name}</button>
-    )}
+    <WorkflowTabs
+     label="Purchase execution stages"
+     available={tabs}
+     value={tab}
+     onChange={setTab}
+     disabled={busy}
+     groups={[
+      {label:'Orders',tabs:['Purchase orders']},
+      {label:'Receiving & inspection',tabs:['Receiving','Quarantine','Barcodes']},
+      {label:'Supplier invoices',tabs:['Invoices','Cost evidence']},
+      {label:'Claims & returns',tabs:['Claims and returns']}
+     ]}
+    />
 
     <button style={button}
      disabled={busy}

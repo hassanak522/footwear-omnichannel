@@ -362,7 +362,8 @@ export default function RetailOperations(){
       )}
      </section>
 
-     <section data-wf-u2-panel="true" style={panel}>
+     <details className="wf-r21b-action"><summary>Approve merchandise return</summary>
+<section data-wf-u2-panel="true" style={panel}>
       <h2 style={{color:"#104c72"}}>
        Approve Merchandise Return
       </h2>
@@ -510,6 +511,7 @@ export default function RetailOperations(){
        Approve Return and Update Stock
       </button>
      </section>
+</details>
 
      <section data-wf-u2-panel="true" style={panel}>
       <h2 style={{color:"#104c72"}}>

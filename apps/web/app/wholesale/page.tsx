@@ -1,5 +1,7 @@
 'use client';
 
+import {WorkflowTabs} from '../admin/WorkflowNavigation';
+
 import {useEffect,useState} from 'react';
 import PortalSignIn from '../PortalSignIn';
 import OperationalTable from '../admin/OperationalTable';
@@ -2766,33 +2768,21 @@ export default function WholesalePage(){
       :'Wholesale fulfillment locked by deployment policy'}
     </p>
 
-    <nav style={{
-     display:'flex',
-     flexWrap:'wrap',
-     gap:8
-    }}>
-     {[
-      'Overview',
-      'Customers',
-      'Pricing',
-      'Catalog',
-      'Orders',
-      'Invoices',
-      'Payment verification',
-      'Profitability'
-     ].map(t=>
-      <button data-wf-u2-tab="true" data-wf-u2-active={t===tab} aria-pressed={t===tab}
-       key={t}
-       style={{
-        ...button,
-        background:t===tab?'#0f766e':'#475569'
-       }}
-       onClick={()=>setTab(t)}
-      >
-       {t}
-      </button>
-     )}
-    </nav>
+    <WorkflowTabs
+     label="Wholesale workflow"
+     value={tab}
+     onChange={setTab}
+     groups={[
+      {label:'Overview',tabs:['Overview']},
+      {label:'Customers',tabs:['Customers']},
+      {label:'Catalog & pricing',tabs:['Catalog','Pricing']},
+      {label:'Orders',tabs:['Orders']},
+      {label:'Fulfillment & billing',tabs:[
+       'Invoices','Dispatch documents','Returns','Payment verification'
+      ]},
+      {label:'Reports',tabs:['Profitability']}
+     ]}
+    />
 
    </section>
 
@@ -2825,13 +2815,13 @@ export default function WholesalePage(){
 
    {tab==='Customers'&&<>
 
-    {canFinance&&
-     <CustomerExposureWorkspace
-      customers={customers}
-     />
-    }
+    {canFinance&&<details className="wf-r21b-action">
+     <summary>Customer credit exposure</summary>
+     <CustomerExposureWorkspace customers={customers}/>
+    </details>}
 
-    <section data-wf-u2-panel="true" style={panel}>
+    <details className="wf-r21b-action"><summary>New business customer</summary>
+<section data-wf-u2-panel="true" style={panel}>
      <h2>Register business customer</h2>
      <div style={grid}>
       <Field label="Business name">
@@ -2861,8 +2851,10 @@ export default function WholesalePage(){
       Create customer
      </button>
     </section>
+</details>
 
-    {canManage&&<section data-wf-u2-panel="true" style={panel}>
+    {canManage&&<details className="wf-r21b-action"><summary>Authorize customer credit terms</summary>
+<section data-wf-u2-panel="true" style={panel}>
      <h2>Credit authorization</h2>
      <div style={grid}>
       <Field label="Customer">{customerSelect}</Field>
@@ -2884,7 +2876,8 @@ export default function WholesalePage(){
       onClick={()=>run(saveCredit)}>
       Update credit terms
      </button>
-    </section>}
+    </section>
+</details>}
 
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Customer register</h2>
@@ -2953,7 +2946,8 @@ export default function WholesalePage(){
 
    {tab==='Orders'&&<>
 
-    <section data-wf-u2-panel="true" style={panel}>
+    <details className="wf-r21b-action"><summary>New quotation or order</summary>
+<section data-wf-u2-panel="true" style={panel}>
      <h2>Prepare quotation or order</h2>
      <div style={grid}>
       <Field label="Customer">{customerSelect}</Field>
@@ -2989,6 +2983,7 @@ export default function WholesalePage(){
      </button>
 
     </section>
+</details>
 
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Order register</h2>
@@ -3130,25 +3125,10 @@ export default function WholesalePage(){
 
    </>}
 
-   {tab==='Invoices'&&<>
-
-    <WholesaleReturnsWorkspace
-     key={'returns:'+warehouseId}
-     invoices={invoices}
-     canManage={canManage}
-     canFinance={canFinance}
-     enabled={session?.fulfillmentEnabled===true}
-    />
-
-
-    <WholesaleDispatchDocuments
-     key={warehouseId}
-     invoices={invoices}
-     canManage={canManage&&session.fulfillmentEnabled}
-    />
+   {['Invoices','Dispatch documents','Returns'].includes(tab)&&<>
 
     <section data-wf-u2-panel="true" style={panel}>
-     <h2>Invoice register</h2>
+     <h2>{tab==='Invoices'?'Invoice register':'Invoice selection'}</h2>
      <Field label="Filter by customer">
       {customerSelect}
      </Field>
@@ -3156,7 +3136,7 @@ export default function WholesalePage(){
       onClick={()=>run(loadInvoices)}>
       Load invoices
      </button>
-     <Table rows={invoices} columns={[
+     {tab==='Invoices'&&<Table rows={invoices} columns={[
       {key:'invoiceNumber',label:'Invoice'},
       {key:'total',label:'Total PKR'},
       {key:'creditNotes',label:'Posted credits'},
@@ -3170,10 +3150,25 @@ export default function WholesalePage(){
       {key:'outstanding',label:'Verified outstanding'},
       {key:'paymentStatus',label:'Status'},
       {key:'dueAt',label:'Due date'}
-     ]}/>
+     ]}/>}
     </section>
 
-    {canFinance&&<section data-wf-u2-panel="true" style={panel}>
+    {tab==='Returns'&&<WholesaleReturnsWorkspace
+     key={'returns:'+warehouseId}
+     invoices={invoices}
+     canManage={canManage}
+     canFinance={canFinance}
+     enabled={session?.fulfillmentEnabled===true}
+    />}
+
+    {tab==='Dispatch documents'&&<WholesaleDispatchDocuments
+     key={warehouseId}
+     invoices={invoices}
+     canManage={canManage&&session.fulfillmentEnabled}
+    />}
+
+    {tab==='Invoices'&&canFinance&&<details className="wf-r21b-action"><summary>Record customer payment</summary>
+<section data-wf-u2-panel="true" style={panel}>
      <h2>Record customer payment</h2>
      <div style={grid}>
       <Field label="Invoice">
@@ -3214,7 +3209,8 @@ export default function WholesalePage(){
       onClick={()=>run(recordPayment)}>
       Record payment
      </button>
-    </section>}
+    </section>
+</details>}
 
    </>}
 

@@ -1,5 +1,7 @@
 'use client';
 
+import {WorkflowTabs} from '../WorkflowNavigation';
+
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import styles from './workspace.module.css';
@@ -406,7 +408,8 @@ function FinanceWorkflowControls({
 
  return <>
 
-  <section data-wf-u2-panel="true" className={styles.panel}>
+  <details className="wf-r21b-action"><summary>Record supplier invoice</summary>
+<section data-wf-u2-panel="true" className={styles.panel}>
    <h2>Supplier invoice preparation</h2>
 
    <p className={styles.muted}>
@@ -449,6 +452,7 @@ function FinanceWorkflowControls({
     Record draft invoice
    </button>
   </section>
+</details>
 
   <section data-wf-u2-panel="true" className={styles.panel}>
    <h2>Supplier invoice review register</h2>
@@ -512,7 +516,8 @@ function FinanceWorkflowControls({
    </div>
   </section>
 
-  <section data-wf-u2-panel="true" className={styles.panel}>
+  <details className="wf-r21b-action"><summary>Financial period controls</summary>
+<section data-wf-u2-panel="true" className={styles.panel}>
    <h2>Financial period controls</h2>
 
    <p className={styles.muted}>
@@ -570,6 +575,7 @@ function FinanceWorkflowControls({
 
    <DataTable rows={locks}/>
   </section>
+</details>
 
   {error&&<div role="alert"
    className={styles.error}>{error}</div>}
@@ -959,20 +965,22 @@ export default function FinanceWorkspace(){
    </div>
   </header>
 
-  <nav className={styles.nav}>
-   {[
-    ['overview','Overview'],
-    ['suppliers','Suppliers & Payments'],
-    ['cash','Cash Variances'],
-    ['purchases','Purchasing Finance']
-   ].map(([key,label])=>
-    <button data-wf-u2-tab="true" data-wf-u2-active={tab===key} aria-pressed={tab===key} key={key}
-     className={tab===key?styles.active:''}
-     onClick={()=>setTab(key)}>
-     {label}
-    </button>
-   )}
-  </nav>
+  <WorkflowTabs
+   label="Finance workflow"
+   value={tab}
+   onChange={setTab}
+   labels={{
+    overview:'Overview',
+    suppliers:'Suppliers & payments',
+    cash:'Cash variances',
+    purchases:'Purchasing finance'
+   }}
+   groups={[
+    {label:'Overview',tabs:['overview']},
+    {label:'Purchases & payables',tabs:['suppliers','purchases']},
+    {label:'Cash reconciliation',tabs:['cash']}
+   ]}
+  />
 
   <div className={styles.toolbar}>
    <span>Central financial workspace · PKR</span>

@@ -596,6 +596,15 @@ export default function CatalogManagement({
    </div>
    <p className="muted">{p.slug}</p>
 
+   <details
+    className="wf-r21b-variants"
+    open={recordFocus?.kind==='variant'&&
+     p.variants.some(v=>v.id===recordFocus.id)?true:undefined}
+   >
+    <summary>
+     {p.variants.length} SKU variants - view sizes, colors and barcodes
+    </summary>
+
    <div style={{overflowX:'auto'}}>
     <table>
      <thead><tr>
@@ -653,6 +662,7 @@ export default function CatalogManagement({
      </tbody>
     </table>
    </div>
+   </details>
   </article>)}
 
   {editingProduct&&<form className="card stack"

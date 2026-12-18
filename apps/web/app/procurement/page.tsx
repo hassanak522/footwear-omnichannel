@@ -1,4 +1,6 @@
 'use client';
+
+import {WorkflowTabs} from '../admin/WorkflowNavigation';
 /* R14D3_OPERATIONAL_CONTROLS */
 
 import React,{useEffect,useState} from 'react';
@@ -146,6 +148,7 @@ export default function ProcurementPage(){
  const [reorder,setReorder]=useState<any[]>([]);
 
  const [tab,setTab]=useState('Requisitions');
+ const [createRequestOpen,setCreateRequestOpen]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -355,18 +358,17 @@ export default function ProcurementPage(){
    {!session&&<PortalSignIn portal="procurement"/>}
 
    {session&&<>
-    <div style={{
-     display:'flex',gap:8,flexWrap:'wrap',marginBottom:20
-    }}>
-     {tabs.map(name=>
-      <button data-wf-u2-tab="true" data-wf-u2-active={tab===name} aria-pressed={tab===name} key={name} style={{
-       ...button,
-       background:tab===name?teal:'#fff',
-       color:tab===name?'#fff':navy,
-       border:'1px solid #cbd5e1'
-      }} onClick={()=>setTab(name)}>{name}</button>
-     )}
-    </div>
+    <WorkflowTabs
+     label="Procurement workflow"
+     available={tabs}
+     value={tab}
+     onChange={setTab}
+     groups={[
+      {label:'Purchase planning',tabs:['Requisitions','Reorder']},
+      {label:'Suppliers & contracts',tabs:['Suppliers','Rate contracts','Scorecards']},
+      {label:'Purchase execution',tabs:['Purchase execution']}
+     ]}
+    />
 
     <div style={fieldGrid}>
      {[
@@ -388,17 +390,20 @@ export default function ProcurementPage(){
 
     {tab==='Purchase execution'&&executionAccess&&
      <>
+      <details className="wf-r21b-action"><summary>Convert approved requisitions into purchase orders</summary>
       <PurchaseConversion
        requests={requests}
        contracts={contracts}
        roles={session.roles}
       />
+      </details>
       <ExecutionWorkspace roles={session.roles} catalog={catalog}/>
      </>
     }
 
     {tab==='Requisitions'&&<>
-     <section data-wf-u2-panel="true" style={panel}>
+     <details className="wf-r21b-action" open={createRequestOpen} onToggle={e=>setCreateRequestOpen(e.currentTarget.open)}><summary>New purchase requisition</summary>
+<section data-wf-u2-panel="true" style={panel}>
       <h2>Create purchase requisition</h2>
 
       <div style={fieldGrid}>
@@ -537,6 +542,7 @@ export default function ProcurementPage(){
       </button>
       </>}
      </section>
+</details>
 
      <section data-wf-u2-panel="true" style={panel}>
       <h2>Purchase requisition register</h2>
@@ -616,7 +622,8 @@ export default function ProcurementPage(){
     </>}
 
     {tab==='Suppliers'&&<>
-     {session.canManageCommercial&&<section data-wf-u2-panel="true" style={panel}>
+     {session.canManageCommercial&&<details className="wf-r21b-action"><summary>Register supplier</summary>
+<section data-wf-u2-panel="true" style={panel}>
       <h2>Register supplier</h2>
       <div style={fieldGrid}>
        {['code','name','phone','email'].map(key=>
@@ -639,7 +646,8 @@ export default function ProcurementPage(){
        },'Supplier registered')}>
        Create supplier
       </button>
-     </section>}
+     </section>
+</details>}
 
      <section data-wf-u2-panel="true" style={panel}>
       <h2>Supplier commercial register</h2>
@@ -714,7 +722,8 @@ export default function ProcurementPage(){
     </>}
 
     {tab==='Rate contracts'&&<>
-     {session.canManageCommercial&&<section data-wf-u2-panel="true" style={panel}>
+     {session.canManageCommercial&&<details className="wf-r21b-action"><summary>New rate contract</summary>
+<section data-wf-u2-panel="true" style={panel}>
       <h2>Create rate contract</h2>
 
       <div style={fieldGrid}>
@@ -790,7 +799,8 @@ export default function ProcurementPage(){
         Save contract
        </button>
       </div>
-     </section>}
+     </section>
+</details>}
 
      <section data-wf-u2-panel="true" style={panel}>
       <h2>Rate contract register</h2>
@@ -887,6 +897,7 @@ export default function ProcurementPage(){
         estimatedUnitCost:String(r.estimatedUnitCost)
        })));
 
+       setCreateRequestOpen(true);
        setTab('Requisitions');
       }}>
       Prepare requisition from recommendations
