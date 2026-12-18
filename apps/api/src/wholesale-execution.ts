@@ -22,6 +22,7 @@ import {
  IsIn,
  IsInt,
  IsOptional,
+ IsObject,
  IsString,
  IsUUID,
  Max,
@@ -32,6 +33,16 @@ import {
 } from 'class-validator';
 
 import { Db } from './db';
+
+import {
+ validateWholesalePacking,
+ wholesalePackingState,
+ sameWholesalePackingDispatch,
+ prepareWholesalePackingDispatch,
+ recordWholesalePackingDispatch,
+ readInvoicePacking
+} from './wholesale-packing';
+
 
 import {
  CurrentUser,
@@ -480,12 +491,21 @@ async function snapshotWholesalePacks(
   include:{lines:true}
  });
 
+ const explicitPacking=await validateWholesalePacking(
+  tx,orderId,lines
+ );
+
  const policies:WholesalePackPolicy[]=[];
 
  for(const productId of productIds){
 
-  const active=assortments.filter(
-   a=>a.productId===productId
+  const active=assortments.filter(a=>
+   a.productId===productId&&
+   (
+    !explicitPacking||
+    !['FULL_CARTON','FULL_ASSORTMENT','INDIVIDUAL_UNIT']
+     .includes(a.policy)
+   )
   );
 
   if(active.length>1){
@@ -613,6 +633,10 @@ class DispatchDto {
  @IsOptional()
  @IsString() @MaxLength(160)
  paymentReference?:string;
+
+ @IsOptional()
+ @IsObject()
+ packingSelection?:Record<string,unknown>;
 }
 
 class PaymentDto {
@@ -1185,7 +1209,10 @@ export class WholesaleExecutionController {
         dto.paymentReference?.trim()
       :!dto.paymentMethod&&!dto.paymentReference;
 
-    if(!sameLines||!samePayment){
+    if(!sameLines||!samePayment||
+       !(await sameWholesalePackingDispatch(
+        tx,orderId,existing.id,dto.packingSelection
+       ))){
      throw new ConflictException(
       'Dispatch request ID already used'
      );
@@ -1300,6 +1327,14 @@ export class WholesaleExecutionController {
    await assertWholesaleDispatchPacks(
     tx,
     orderId,
+    new Map(selected.map(row=>[
+     row.line.variantId,row.quantity
+    ]))
+   );
+
+   const dispatchPacking=await prepareWholesalePackingDispatch(
+    tx,orderId,dto.packingSelection,
+    order.lines,
     new Map(selected.map(row=>[
      row.line.variantId,row.quantity
     ]))
@@ -1487,6 +1522,11 @@ export class WholesaleExecutionController {
       ?'DISPATCHED':'PARTIALLY_DISPATCHED'
     }
    });
+
+   await recordWholesalePackingDispatch(
+    tx,orderId,invoice.id,user.id,
+    dispatchPacking,total
+   );
 
    await audit(
     tx,user,'WHOLESALE_DISPATCH_POSTED',
@@ -1892,7 +1932,10 @@ export class WholesaleExecutionController {
 
   readScope(user,order.warehouseId);
 
-  return order;
+  return {
+   ...order,
+   salePacking:await wholesalePackingState(this.db,orderId)
+  };
  }
 
  @Get('customers/:id/exposure')
@@ -2656,6 +2699,7 @@ export class WholesaleExecutionController {
     warehouseId:invoice.order.warehouseId,
     total:invoice.total.toFixed(2),
     paymentTerms:invoice.order.paymentTerms,
+    packing:await readInvoicePacking(tx,invoice.orderId,invoice.id),
     lines:invoice.lines.map(l=>({
      sku:l.orderLine.sku,
      productName:l.orderLine.productName,

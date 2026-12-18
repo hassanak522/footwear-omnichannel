@@ -23,6 +23,7 @@ import {
  IsIn,
  IsInt,
  IsOptional,
+ IsObject,
  IsString,
  IsUUID,
  Max,
@@ -33,6 +34,15 @@ import {
 } from 'class-validator';
 
 import { Db } from './db';
+
+import {
+ parseWholesalePacking,
+ prepareWholesalePacking,
+ sameWholesalePacking,
+ saveWholesalePacking,
+ readWholesalePacking
+} from './wholesale-packing';
+
 
 import {
  CurrentUser,
@@ -202,6 +212,10 @@ class OrderDto {
  @ValidateNested({each:true})
  @Type(()=>OrderLineDto)
  lines!:OrderLineDto[];
+
+ @IsOptional()
+ @IsObject()
+ packing?:Record<string,unknown>;
 }
 
 @Controller('wholesale')
@@ -420,7 +434,8 @@ export class WholesaleController {
  async catalog(
   @CurrentUser() user:Principal,
   @Query('warehouseId') warehouseId:string,
-  @Query('q') q?:string
+  @Query('q') q?:string,
+  @Query('productId') productId?:string
  ){
   await this.warehouse(this.db,user,warehouseId);
 
@@ -430,7 +445,8 @@ export class WholesaleController {
    where:{
     active:true,
     product:{active:true,enterpriseItemClass:{in:['FOOTWEAR','ACCESSORY']}},
-    ...(search?{
+    ...(productId?{productId:uuid(productId)}:{}),
+    ...(search&&!productId?{
      OR:[
       {
        sku:{
@@ -569,6 +585,50 @@ export class WholesaleController {
   }));
  }
 
+ @Get('cartons')
+ async cartons(
+  @CurrentUser() user:Principal,
+  @Query('warehouseId') warehouseId:string,
+  @Query('productId') productId:string
+ ){
+
+  uuid(productId);
+
+  const variants=await this.catalog(
+   user,warehouseId,undefined,productId
+  );
+
+  const definitions=await this.db.enterpriseAssortment.findMany({
+   where:{
+    productId,
+    active:true,
+    policy:{in:['FULL_CARTON','FULL_ASSORTMENT']}
+   },
+   include:{lines:true},
+   orderBy:{code:'asc'}
+  });
+
+  const templates=definitions.filter(definition=>
+   definition.lines.length>0&&
+   definition.lines.length<=100&&
+   definition.lines.every(line=>
+    variants.some(variant=>variant.id===line.variantId)
+   )
+  ).map(definition=>({
+   id:definition.id,
+   code:definition.code,
+   name:definition.name,
+   version:definition.version,
+   minimumPacks:definition.minimumPacks,
+   lines:definition.lines.map(line=>({
+    variantId:line.variantId,
+    quantityPerCarton:line.quantity
+   }))
+  }));
+
+  return {variants,templates};
+ }
+
  @Get('prices')
  @Roles(...MANAGER_ROLES)
  async prices(
@@ -700,7 +760,7 @@ export class WholesaleController {
 
   assertLocation(user,order.warehouseId);
 
-  return order;
+  return {...order,salePacking:await readWholesalePacking(this.db,order.id)};
  }
 
  @Post('orders')
@@ -709,6 +769,8 @@ export class WholesaleController {
   @CurrentUser() user:Principal
  ){
   assertLocation(user,dto.warehouseId);
+
+  const packingRequest=parseWholesalePacking(dto.packing,dto.lines);
 
   if(
    new Set(dto.lines.map(l=>l.variantId)).size
@@ -732,6 +794,12 @@ export class WholesaleController {
 
    if(existing){
     assertLocation(user,existing.warehouseId);
+
+    if(!await sameWholesalePacking(tx,existing.id,packingRequest)){
+     throw new ConflictException(
+      'Order retry contains a different packing plan'
+     );
+    }
 
     const matches=
      existing.createdById===user.id&&
@@ -766,6 +834,10 @@ export class WholesaleController {
      'Active business customer required'
     );
    }
+
+   const packingPlan=await prepareWholesalePacking(
+    tx,packingRequest,dto.lines
+   );
 
    const lines:Prisma.WholesaleOrderLineCreateWithoutOrderInput[]=[];
 
@@ -861,6 +933,12 @@ export class WholesaleController {
     include:{lines:true}
    });
 
+   const salePacking=await saveWholesalePacking(
+    tx,order.id,user.id,
+    packingRequest,packingPlan,
+    order.lines,subtotal
+   );
+
    await tx.auditLog.create({
     data:{
      actorId:user.id,
@@ -878,7 +956,7 @@ export class WholesaleController {
     }
    });
 
-   return order;
+   return {...order,salePacking};
   },{
    isolationLevel:
     Prisma.TransactionIsolationLevel.Serializable,

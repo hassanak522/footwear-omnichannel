@@ -4,6 +4,15 @@ import {useEffect,useState} from 'react';
 import PortalSignIn from '../PortalSignIn';
 import OperationalTable from '../admin/OperationalTable';
 
+import WholesalePacking,{
+ emptyWholesaleDraft,
+ buildWholesalePayload,
+ WholesalePackingSummary,
+ WholesalePackingDispatch,
+ buildPackingDispatch
+} from './WholesalePacking';
+
+
 type Row=Record<string,any>;
 
 const panel:React.CSSProperties={
@@ -608,6 +617,29 @@ function WholesaleDispatchDocuments({
    '</tr>'
   ).join('');
 
+  const packing=snapshot.packing;
+
+  const packingHtml=packing
+   ?'<h2>Packing breakdown</h2>'+
+    '<p>'+escape(packing.cartonCount)+' cartons; '+
+    escape(packing.cartonPairs)+' carton pairs; '+
+    escape(packing.loosePairs)+' individual pairs.</p>'+
+    packing.groups.map((group:Row)=>
+     '<p><strong>'+escape(group.name)+'</strong>: '+
+     escape(group.packQuantity)+' cartons x '+
+     escape(group.pairsPerCarton)+' pairs. '+
+     group.lines.map((line:Row)=>
+      escape(line.sku)+' x '+escape(line.quantityPerCarton)
+     ).join(', ')+
+     (financial?' | PKR '+escape(group.total):'')+
+     '</p>'
+    ).join('')+
+    packing.loose.map((line:Row)=>
+     '<p>'+escape(line.sku)+' - '+
+     escape(line.quantity)+' individual pairs.</p>'
+    ).join('')
+   :'';
+
   const win=window.open(
    '',
    '_blank',
@@ -653,6 +685,7 @@ function WholesaleDispatchDocuments({
     ?'<th>Unit price</th><th>Amount</th>'
     :'')+
    '</tr></thead><tbody>'+rows+'</tbody></table>'+
+   packingHtml+
    (financial
     ?'<h2>Total PKR '+escape(snapshot.total)+'</h2>'
     :'')+
@@ -2316,10 +2349,7 @@ export default function WholesalePage(){
  const [minimumQty,setMinimumQty]=useState('1');
  const [unitPrice,setUnitPrice]=useState('');
 
- const [quantity,setQuantity]=useState('1');
- const [cart,setCart]=useState<
-  {variantId:string;quantity:number}[]
- >([]);
+ const [draft,setDraft]=useState(emptyWholesaleDraft);
 
  const [orderStatus,setOrderStatus]=useState('QUOTATION');
  const [orderNotes,setOrderNotes]=useState('');
@@ -2516,30 +2546,9 @@ export default function WholesalePage(){
 
  }
 
- function addLine(){
-
-  const qty=Number(quantity);
-
-  if(
-   !variantId||
-   !Number.isSafeInteger(qty)||
-   qty<=0||
-   qty>100000
-  ){
-   setError('Select a SKU and valid quantity');
-   return;
-  }
-
-  setCart(old=>[
-   ...old.filter(r=>r.variantId!==variantId),
-   {variantId,quantity:qty}
-  ]);
-
- }
-
  async function createOrder(){
 
-  if(!cart.length)throw new Error('Add order lines');
+  const payload=buildWholesalePayload(draft);
 
   const order=await durablePost(
    'order',
@@ -2550,11 +2559,11 @@ export default function WholesalePage(){
     status:orderStatus,
     validityDays:Number(validityDays),
     notes:orderNotes,
-    lines:cart
+    ...payload
    }
   );
 
-  setCart([]);
+  setDraft(emptyWholesaleDraft());
   setOrderNotes('');
   setMessage('Order created: '+order.orderNumber);
 
@@ -2584,7 +2593,11 @@ export default function WholesalePage(){
 
   if(!selectedOrder)return;
 
-  const lines=Object.entries(dispatchQty)
+  const packed=selectedOrder.salePacking
+   ?buildPackingDispatch(selectedOrder,dispatchQty)
+   :null;
+
+  const lines=packed?packed.lines:Object.entries(dispatchQty)
    .filter(([,q])=>Number(q)>0)
    .map(([orderLineId,q])=>({
     orderLineId,
@@ -2607,6 +2620,7 @@ export default function WholesalePage(){
    'execution/orders/'+selectedOrder.id+'/dispatch',
    {
     lines,
+    ...(packed?{packingSelection:packed.packingSelection}:{}),
     ...(selectedOrder.paymentTerms==='IMMEDIATE'?{
      paymentMethod,
      paymentReference
@@ -2730,7 +2744,7 @@ export default function WholesalePage(){
        setWarehouseId(e.target.value);
        setCatalog([]);
        setOrders([]);
-       setCart([]);
+       setDraft(emptyWholesaleDraft());
        setSelectedOrder(null);
        setProfit(null);
        setVariantId('');
@@ -2959,36 +2973,16 @@ export default function WholesalePage(){
        <input style={input} value={orderNotes}
         onChange={e=>setOrderNotes(e.target.value)}/>
       </Field>
-      <Field label="SKU">{variantSelect}</Field>
-      <Field label="Quantity">
-       <input style={input} type="number"
-        min="1" value={quantity}
-        onChange={e=>setQuantity(e.target.value)}/>
-      </Field>
      </div>
 
-     <button style={{...button,marginTop:16}}
-      onClick={addLine}>
-      Add or update line
-     </button>
-
-     {cart.map(line=>
-      <div key={line.variantId} style={{
-       padding:12,
-       borderBottom:'1px solid #e2e8f0'
-      }}>
-       {catalog.find(v=>v.id===line.variantId)?.sku
-        ??line.variantId}
-       {' × '+line.quantity}
-       <button style={{marginLeft:12}}
-        onClick={()=>setCart(old=>old.filter(
-         r=>r.variantId!==line.variantId
-        ))}>
-        Remove
-       </button>
-      </div>
-     )}
-
+     <WholesalePacking
+      key={warehouseId}
+      catalog={catalog}
+      warehouseId={warehouseId}
+      draft={draft}
+      setDraft={setDraft}
+      api={api}
+     />
      <button style={{...button,marginTop:16}}
       onClick={()=>run(createOrder)}>
       Create {orderStatus.toLowerCase()}
@@ -3024,6 +3018,10 @@ export default function WholesalePage(){
      <h2>{selectedOrder.orderNumber}</h2>
      <p>Status: {selectedOrder.status}</p>
 
+     {selectedOrder.salePacking&&
+      <WholesalePackingSummary packing={selectedOrder.salePacking}/>
+     }
+
      <Table rows={selectedOrder.lines??[]} columns={[
       {key:'variantId',label:'Variant'},
       {key:'quantity',label:'Quantity'},
@@ -3057,6 +3055,11 @@ export default function WholesalePage(){
 
        <h3>Dispatch quantities</h3>
 
+       {selectedOrder.salePacking?<WholesalePackingDispatch
+        packing={selectedOrder.salePacking}
+        values={dispatchQty}
+        onChange={setDispatchQty}
+       />:<>
        {(selectedOrder.lines??[]).map((line:Row)=>{
 
         const a=line.allocation;
@@ -3079,6 +3082,8 @@ export default function WholesalePage(){
         </Field>;
 
        })}
+
+       </>}
 
        {selectedOrder.paymentTerms==='IMMEDIATE'&&
         <div style={grid}>
