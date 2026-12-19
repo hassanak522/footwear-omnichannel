@@ -14,7 +14,7 @@ type Counts={
  cartons:number;suppliers:number;customers:number;badStock:number;costMismatch:number;
  inactiveStock:number;transitLines:number;openCounts:number;reservations:number;
  openShifts:number;offlineAuthorizations:number;offlineExceptions:number;
- paymentReviews:number;correctionHolds:number;stockConflicts:number;
+ paymentReviews:number;correctionHolds:number;stockConflicts:number;unresolvedExchanges:number;
  sales:number;movements:number;costEvents:number;journals:number;
  requisitions:number;purchaseOrders:number;receipts:number;supplierInvoices:number;
  wholesaleOrders:number;wholesaleInvoices:number;wholesalePayments:number;payrollRuns:number;
@@ -63,6 +63,8 @@ export async function operationalReadiness(tx:Tx,values:Values,version:number,pe
    (SELECT count(*)::int FROM "PosPaymentReconciliation" WHERE status='PENDING') AS "paymentReviews",
    (SELECT count(*)::int FROM "PosFinancialCorrection" c WHERE c.status IN ('PENDING','APPROVED')
       AND NOT EXISTS(SELECT 1 FROM "PosFinancialCorrectionRelease" r WHERE r."correctionId"=c.id)) AS "correctionHolds",
+   (SELECT count(*)::int FROM "PosExchangeAttempt" WHERE status NOT IN ('ACCEPTED','RESOLVED_NO_EXCHANGE')
+      AND NOT r26_exchange_reconciled(id)) AS "unresolvedExchanges",
    (SELECT count(*)::int FROM "PosSale" WHERE status='STOCK_CONFLICT') AS "stockConflicts",
    (SELECT count(*)::int FROM "PosSale") AS sales,
    (SELECT count(*)::int FROM "StockMovement") AS movements,
@@ -119,8 +121,8 @@ export async function operationalReadiness(tx:Tx,values:Values,version:number,pe
   `${counts.transitLines} outstanding dispatched lines; ${counts.openCounts} open stock counts; ${counts.reservations} active stock reservations.`,'/admin');
  add('paused-pos','CORE',counts.openShifts===0&&counts.offlineAuthorizations===0&&counts.offlineExceptions===0,
   `${counts.openShifts} open shifts; ${counts.offlineAuthorizations} unreconciled offline authorizations; ${counts.offlineExceptions} open offline exceptions.`,'/admin/retail');
- add('pos-integrity','CORE',counts.paymentReviews===0&&counts.correctionHolds===0,
-  `${counts.paymentReviews} pending payment reviews; ${counts.correctionHolds} pending or unreleased approved corrections. Historical stock-conflict records: ${counts.stockConflicts} (review evidence separately).`,'/admin/payment-reconciliation');
+ add('pos-integrity','CORE',counts.paymentReviews===0&&counts.correctionHolds===0&&counts.unresolvedExchanges===0,
+  `${counts.paymentReviews} pending payment reviews; ${counts.correctionHolds} pending or unreleased approved corrections; ${counts.unresolvedExchanges} unresolved exchanges. Historical stock-conflict records: ${counts.stockConflicts} (review evidence separately).`,'/admin/payment-reconciliation');
  add('accounting','CORE',financial.accountingReady&&financial.financeReady,
   financial.financeReady?'Current financial readiness checks satisfied; business balance certification is separate.':'Resolve inventory/cutover mapping, opening, documentary, historical, prospective or journal integrity gaps in financial cutover.','/admin/financial-cutover');
  add('procurement','PROCUREMENT',counts.suppliers>0,`${counts.suppliers} active unblocked suppliers; ${counts.cartons} active carton templates (custom cartons remain supported).`,'/procurement');
@@ -129,7 +131,7 @@ export async function operationalReadiness(tx:Tx,values:Values,version:number,pe
  add('payroll','PAYROLL',financial.payrollReady&&payrollMissing.length===0,
   `Payroll mapping/accounting ${financial.payrollReady?'ready':'not ready'}; ${payrollMissing.length} financial operations not released. Confirm actual funding and employee records separately.`,'/admin/payroll-financial-operations/release-controls');
  const summary={version,pending,counts,sites,checks,financialLocations:financial.financialLocations,
-  payrollMissing,automation,offlineReleaseSupported:true,offlineIssuanceEnabled:values.POS_OFFLINE_AUTHORIZATION_ENABLED==='true',finalPosReleaseSupported:true,finalPosReleaseScope:'SETTLED_REFUND_ONLY'};
+  payrollMissing,automation,offlineReleaseSupported:true,offlineIssuanceEnabled:values.POS_OFFLINE_AUTHORIZATION_ENABLED==='true',finalPosReleaseSupported:true,finalPosReleaseScope:'SETTLED_REFUND_AND_PAIRED_EXCHANGE'};
  // Fingerprint only the displayed summary, not every business record.
  const digest=createHash('sha256').update(JSON.stringify(summary)).digest('hex');
  const latestReview=await tx.auditLog.findFirst({where:{entityType:REVIEW_TYPE},

@@ -109,7 +109,7 @@ export async function releaseReadiness(tx:Tx,values:Values){
   posMappingReady,correctionMapping,periodPolicy:values.POS_FINANCIAL_CORRECTION_PERIOD_POLICY,
   posReady:accountingReady&&posMappingReady,
   stages:POS_RELEASE_STAGES.map(key=>({key,enabled:values[key]==='true'})),
-  finalPosReleaseSupported:true,finalPosReleaseScope:'SETTLED_REFUND_ONLY',offlineReleaseSupported:true,
+  finalPosReleaseSupported:true,finalPosReleaseScope:'SETTLED_REFUND_AND_PAIRED_EXCHANGE',offlineReleaseSupported:true,
   financeReady,financialLocations,outsideActiveOpening,outsideActiveIntegrity,
   financeEnabled:values.R12_FINANCE_COMPLETION_ENABLED==='true',
   operationalBalancesCertified:false,automaticClosure:false};
@@ -124,7 +124,7 @@ export async function validateReleaseChange(tx:Tx,before:Values,after:Values){
  if(after[final]==='true'){
   if(after[posting]!=='true'||POS_RELEASE_STAGES.some(k=>after[k]!=='true')||
     after.POS_FINANCIAL_CORRECTION_PERIOD_POLICY!=='CURRENT_PERIOD_ADJUSTMENT')
-   throw new ConflictException('Settled refund release requires all four correction stages and current-period accounting');
+   throw new ConflictException('Supported correction release requires all four correction stages and current-period accounting');
   if(changed(final)||changed('POS_FINANCIAL_CORRECTION_ACCOUNT_MAP')){
    if(!(await releaseReadiness(tx,after)).posReady)
     throw new ConflictException('Complete correction mappings and accounting prerequisites before final release');

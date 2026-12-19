@@ -2132,15 +2132,11 @@ async closeShift(id:string,dto:CloseShiftDto,u:Principal){
    }
 
 // R10_3D23B_CENTRAL_SHIFT_GUARD
-  const unresolvedExchangeAttempts=
-   await tx.posExchangeAttempt.count({
-    where:{
-     shiftId:id,
-     status:{
-      notIn:['ACCEPTED','RESOLVED_NO_EXCHANGE']
-     }
-    }
-   });
+  const [{count:unresolvedExchangeAttempts}]=await tx.$queryRaw<{count:number}[]>`
+    SELECT count(*)::int AS count FROM "PosExchangeAttempt"
+    WHERE "shiftId"=${id}::uuid AND status NOT IN ('ACCEPTED','RESOLVED_NO_EXCHANGE')
+      AND NOT r26_exchange_reconciled(id)
+   `;
 
   if(unresolvedExchangeAttempts>0){
    throw new ConflictException(
@@ -6050,6 +6046,8 @@ await tx.auditLog.create({data:{actorId:u.id,action:'POS_RETURN_APPROVED',entity
     });
 
     this.branchAccess(u,attempt.locationId);
+    const [disposition]=await tx.$queryRaw<{released:boolean}[]>`SELECT r26_exchange_reconciled(${key}::uuid) AS released`;
+    if(disposition?.released)throw new ConflictException('Exchange already has a verified financial disposition; ordinary investigation cannot reopen it');
 
     if(
      attempt.locationId!==initial.locationId||
@@ -6488,6 +6486,7 @@ await tx.auditLog.create({data:{actorId:u.id,action:'POS_RETURN_APPROVED',entity
     })
    ]);
 
+  const [disposition]=await this.db.$queryRaw<{released:boolean}[]>`SELECT r26_exchange_reconciled(${key}::uuid) AS released`;
   return {
    idempotencyKey:key,
    locationId:attempt.locationId,
@@ -6496,15 +6495,16 @@ await tx.auditLog.create({data:{actorId:u.id,action:'POS_RETURN_APPROVED',entity
    status:attempt.status,
    paymentState:attempt.paymentState,
    reversalStatus:attempt.reversalStatus,
+   financialCorrectionReleased:disposition?.released===true,
    // R10_3D24C_ACTIVE_FINANCIAL_HOLD_STATUS
 
    financialHold:
-    !!hold&&attempt.reversalStatus!=='CONFIRMED',
+    !!hold&&attempt.reversalStatus!=='CONFIRMED'&&!disposition?.released,
 
    historicalFinancialHold:!!hold,
 
    canSubmitExceptionalResolution:
-    !!hold&&
+    !!hold&&!disposition?.released&&
     u.roles.includes('SUPER_ADMIN')&&
     ['REGISTERED','UNKNOWN'].includes(attempt.status)&&
     attempt.paymentState==='CONFIRMED'&&
@@ -8252,14 +8252,11 @@ return stableHash({
      );
     }
 
-    const unresolved=await tx.posExchangeAttempt.count({
-     where:{
-      deviceId:dto.deviceId,
-      status:{
-       notIn:['ACCEPTED','RESOLVED_NO_EXCHANGE']
-      }
-     }
-    });
+    const [{count:unresolved}]=await tx.$queryRaw<{count:number}[]>`
+     SELECT count(*)::int AS count FROM "PosExchangeAttempt"
+     WHERE "deviceId"=${dto.deviceId}::uuid AND status NOT IN ('ACCEPTED','RESOLVED_NO_EXCHANGE')
+       AND NOT r26_exchange_reconciled(id)
+    `;
 
     if(unresolved){
      throw new ConflictException(
@@ -10007,9 +10004,14 @@ return {
 
   this.branchAccess(u,locationId);
 
+  const unresolvedIds=await this.db.$queryRaw<{id:string}[]>`
+    SELECT id FROM "PosExchangeAttempt" WHERE "locationId"=${locationId}::uuid
+      AND status NOT IN ('ACCEPTED','RESOLVED_NO_EXCHANGE') AND NOT r26_exchange_reconciled(id)
+    ORDER BY "createdAt",id LIMIT 201
+  `;
   const attempts=await this.db.posExchangeAttempt.findMany({
    where:{
-    locationId,
+    locationId,id:{in:unresolvedIds.map(row=>row.id)},
     status:{
      notIn:['ACCEPTED','RESOLVED_NO_EXCHANGE']
     }
@@ -10282,6 +10284,22 @@ async exchangeStatus(key:string,u:Principal){
    }
 
    verifyStoredExchangePayload(attempt);
+   const [disposition]=await this.db.$queryRaw<{releaseId:string;resolvedAt:Date;resolvedById:string;resolutionReason:string;counterJournalId:string;counterEvidenceReference:string}[]>`
+     SELECT r.id AS "releaseId",r."releasedAt" AS "resolvedAt",r."releasedById" AS "resolvedById",
+       r."releaseNote" AS "resolutionReason",q."counterJournalId",q."counterEvidenceReference"
+     FROM "R26ExchangeReleaseEvidence" q JOIN "PosFinancialCorrectionRelease" r ON r.id=q."releaseId"
+     WHERE q."exchangeAttemptId"=${key}::uuid AND r26_exchange_reconciled(q."exchangeAttemptId")
+   `;
+   if(disposition){
+    return {found:true,centralAttemptVerified:true,integrityVerified:true,financialCorrectionReleased:true,
+      paymentExecutionAuthorized:false,status:'RESOLVED_NO_EXCHANGE',paymentState:'CORRECTION_RECONCILED',
+      originalStatus:attempt.status,originalPaymentState:attempt.paymentState,reversalStatus:attempt.reversalStatus,
+      idempotencyKey:key,locationId:attempt.locationId,deviceId:attempt.deviceId,shiftId:attempt.shiftId,
+      originalSaleId:attempt.originalSaleId,correctionReleaseId:disposition.releaseId,
+      resolvedAt:disposition.resolvedAt,resolvedById:disposition.resolvedById,resolutionReason:disposition.resolutionReason,
+      counterJournalId:disposition.counterJournalId,counterEvidenceReference:disposition.counterEvidenceReference,
+      canConfirmCollection:false,canRequestReversal:false,canClaimReversal:false,canResume:false,financialHold:false};
+   }
 
    // R10_3D24C_EXCHANGE_STATUS_CONTRACT
 

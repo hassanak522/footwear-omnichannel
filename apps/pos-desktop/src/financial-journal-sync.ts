@@ -327,6 +327,16 @@ export async function synchronizeFinancialJournal(
    if(result.status==='RESOLVED_NO_EXCHANGE'){
 
     assertResolution(result);
+    if(result.paymentState==='CORRECTION_RECONCILED'){
+     if(result.integrityVerified!==true||result.centralAttemptVerified!==true||result.financialCorrectionReleased!==true||
+       result.paymentExecutionAuthorized!==false||!uuid.test(result.correctionReleaseId??'')||
+       !uuid.test(result.counterJournalId??'')||typeof result.counterEvidenceReference!=='string'||
+       result.counterEvidenceReference.trim().length<5)throw Error('Verified exchange disposition evidence required');
+     assertCurrent(ctx);
+     await window.pos.resolveExchange(attempt.id,result);
+     summary.exchangesFinalized++;
+     continue;
+    }
 
     if(
      !['REVERSED','NOT_COLLECTED','NO_PAYMENT_REQUIRED']

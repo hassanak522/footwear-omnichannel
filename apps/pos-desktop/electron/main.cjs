@@ -1559,6 +1559,16 @@ ipcMain.handle('exchange:resolve',(_,id,response)=>{
  }
 
  const payload=JSON.parse(attempt.payload);
+ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+ const documentedCorrection=response?.paymentState==='CORRECTION_RECONCILED'&&
+  response.centralAttemptVerified===true&&response.integrityVerified===true&&
+  response.financialCorrectionReleased===true&&response.paymentExecutionAuthorized===false&&
+  uuid.test(response.correctionReleaseId??'')&&uuid.test(response.counterJournalId??'')&&
+  typeof response.counterEvidenceReference==='string'&&response.counterEvidenceReference.trim().length>=5&&
+  uuid.test(response.resolvedById??'')&&Number.isFinite(Date.parse(response.resolvedAt))&&
+  typeof response.resolutionReason==='string'&&response.resolutionReason.trim().length>=20&&
+  ((response.originalStatus==='RESOLVED_NO_EXCHANGE'&&response.originalPaymentState==='NOT_COLLECTED'&&response.reversalStatus==='NONE')||
+   (['REGISTERED','UNKNOWN'].includes(response.originalStatus)&&response.originalPaymentState==='CONFIRMED'&&response.reversalStatus==='AUTHORIZED'));
 
  if(
   !response||
@@ -1570,17 +1580,17 @@ ipcMain.handle('exchange:resolve',(_,id,response)=>{
   response.deviceId!==payload.deviceId||
   response.shiftId!==payload.shiftId||
   response.originalSaleId!==payload.originalSaleId||
-  (
+  (!documentedCorrection&&(
    response.paymentState==='REVERSED'
     ?response.reversalStatus!=='CONFIRMED'
     :response.reversalStatus!=='NONE'
-  )||
+  ))||
   !response.resolvedById||
   !response.resolvedAt||
   !response.resolutionReason||
-  !['NOT_COLLECTED','REVERSED','NO_PAYMENT_REQUIRED'].includes(
+  (!documentedCorrection&&!['NOT_COLLECTED','REVERSED','NO_PAYMENT_REQUIRED'].includes(
    response.paymentState
-  )
+  ))
  ){
   throw Error('Verified central resolution required');
  }

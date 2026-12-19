@@ -34,6 +34,8 @@ export default function CorrectionWorkspace(){
  const [credit,setCredit]=useState('');
  const [time,setTime]=useState('');
  const [reviewed,setReviewed]=useState(false);
+ const [counterReference,setCounterReference]=useState('');
+ const [inventoryReference,setInventoryReference]=useState('');
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -63,7 +65,7 @@ export default function CorrectionWorkspace(){
   }catch(e){if(current===generation.current)setError(e instanceof Error?e.message:String(e));}
   finally{if(current===generation.current)setBusy(false);}
  }
- function resetForm(){setAction('');setReference('');setNote('');setReviewed(false);setDebit('');setCredit('');setTime('');}
+ function resetForm(){setAction('');setReference('');setNote('');setReviewed(false);setDebit('');setCredit('');setTime('');setCounterReference('');setInventoryReference('');}
  function chooseBranch(next:string){
   generation.current++;setLocation(next);setRecords([]);setEligible([]);setSelected('');setInvestigation('');
   setDetail(null);setCompletion(null);setEconomic(null);resetForm();setNotice('');setError('');
@@ -76,20 +78,21 @@ export default function CorrectionWorkspace(){
  if(economic?.canRecordEconomicEvent)actions.push({id:'economic-event',name:'Record economic event'});
  if(completion?.canPostAccounting&&economic?.economicEventRecorded)actions.push({id:'post-accounting',name:'Post correction accounting'});
  if(completion?.canAuthorizeClosure)actions.push({id:'authorize-closure',name:'Authorize closure'});
- if(completion?.canReleaseFinancialHold)actions.push({id:'release',name:'Release settled refund hold'});
+ const exchange=!!completion?.exchangeAttemptId;
+ if(completion?.canReleaseFinancialHold)actions.push({id:'release',name:exchange?'Reconcile paired exchange and release hold':'Release settled refund hold'});
  const validActions=[...(investigation?[{id:'register',name:'Register correction'}]:[]),...actions];
  const needsRef=['register','execution','economic-event','release'].includes(action);
  const minNote=['economic-event','authorize-closure','release'].includes(action)?20:10;
  const needsAccount=action==='execution';
  const valid=validActions.some(a=>a.id===action)&&note.trim().length>=minNote&&
   (!needsRef||reference.trim().length>=5)&&(!needsAccount||(debit.trim().length>=2&&credit.trim().length>=2&&debit!==credit))&&
-  (action!=='economic-event'||!!time)&&(action!=='release'||reviewed);
+  (action!=='economic-event'||!!time)&&(action!=='release'||(reviewed&&(!exchange||(!!time&&counterReference.trim().length>=5&&inventoryReference.trim().length>=5))));
  async function submit(){
   if(!valid||busy||mutex.current)return;
   if(!window.confirm('Submit this financial evidence or decision? No payment or refund will be executed.'))return;
   mutex.current=true;setBusy(true);setError('');setNotice('');
   try{
-   const key=[location,selected,investigation,action,reference,note,debit,credit,time,reviewed].join('|');
+   const key=[location,selected,investigation,action,reference,note,debit,credit,time,reviewed,counterReference,inventoryReference].join('|');
    if(pending.current?.key!==key)pending.current={key,id:crypto.randomUUID()};
    const id=pending.current.id;
    const base={id,note:note.trim()};
@@ -100,7 +103,7 @@ export default function CorrectionWorkspace(){
    else if(action==='execution'){body={id,executionType:detail?.correctionType==='UNRESOLVED_EXCHANGE_REVERSAL'?'VERIFIED_CORRECTIVE_REVERSAL':'VERIFIED_HISTORICAL_PAYMENT',
     evidenceReference:reference.trim(),evidenceNote:note.trim(),debitAccountCode:debit.trim(),creditAccountCode:credit.trim()};}
    else if(action==='economic-event'){body={id,economicEventAt:new Date(time).toISOString(),evidenceReference:reference.trim(),evidenceNote:note.trim()};}
-   else if(action==='release'){body={...base,evidenceReference:reference.trim(),reviewed:true};}
+   else if(action==='release'){body={...base,evidenceReference:reference.trim(),reviewed:true,...(exchange?{counterEventAt:new Date(time).toISOString(),counterEvidenceReference:counterReference.trim(),inventoryEvidenceReference:inventoryReference.trim()}: {})};}
    await call(path,body);
    pending.current=null;setNotice('Decision recorded. Current evidence refreshed.');resetForm();
    const target=action==='register'?id:selected;
@@ -113,7 +116,7 @@ export default function CorrectionWorkspace(){
   <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
    <summary style={{cursor:'pointer',fontWeight:700,fontSize:18}}>POS financial correction lifecycle</summary>
    {open&&<>
-    <p>Review abandoned payment attempts, record historical evidence, post current-period corrections and authorize closure. Only fully settled refund holds can be released; this never issues another payment.</p>
+    <p>Review abandoned payment attempts, record historical evidence, post current-period corrections and authorize closure. Fully settled refunds and documented, fully offset same-shift single-tender exchanges may be released. No payment is executed.</p>
     <div style={grid}>
      <label>Location<select style={field} value={location} disabled={busy} onChange={e=>chooseBranch(e.target.value)}><option value="">Select branch</option>{locations.map(l=><option key={l.id} value={l.id}>{l.code} — {l.name}{l.active?'':' (inactive)'}</option>)}</select></label>
      <label>Correction<select style={field} value={selected} disabled={!location||busy} onChange={e=>chooseRecord(e.target.value)}><option value="">Select correction</option>{records.map(r=><option key={r.id} value={r.id}>{label(r.correctionType)} · PKR {r.amount} · {r.financialHoldReleased?'Released':r.status} · {r.id.slice(0,8)}</option>)}</select></label>
@@ -128,6 +131,7 @@ export default function CorrectionWorkspace(){
      {economic?.economicEventRecorded&&<p>Evidence {economic.evidenceReference} · {label(economic.direction)}: PKR {economic.amount}; cash {economic.cashAmount}, card {economic.cardAmount}, other {economic.otherAmount}. Occurred {economic.economicEventAt}.</p>}
      {completion.journalId&&<p>Journal {completion.journalId}</p>}
      {completion.releaseId&&<p>Release {completion.releaseId} · {completion.releasedAt} · {completion.releaseNote}</p>}
+     {completion.exchangeDisposition&&<p>Paired journal {completion.exchangeDisposition.counterJournalId} · Tender evidence {completion.exchangeDisposition.counterEvidenceReference} · Inventory evidence {completion.exchangeDisposition.inventoryEvidenceReference} · Event {completion.exchangeDisposition.counterEventAt}</p>}
      {completion.blockers?.length>0&&<ul>{completion.blockers.map((b:string)=><li key={b}>{label(b)}</li>)}</ul>}
      {completion.financialClosureAuthorized&&!completion.financialHoldReleased&&!completion.releaseActorEligible&&<p>Independent final owner actor required.</p>}
     </>}
@@ -138,7 +142,13 @@ export default function CorrectionWorkspace(){
       {needsAccount&&<div style={grid}><label>Approved debit account<input style={field} value={debit} maxLength={32} disabled={busy} onChange={e=>setDebit(e.target.value)}/></label><label>Approved credit account<input style={field} value={credit} maxLength={32} disabled={busy} onChange={e=>setCredit(e.target.value)}/></label></div>}
       {action==='economic-event'&&<label>Actual payment date and time (local time converted to UTC)<input type="datetime-local" style={field} value={time} disabled={busy} onChange={e=>setTime(e.target.value)}/></label>}
       <label>Evidence / decision note<textarea style={field} disabled={busy} value={note} maxLength={1000} onChange={e=>setNote(e.target.value)} /></label>
-      {action==='release'&&<label><input type="checkbox" checked={reviewed} disabled={busy} onChange={e=>setReviewed(e.target.checked)}/> I independently reviewed the cash or external tender settlement documents and confirmed that the original refund is fully settled. No further payment is authorized.</label>}
+      {action==='release'&&exchange&&<>
+       <p>Only use this when collection and full reimbursement have both actually occurred in the original shift, on the same single tender, no merchandise was exchanged, and the matching counter-event has not been separately posted. The exact inverse accounting journal is created atomically on release.</p>
+       <label>{detail?.correctionType==='CONTRADICTORY_EXCHANGE_COLLECTION'?'Actual full reimbursement':'Actual original full collection'} date and time<input type="datetime-local" style={field} value={time} disabled={busy} onChange={e=>setTime(e.target.value)}/></label>
+       <label>Independent counter-event tender document reference<input style={field} value={counterReference} maxLength={200} disabled={busy} onChange={e=>setCounterReference(e.target.value)}/></label>
+       <label>Merchandise / stock and drawer reconciliation evidence reference<input style={field} value={inventoryReference} maxLength={200} disabled={busy} onChange={e=>setInventoryReference(e.target.value)}/></label>
+      </>}
+      {action==='release'&&<label><input type="checkbox" checked={reviewed} disabled={busy} onChange={e=>setReviewed(e.target.checked)}/> {exchange?'I independently verified the full same-tender collection and reimbursement, no merchandise exchange, no separate counter-event or drawer posting, and no remaining customer liability. I authorize only the matched journal, not a payment.':'I independently reviewed the cash or external tender settlement documents and confirmed that the original refund is fully settled. No further payment is authorized.'}</label>}
       <p><button disabled={!valid||busy} onClick={()=>void submit()}>{busy?'Processing…':'Submit decision'}</button></p>
      </>}
     </div>}

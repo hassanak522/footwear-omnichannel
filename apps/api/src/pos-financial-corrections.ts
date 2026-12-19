@@ -19,7 +19,8 @@ import {
   IsString,
   IsIn,
   MinLength,
-  MaxLength
+  MaxLength,
+  IsOptional
 } from 'class-validator';
 
 import { Prisma } from '@prisma/client';
@@ -126,6 +127,24 @@ class AuthorizeCorrectionClosureDto {
 }
 
 class ReleaseCorrectionDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(5)
+  @MaxLength(200)
+  counterEvidenceReference?:string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(5)
+  @MaxLength(200)
+  inventoryEvidenceReference?:string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(24)
+  @MaxLength(24)
+  counterEventAt?:string;
+
 
   @IsString()
   @MinLength(5)
@@ -2032,6 +2051,17 @@ export class PosFinancialCorrectionController {
       );
     }
 
+    if(correction.exchangeAttemptId){
+      const [proof]=await tx.$queryRaw<{verified:boolean;eventId:string;reviewedById:string}[]>`
+        SELECT r26_exchange_reconciled(q."exchangeAttemptId") AS verified,q."eventId",q."reviewedById"
+        FROM "R26ExchangeReleaseEvidence" q WHERE q."releaseId"=${release.id}::uuid
+          AND q."correctionId"=${correction.id}::uuid AND q."exchangeAttemptId"=${correction.exchangeAttemptId}::uuid
+      `;
+      const event=await this.verifyEconomicEvent(tx,correction,investigation,execution);
+      if(!event||!proof?.verified||proof.eventId!==event.id||proof.reviewedById!==release.releasedById)
+        throw new ConflictException('Exchange disposition evidence requires reconciliation');
+      return release;
+    }
     const proofs=await tx.$queryRaw<{reviewReference:string;reviewedById:string;eventId:string}[]>`
       SELECT "reviewReference","reviewedById","eventId" FROM "R24RefundReleaseEvidence"
       WHERE "releaseId"=${release.id}::uuid AND "correctionId"=${correction.id}::uuid
@@ -2055,9 +2085,6 @@ export class PosFinancialCorrectionController {
     posting:Prisma.PosFinancialCorrectionPostingGetPayload<{}>|null
   ):Promise<string[]>{
     const blockers:string[]=[];
-    if(correction.correctionType!=='CONTRADICTORY_REFUND_PAYMENT'){
-      blockers.push('OPERATIONAL_RELEASE_INTEGRATION_REQUIRED','RECIPROCAL_PAYMENT_SAFEGUARDS_REQUIRED');
-    }
     for(const key of ['R12_ACCOUNTING_POSTING_ENABLED','POS_FINANCIAL_CORRECTION_RECORDING_ENABLED',
       'POS_FINANCIAL_CORRECTION_ECONOMIC_EVENT_ENABLED','POS_FINANCIAL_CORRECTION_POSTING_ENABLED',
       'POS_FINANCIAL_CORRECTION_CLOSURE_ENABLED']){
@@ -2084,10 +2111,13 @@ export class PosFinancialCorrectionController {
         LIMIT 1
       `;
       if(pending.length)blockers.push('COMPETING_REFUND_CORRECTION_UNRESOLVED');
-    }else if(correction.correctionType==='CONTRADICTORY_EXCHANGE_COLLECTION'){
-      blockers.push('CUSTOMER_LIABILITY_DISPOSITION_REQUIRED');
-    }else if(correction.correctionType==='UNRESOLVED_EXCHANGE_REVERSAL'){
-      blockers.push('REVERSAL_DISPOSITION_VERIFICATION_REQUIRED');
+    }else if(correction.exchangeAttemptId){
+      const [check]=await tx.$queryRaw<{issue:string|null}[]>`
+        SELECT r26_exchange_disposition_issue(${correction.id}::uuid) AS issue
+      `;
+      if(!check||check.issue)blockers.push(check?.issue??'EXCHANGE_DISPOSITION_UNAVAILABLE');
+    }else {
+      blockers.push('UNSUPPORTED_CORRECTION_TYPE');
     }
     return [...new Set(blockers)];
   }
@@ -2114,7 +2144,7 @@ export class PosFinancialCorrectionController {
     }
 
     return this.transaction(async tx=>{
-
+      await tx.$executeRaw`LOCK TABLE "FinancePeriodLock" IN SHARE MODE`;
       const initial=
         await tx.posFinancialCorrection.findUnique({
           where:{id}
@@ -2146,6 +2176,14 @@ export class PosFinancialCorrectionController {
         });
 
       assertLocation(u,correction.locationId);
+      const exchange=!!correction.exchangeAttemptId;
+      const hasCounter=dto.counterEventAt!==undefined||dto.counterEvidenceReference!==undefined||dto.inventoryEvidenceReference!==undefined;
+      if(!exchange&&hasCounter)throw new BadRequestException('Exchange disposition fields are not accepted for refund release');
+      const counterEvidence=exchange?this.clean(dto.counterEvidenceReference??'',5,200):'';
+      const inventoryEvidence=exchange?this.clean(dto.inventoryEvidenceReference??'',5,200):'';
+      const counterAt=exchange?new Date(dto.counterEventAt??''):null;
+      if(exchange&&(!counterAt||!Number.isFinite(counterAt.getTime())||counterAt.toISOString()!==dto.counterEventAt))
+        throw new BadRequestException('Valid UTC paired tender event date required');
 
       if(
         correction.investigationId!==investigation.id||
@@ -2214,11 +2252,17 @@ export class PosFinancialCorrectionController {
         );
 
       if(existing){
-        const [proof]=await tx.$queryRaw<{reviewReference:string}[]>`
-          SELECT "reviewReference" FROM "R24RefundReleaseEvidence" WHERE "releaseId"=${existing.id}::uuid
+        const [proof]=exchange?await tx.$queryRaw<{reviewReference:string;counterEvidenceReference:string;inventoryEvidenceReference:string;counterEventAt:Date}[]>`
+          SELECT "reviewReference","counterEvidenceReference","inventoryEvidenceReference","counterEventAt"
+          FROM "R26ExchangeReleaseEvidence" WHERE "releaseId"=${existing.id}::uuid
+        `:await tx.$queryRaw<{reviewReference:string;counterEvidenceReference:string|null;inventoryEvidenceReference:string|null;counterEventAt:Date|null}[]>`
+          SELECT "reviewReference",NULL::text AS "counterEvidenceReference",NULL::text AS "inventoryEvidenceReference",
+            NULL::timestamp AS "counterEventAt" FROM "R24RefundReleaseEvidence" WHERE "releaseId"=${existing.id}::uuid
         `;
         if(existing.id!==releaseId||existing.releasedById!==u.id||existing.releaseNote!==note||
-           proof?.reviewReference!==evidenceReference)throw new ConflictException('Correction already released under different evidence');
+           proof?.reviewReference!==evidenceReference||(exchange&&(proof?.counterEvidenceReference!==counterEvidence||
+             proof?.inventoryEvidenceReference!==inventoryEvidence||proof?.counterEventAt?.getTime()!==counterAt?.getTime())))
+          throw new ConflictException('Correction already released under different evidence');
         return {correctionId:id,releaseId:existing.id,completionState:'FINANCIALLY_CLOSED',financiallyClosed:true,
           financialHoldReleased:true,paymentExecutionAuthorized:false,duplicate:true};
       }
@@ -2260,21 +2304,63 @@ export class PosFinancialCorrectionController {
         message:'Financial release requires complete reconciliation',blockers,
         correctionId:id,paymentExecutionAuthorized:false
       });
+      const releasedAt=new Date();
+      let counterJournalId:string|null=null;
+      // Serialize documentary references across both release paths.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('r26-release-reference-register'))`;
+      const references=exchange?[evidenceReference,counterEvidence,inventoryEvidence]:[evidenceReference];
+      const normalized=references.map(ref=>this.normalize(ref));
+      if(new Set(normalized).size!==normalized.length||
+         [investigation.evidenceReference,correction.evidenceReference,execution.evidenceReference,event.evidenceReference]
+         .some(ref=>normalized.includes(this.normalize(ref))))throw new ConflictException('Distinct documentary references required');
       const used=await tx.$queryRaw<{releaseId:string}[]>`
-        SELECT "releaseId" FROM "R24RefundReleaseEvidence" WHERE lower(btrim("reviewReference"))=lower(btrim(${evidenceReference}))
+        SELECT "releaseId" FROM "R24RefundReleaseEvidence" WHERE lower(btrim("reviewReference")) IN (${Prisma.join(normalized)})
+        UNION ALL
+        SELECT "releaseId" FROM "R26ExchangeReleaseEvidence" WHERE
+          lower(btrim("reviewReference")) IN (${Prisma.join(normalized)}) OR
+          lower(btrim("counterEvidenceReference")) IN (${Prisma.join(normalized)}) OR
+          lower(btrim("inventoryEvidenceReference")) IN (${Prisma.join(normalized)})
       `;
       if(used.length)throw new ConflictException('Release evidence reference already used');
-      const releasedAt=new Date();
-      await tx.$executeRaw`
-        INSERT INTO "R24RefundReleaseEvidence" ("releaseId","correctionId","eventId","reviewReference","reviewedById","reviewedAt")
-        VALUES (${releaseId}::uuid,${id}::uuid,${event.id}::uuid,${evidenceReference},${u.id}::uuid,${releasedAt})
-      `;
+      if(exchange&&correction.exchangeAttemptId&&counterAt){
+        const original=await tx.posExchangeAttempt.findUniqueOrThrow({where:{id:correction.exchangeAttemptId}});
+        const shift=await tx.posShift.findUniqueOrThrow({where:{id:correction.originalShiftId}});
+        if(!original.paymentAuthorizedAt||counterAt<original.paymentAuthorizedAt||counterAt<shift.openedAt||
+          counterAt>(shift.closedAt??releasedAt)||counterAt>releasedAt||
+          (event.direction==='INFLOW'&&counterAt<event.economicEventAt)||
+          (event.direction==='OUTFLOW'&&(!original.paymentConfirmedAt||counterAt>original.paymentConfirmedAt||counterAt>event.economicEventAt))){
+          throw new ConflictException('Paired tender event must reconcile wholly within the original shift and authorization chronology');
+        }
+        const zero=new Prisma.Decimal(0);
+        const counter=await tx.financeJournal.create({data:{
+          locationId:correction.locationId,externalKey:`POS_EXCHANGE_COUNTER:${id}`,sourceType:'POS_EXCHANGE_COUNTER_EVIDENCE',
+          sourceId:id,status:'POSTED',createdById:u.id,createdAt:releasedAt,
+          description:`Documented paired exchange tender ${counterAt.toISOString()}; independent reference ${counterEvidence}`,
+          lines:{create:[
+            {accountCode:execution.creditAccountCode,description:'Documented counter-event debit',debit:correction.amount,credit:zero},
+            {accountCode:execution.debitAccountCode,description:'Documented counter-event credit',debit:zero,credit:correction.amount}
+          ]}
+        }});
+        counterJournalId=counter.id;
+        await tx.$executeRaw`
+          INSERT INTO "R26ExchangeReleaseEvidence" ("releaseId","correctionId","eventId","exchangeAttemptId","counterJournalId",
+            "reviewedById","reviewedAt","counterEventAt","reviewReference","counterEvidenceReference","inventoryEvidenceReference")
+          VALUES (${releaseId}::uuid,${id}::uuid,${event.id}::uuid,${correction.exchangeAttemptId}::uuid,${counter.id}::uuid,
+            ${u.id}::uuid,${releasedAt},${counterAt},${evidenceReference},${counterEvidence},${inventoryEvidence})
+        `;
+      }else{
+        await tx.$executeRaw`
+          INSERT INTO "R24RefundReleaseEvidence" ("releaseId","correctionId","eventId","reviewReference","reviewedById","reviewedAt")
+          VALUES (${releaseId}::uuid,${id}::uuid,${event.id}::uuid,${evidenceReference},${u.id}::uuid,${releasedAt})
+        `;
+      }
       await tx.posFinancialCorrectionRelease.create({data:{id:releaseId,correctionId:id,closureId:closure.id,
         locationId:correction.locationId,amount:correction.amount,releasedById:u.id,releasedAt,releaseNote:note}});
       await tx.auditLog.create({data:{actorId:u.id,action:'POS_FINANCIAL_CORRECTION_RELEASED',
         entityType:'PosFinancialCorrectionRelease',entityId:releaseId,after:{correctionId:id,eventId:event.id,
         reviewReference:evidenceReference,locationId:correction.locationId,amount:correction.amount.toFixed(2),
-        financiallyClosed:true,paymentExecutionAuthorized:false}}});
+        counterJournalId,counterEvidenceReference:counterEvidence||null,inventoryEvidenceReference:inventoryEvidence||null,
+        counterEventAt:counterAt?.toISOString()??null,financiallyClosed:true,paymentExecutionAuthorized:false}}});
       return {correctionId:id,releaseId,completionState:'FINANCIALLY_CLOSED',financiallyClosed:true,
         financialHoldReleased:true,paymentExecutionAuthorized:false,duplicate:false};
 
@@ -3019,6 +3105,11 @@ export class PosFinancialCorrectionController {
 
       const releaseBlockers=closure&&!release?await this.releaseIntegrationBlockers(tx,correction,investigation,execution,posting):[];
       const releaseIntegrationReady=!!release||!!closure&&releaseBlockers.length===0;
+      const exchangeDisposition=release&&correction.exchangeAttemptId
+        ?(await tx.$queryRaw<{counterJournalId:string;counterEventAt:Date;counterEvidenceReference:string;inventoryEvidenceReference:string;reviewReference:string}[]>`
+           SELECT "counterJournalId","counterEventAt","counterEvidenceReference","inventoryEvidenceReference","reviewReference"
+           FROM "R26ExchangeReleaseEvidence" WHERE "releaseId"=${release.id}::uuid
+         `)[0]??null:null;
 
       let completionState:
         'AWAITING_APPROVAL'|
@@ -3189,6 +3280,7 @@ export class PosFinancialCorrectionController {
         releasedById:release?.releasedById??null,
         releaseNote:release?.releaseNote??null,
         releaseRecordPresent:!!release,
+        exchangeDisposition,
         releaseIntegrationReady,
         releaseActorEligible,
 
