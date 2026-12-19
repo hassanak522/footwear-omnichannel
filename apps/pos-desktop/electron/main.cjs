@@ -1,4 +1,7 @@
 const {app,BrowserWindow,ipcMain,session}=require('electron');
+const {pathToFileURL}=require('node:url');
+const {loadProfile,activeApiUrl}=require('./deployment-profile.cjs');
+const deployment=loadProfile();
 
 // R10_3D26_PRODUCTION_RUNTIME
 // Production builds must not inherit QA runtime switches.
@@ -22,7 +25,7 @@ if (process.platform === 'win32' &&
   const walkifyStoragePath = require('node:path').join(
     app.getPath('appData'),
     '@footwear',
-    'pos-desktop-neon'
+    deployment.storageNamespace
   );
 
   require('node:fs').mkdirSync(
@@ -56,6 +59,7 @@ app.on('second-instance', () => {
 });
 
 const path=require('node:path');const fs=require('node:fs');const crypto=require('node:crypto');
+const centralApi=activeApiUrl(deployment,process.env.POS_QA_MODE==='1');
 // M114-E: Isolate Electron QA data from operational POS data.
 if (process.env.POS_QA_MODE === '1') {
   const qaUserData = path.join(
@@ -273,6 +277,8 @@ function readConfig(key){const r=rows('SELECT value FROM config WHERE key=?',[ke
 function window(){
   const devURL='http://127.0.0.1:5173/';
   const useBuiltUI=process.env.POS_USE_BUILT_UI==='1' || app.isPackaged;
+  const builtEntry=path.join(__dirname,'../dist/index.html');
+  const builtUrl=pathToFileURL(builtEntry).href;
   const win=new BrowserWindow({
     width:1400,height:880,minWidth:1000,minHeight:680,
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:false}
@@ -280,7 +286,12 @@ function window(){
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   // Do not cancel the initial Vite navigation. Only block navigation away from the POS origin.
   win.webContents.on('will-navigate',(event,url)=>{
-    const allowed=useBuiltUI?url.startsWith('file://'):new URL(url).origin===new URL(devURL).origin;
+    let allowed=false;
+    try {
+      const target=new URL(url);
+      target.hash='';
+      allowed=useBuiltUI?target.href===builtUrl:target.origin===new URL(devURL).origin;
+    } catch {}
     if(!allowed){event.preventDefault();console.warn('[POS] Blocked navigation:',url);}
   });
   win.webContents.on('did-fail-load',(_event,code,description,url,isMainFrame)=>{
@@ -290,7 +301,7 @@ function window(){
   win.webContents.on('render-process-gone',(_event,details)=>console.error('[POS] Renderer exited:',details));
   win.webContents.on('did-finish-load',()=>console.log('[POS] Loaded:',win.webContents.getURL()));
   const loading=useBuiltUI
-    ?win.loadFile(path.join(__dirname,'../dist/index.html'))
+    ?win.loadFile(builtEntry)
     :win.loadURL(devURL);
   loading.catch(error=>console.error('[POS] Navigation failed:',error));
   return win;
@@ -302,7 +313,22 @@ ipcMain.handle('qa:is-offline', () => {
     path.join(app.getPath('userData'), 'M114E_QA_OFFLINE.flag')
   );
 });
-if (process.env.POS_QA_MODE === '1') {
+if (app.isPackaged) {
+  // Packaged renderers can contact only the configured central API. The
+  // same validated profile is used by privileged offline/session transport.
+  session.defaultSession.webRequest.onBeforeRequest(
+    { urls: ['http://*/*', 'https://*/*'] },
+    (details,callback)=>{
+      let allowed=false;
+      try {
+        const target=new URL(details.url);
+        allowed=target.origin===deployment.apiOrigin&&
+          (target.pathname==='/api/v1'||target.pathname.startsWith('/api/v1/'));
+      } catch {}
+      callback({cancel:!allowed});
+    }
+  );
+} else if (process.env.POS_QA_MODE === '1') {
   session.defaultSession.webRequest.onBeforeRequest(
     { urls: ['http://*/*', 'https://*/*'] },
     (details, callback) => {
@@ -331,7 +357,7 @@ if (process.env.POS_QA_MODE === '1') {
     }
   );
 }
-session.defaultSession.webRequest.onHeadersReceived((details,callback)=>{if(details.resourceType==='mainFrame'){callback({responseHeaders:{...details.responseHeaders,'Content-Security-Policy':[`default-src 'self'; script-src 'self'${process.env.POS_QA_MODE === '1' ? " 'sha256-Z2/iFzh9VMlVkEOar1f/oSHWwQk3ve1qk/C2WdsC4Xk='" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://walkify-api.onrender.com${app.isPackaged ? '' : ' http://127.0.0.1:3001 http://localhost:3001'}${process.env.POS_QA_MODE === '1' ? ' http://127.0.0.1:3002 http://localhost:3002' : ''}; object-src 'none'; base-uri 'none'; form-action 'none'`]}});}else callback({responseHeaders:details.responseHeaders});});await init();ipcMain.handle('config:get',(_,k)=>readConfig(k));ipcMain.handle('config:set',(_,k,v)=>{if(!['apiUrl','deviceId','locationId','shiftId','session'].includes(k))throw Error('Invalid setting');if(
+session.defaultSession.webRequest.onHeadersReceived((details,callback)=>{if(details.resourceType==='mainFrame'){callback({responseHeaders:{...details.responseHeaders,'Content-Security-Policy':[`default-src 'self'; script-src 'self'${process.env.POS_QA_MODE === '1' ? " 'sha256-Z2/iFzh9VMlVkEOar1f/oSHWwQk3ve1qk/C2WdsC4Xk='" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${deployment.apiOrigin}${app.isPackaged ? '' : ' http://127.0.0.1:3001 http://localhost:3001'}${process.env.POS_QA_MODE === '1' ? ' http://127.0.0.1:3002 http://localhost:3002' : ''}; object-src 'none'; base-uri 'none'; form-action 'none'`]}});}else callback({responseHeaders:details.responseHeaders});});await init();ipcMain.handle('config:get',(_,k)=>readConfig(k));ipcMain.handle('config:set',(_,k,v)=>{if(!['apiUrl','deviceId','locationId','shiftId','session'].includes(k))throw Error('Invalid setting');if(k==='apiUrl'&&v!==centralApi)throw Error('API endpoint is locked to this deployment');if(
  ['deviceId','locationId','shiftId'].includes(k)&&
  offlineAuthority.snapshot()&&
  readConfig(k)!==v
@@ -357,10 +383,7 @@ async function offlineApi(path,token,body){
   throw Error('Authenticated central session required');
  }
 
- const base=
-  process.env.POS_QA_MODE==='1'
-   ?'http://127.0.0.1:3002/api/v1'
-   :'https://walkify-api.onrender.com/api/v1';
+ const base=centralApi;
 
  const permitted=new Set([
   '/pos/offline/authorizations',
@@ -633,10 +656,7 @@ async function verifyCashierSession(token){
   throw Error('Authenticated cashier session required');
  }
 
- const base=
-  process.env.POS_QA_MODE==='1'
-   ?'http://127.0.0.1:3002/api/v1'
-   :'https://walkify-api.onrender.com/api/v1';
+ const base=centralApi;
 
  const response=await fetch(base+'/auth/session',{
   method:'GET',

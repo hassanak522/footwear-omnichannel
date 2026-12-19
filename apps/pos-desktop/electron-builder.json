@@ -7,7 +7,8 @@
     "files":  [
                   "dist/**/*",
                   "package.json",
-                  "electron/**/*.cjs"
+                  "electron/**/*.cjs",
+                  "electron/deployment-profile.json"
               ],
     "asar":  true,
     "win":  {

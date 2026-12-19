@@ -1,0 +1,5 @@
+{
+  "channel": "STAGING",
+  "datasetId": "walkify-staging",
+  "apiUrl": "https://walkify-api.onrender.com/api/v1"
+}
