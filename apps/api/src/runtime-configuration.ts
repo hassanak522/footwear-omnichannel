@@ -1,3 +1,4 @@
+import {releaseReadiness,validateReleaseChange,validatePayrollMappingExtension} from './financial-release-readiness';
 import {reauthenticateOwner,soleOwner} from './owner-authorization';
 import {
  BadRequestException,
@@ -55,12 +56,7 @@ const FLAGS=[...OPERATIONAL,...FINANCIAL];
 const KEYS=[...FLAGS,...CONFIGURATION];
 
 const LOCKED=[
- 'R12_FINANCE_COMPLETION_ENABLED',
  'POS_OFFLINE_AUTHORIZATION_ENABLED',
- 'POS_FINANCIAL_CORRECTION_RECORDING_ENABLED',
- 'POS_FINANCIAL_CORRECTION_ECONOMIC_EVENT_ENABLED',
- 'POS_FINANCIAL_CORRECTION_POSTING_ENABLED',
- 'POS_FINANCIAL_CORRECTION_CLOSURE_ENABLED',
  'POS_FINANCIAL_CORRECTION_RELEASE_ENABLED'
 ];
 
@@ -408,9 +404,10 @@ async function validateChange(
  if(changed.some(k=>accountingKeys.includes(k))){
   if(before.R12_ACCOUNTING_POSTING_ENABLED==='true'||
      await tx.r12AccountingPostingReview.count()>0){
-   throw new ConflictException(
-    'Existing accounting review history requires controlled configuration revision'
-   );
+   if(changed.includes('R12_ACCOUNTING_CUTOVER_AT')){
+    throw new ConflictException('Existing accounting review history requires controlled cutover revision');
+   }
+   validatePayrollMappingExtension(before,after);
   }
  }
 
@@ -558,6 +555,7 @@ async function validateChange(
   }
  }
 
+ await validateReleaseChange(tx,before,after);
  return changed;
 }
 
@@ -651,6 +649,17 @@ export class RuntimeConfigurationController{
    ...status,
    history
   };
+ }
+
+ @Get('financial-release-readiness')
+ async financialReleaseReadiness(@CurrentUser() user:Principal){
+  return this.transaction(async tx=>{
+   const row=await tx.enterprisePolicy.findUnique({where:{code:RUNTIME_POLICY_CODE}});
+   if(!row)throw new ConflictException('Import database runtime configuration first');
+   const state=stateOf(row.value);
+   const data=await releaseReadiness(tx,state.values);
+   return {...data,version:row.version,pendingConfiguration:Boolean(state.pending),canOwnerAuthorize:await soleOwner(tx,user)};
+  });
  }
 
  @Post('import')

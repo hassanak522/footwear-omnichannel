@@ -2,6 +2,7 @@
 
 import {useEffect,useState} from 'react';
 import type {CSSProperties} from 'react';
+import FinancialReleaseControls from '../FinancialReleaseControls';
 
 type Values=Record<string,string|null>;
 type Location={id:string;code:string;name:string};
@@ -166,6 +167,7 @@ export default function SystemConfiguration(){
  const [model,setModel]=useState<Model|null>(null);
  const [values,setValues]=useState<Values>({});
  const [section,setSection]=useState('features');
+ useEffect(()=>{if(new URLSearchParams(window.location.search).get('section')==='release')setSection('release');},[]);
  const [locationId,setLocationId]=useState('');
  const [copyFrom,setCopyFrom]=useState('');
  const [newRole,setNewRole]=useState('');
@@ -398,6 +400,7 @@ export default function SystemConfiguration(){
    {[
     ['features','Business features'],
     ['financial','Financial controls'],
+    ['release','Financial release'],
     ['accounts','Chart of accounts'],
     ['locations','Location mappings'],
     ['corrections','POS corrections'],
@@ -411,6 +414,8 @@ export default function SystemConfiguration(){
    )}
   </nav>
 
+  {section==='release'&&<FinancialReleaseControls values={values} editable={editable} dirty={changed.length>0} version={model.version} setValues={setValues}/>}
+
   {section==='features'&&<section style={panel}>
    <h2>Operational capabilities</h2>
    {model.operational.map(flag)}
@@ -423,7 +428,7 @@ export default function SystemConfiguration(){
      !k.startsWith('POS_FINANCIAL_CORRECTION_')
     ).map(flag)}
     <p>
-     Activation permission does not itself post journals,
+     Review live prerequisites in the Financial release tab. Activation permission does not itself post journals,
      activate inventory costing or certify financial completion.
     </p>
     <a href="/admin/inventory-costing">Inventory costing workspace</a>
@@ -648,7 +653,7 @@ export default function SystemConfiguration(){
       expectedVersion:model.version
      })}
     >{changed.some(k=>!model.operational.includes(k))
-       ?'Submit for independent approval':'Apply changes'}</button>
+       ?'Submit for authorization':'Apply changes'}</button>
     <button style={field} onClick={()=>{
      setValues(model.values);
      setReason('');

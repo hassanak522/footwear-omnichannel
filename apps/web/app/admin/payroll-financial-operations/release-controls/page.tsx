@@ -289,6 +289,7 @@ export default function PayrollReleaseControls(){
    <a href="/admin/payroll-financial-operations">
     Back to payroll financial operations
    </a>
+   <p><a href="/admin/system-configuration?section=release">Consolidated owner payroll release and readiness</a></p>
 
    <h1 data-wf-u2-title="true" style={{fontSize:28,marginTop:20}}>
     Financial release and collection controls

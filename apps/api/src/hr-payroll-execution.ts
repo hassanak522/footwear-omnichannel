@@ -35,6 +35,7 @@ import {
  payrollActivationStatus,
  requestPayrollActivation,
  decidePayrollActivation,
+ authorizeOwnerPayrollRelease,
  suspendPayrollOperation
 } from './hr-payroll-activation-controls';
 import {
@@ -288,12 +289,15 @@ export class HrPayrollExecutionController {
 
  @Get('activation-controls')
  @Roles('SUPER_ADMIN','FINANCE_MANAGER')
- async activationControls(){
-
-  return this.execute(
-   tx=>payrollActivationStatus(tx)
-  );
-
+ async activationControls(@CurrentUser() actor:Principal){
+  return this.db.$transaction(async tx=>{
+   const status=await payrollActivationStatus(tx);
+   const dependencies=await tx.$queryRaw<any[]>`
+    SELECT "operation","requiredOperation","cycleDetected","dependencyAuthorized","dependencyStatus"
+    FROM "HrPayrollReleaseDependencyEvidence" ORDER BY "operation","requiredOperation"
+   `;
+   return serialize({...status,dependencies,actorId:actor.id});
+  });
  }
 
  @Post('activation-requests')
@@ -322,6 +326,12 @@ export class HrPayrollExecutionController {
 
  }
 
+ @Post('owner-activation')
+ @Roles('SUPER_ADMIN')
+ async ownerActivation(@Body() body:any,@CurrentUser() actor:Principal){
+  return this.execute(tx=>authorizeOwnerPayrollRelease(tx,actor,body),60000);
+ }
+
  @Post('emergency-suspensions')
  @Roles('SUPER_ADMIN','FINANCE_MANAGER')
  async emergencySuspension(
@@ -340,7 +350,7 @@ export class HrPayrollExecutionController {
  constructor(private readonly db:Db){}
 
  private async execute<T>(
-  fn:(tx:any)=>Promise<T>
+  fn:(tx:any)=>Promise<T>,timeout=5000
  ):Promise<T>{
 
   try {
@@ -360,7 +370,7 @@ export class HrPayrollExecutionController {
 
     return fn(tx);
 
-   },{isolationLevel:'Serializable'});
+   },{isolationLevel:'Serializable',timeout});
 
   } catch(e:any){
 

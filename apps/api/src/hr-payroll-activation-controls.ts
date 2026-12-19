@@ -1,3 +1,6 @@
+import type {Principal} from './auth';
+import {reauthenticateOwner} from './owner-authorization';
+import {releaseReadiness} from './financial-release-readiness';
 import {
  BadRequestException,
  ConflictException,
@@ -119,7 +122,8 @@ export async function payrollActivationStatus(tx:Tx){
 
    c."assessment" AS "releaseAssessment",
 
-   c."createdAt" AS "releaseCertifiedAt"
+   c."createdAt" AS "releaseCertifiedAt",
+   o."ownerId" AS "directOwnerId",o."decision" AS "ownerDecision"
 
   FROM "HrPayrollFinancialReleaseRegister" r
 
@@ -130,6 +134,8 @@ export async function payrollActivationStatus(tx:Tx){
   LEFT JOIN "HrPayrollReleaseCertification" c
 
    ON c."requestId"=q.id
+
+  LEFT JOIN "R22PayrollOwnerRelease" o ON o."requestId"=q.id
 
   ORDER BY r."operation"
 
@@ -475,4 +481,94 @@ export async function assertPayrollOperationEnabled(
 
  `;
 
+}
+
+// The owner can authorize availability of payroll operations, not execute or
+// self-review a salary payment, credit, funding instruction or accounting event.
+export async function authorizeOwnerPayrollRelease(tx:Tx,user:Principal,body:any){
+ const reason=await reauthenticateOwner(tx,user,body);
+ const reference=text(body?.evidenceReference,5,500);
+ const assessment=text(body?.releaseAssessment,20,2000);
+ if(body?.releaseEvidenceReviewed!==true)throw new BadRequestException('Review the actual release evidence before authorization');
+ const rows=await tx.$queryRaw<any[]>`
+  SELECT version,value FROM "EnterprisePolicy" WHERE code='R22_RUNTIME_CONFIGURATION' FOR SHARE
+ `;
+ const config=rows[0];
+ if(rows.length!==1||!Number.isInteger(body?.expectedVersion)||body.expectedVersion!==Number(config.version)){
+  throw new ConflictException('Runtime configuration changed; refresh release readiness');
+ }
+ const state=config.value as {values:Record<string,string|null>;pending:unknown};
+ if(!state?.values)throw new ConflictException('Database-managed accounting configuration required');
+ const mode=String(body?.mode??'ENABLE');
+ const results:any[]=[];
+ const decide=async(request:any,decision:'APPROVED'|'REJECTED')=>{
+  if(request.requestedById!==user.id||request.evidenceReference!==reference)throw new ConflictException('Use the exact request evidence reference and the original owner');
+  await tx.$executeRaw`
+   INSERT INTO "R22PayrollOwnerRelease"("requestId","ownerId","operation","decision","runtimeVersion","evidenceReference","assessment","reason")
+   VALUES (${request.id}::uuid,${user.id}::uuid,${request.operation},${decision},${Number(config.version)},${reference},${assessment},${reason})
+  `;
+  if(decision==='APPROVED'){
+   await tx.$executeRaw`
+    INSERT INTO "HrPayrollReleaseCertification"("requestId","reviewedById","evidenceReference","assessment")
+    VALUES (${request.id}::uuid,${user.id}::uuid,${reference},${assessment})
+   `;
+  }
+  await tx.$executeRaw`
+   INSERT INTO "HrPayrollActivationDecision"("requestId","decision","reason","decidedById")
+   VALUES (${request.id}::uuid,${decision},${reason},${user.id}::uuid)
+  `;
+  await tx.auditLog.create({data:{actorId:user.id,entityType:'PayrollOwnerRelease',entityId:request.id,action:'PAYROLL_OWNER_RELEASE_'+decision,
+   after:{operation:request.operation,decision,reason,reference,assessment,runtimeVersion:Number(config.version),authorizationMode:'OWNER_DIRECT_POLICY',moneyMoved:false}}});
+  results.push({operation:request.operation,requestId:request.id,status:decision});
+ };
+ if(mode==='CANCEL_PENDING'){
+  const id=uuid(body?.requestId);
+  const pending=await tx.$queryRaw<any[]>`
+   SELECT r.* FROM "HrPayrollActivationRequest" r LEFT JOIN "HrPayrollActivationDecision" d ON d."requestId"=r.id
+   WHERE r.id=${id}::uuid AND d.id IS NULL FOR UPDATE OF r
+  `;
+  if(pending.length!==1)throw new ConflictException('Pending request unavailable');
+  await decide(pending[0],'REJECTED');
+  return {results};
+ }
+ if(mode!=='ENABLE')throw new BadRequestException('Unsupported payroll owner release mode');
+ if(state.pending)throw new ConflictException('Resolve the pending runtime configuration proposal before release');
+ const readiness=await releaseReadiness(tx,state.values);
+ if(!readiness.payrollReady)throw new ConflictException('Active accounting cutover and complete, distinct, correctly classified payroll mappings at all active locations required');
+ if(!Array.isArray(body?.operations)||body.operations.length<1||body.operations.length>OPERATIONS.size)throw new BadRequestException('Select payroll operations explicitly');
+ const requested=new Set<string>(body.operations.map((v:unknown)=>operation(v)));
+ if(requested.size!==body.operations.length)throw new BadRequestException('Duplicate operation selection');
+ const dependencies=await tx.$queryRaw<any[]>`SELECT "operation","requiredOperation","cycleDetected" FROM "HrPayrollTransitiveActivationDependency"`;
+ if(dependencies.some(d=>d.cycleDetected))throw new ConflictException('Payroll dependency cycle');
+ const existing=await tx.$queryRaw<any[]>`SELECT "operation","executionAuthorized","releaseStatus" FROM "HrPayrollFinancialReleaseRegister"`;
+ const available=new Set<string>(existing.filter(r=>r.executionAuthorized===true).map(r=>r.operation));
+ // Transitive dependency ordering; never implicitly authorize unselected operations.
+ const waiting=new Set(requested);
+ while(waiting.size){
+  const next=[...waiting].find(op=>dependencies.filter(d=>d.operation===op).every(d=>available.has(d.requiredOperation)));
+  if(!next)throw new ConflictException('Select or authorize required payroll dependencies: '+[...waiting].join(', '));
+  waiting.delete(next);
+  if(available.has(next)){
+   results.push({operation:next,status:'ALREADY_ENABLED'});
+   continue;
+  }
+  const pending=await tx.$queryRaw<any[]>`
+   SELECT r.* FROM "HrPayrollActivationRequest" r LEFT JOIN "HrPayrollActivationDecision" d ON d."requestId"=r.id
+   WHERE r.operation=${next} AND d.id IS NULL FOR UPDATE OF r
+  `;
+  if(pending.length>1)throw new ConflictException('Multiple pending requests for '+next);
+  if(pending.length===1){
+   if(pending[0].action!=='ENABLE'||pending[0].requestedById!==user.id||pending[0].evidenceReference!==reference)throw new ConflictException('Resolve pending request for '+next+' first; use its exact evidence reference or cancel it');
+   await decide(pending[0],'APPROVED');
+  }else{
+   const created=await requestPayrollActivation(tx,user.id,{operation:next,action:'ENABLE',evidenceReference:reference,reason});
+   await decide(created.request,'APPROVED');
+  }
+  const release=await tx.$queryRaw<any[]>`SELECT "releaseStatus","executionAuthorized" FROM "HrPayrollFinancialReleaseRegister" WHERE "operation"=${next}`;
+  if(release.length!==1||release[0].executionAuthorized!==true||release[0].releaseStatus!=='ACTIVATION_READY'){
+   throw new ConflictException('Operation did not reach activation ready: '+next);
+  }
+  available.add(next);
+ }
+ return {results};
 }

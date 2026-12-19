@@ -3262,8 +3262,7 @@ export class ExpenseManagementController{
     WHERE e."locationId"=${locationId}::uuid
       AND j."status"::text='POSTED'
       AND e."evidenceState"='EVIDENCE_PRESENT'
-      AND (${runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')==='true'} OR
-       (e."eventAt"<r22e_accounting_cutover() AND j."createdAt"<r22e_accounting_cutover()))
+      AND e."eventAt"<r22e_accounting_cutover() AND j."createdAt"<r22e_accounting_cutover()
 
       AND NOT EXISTS (
 
@@ -3488,9 +3487,7 @@ export class ExpenseManagementController{
      );
     }
 
-    if(runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')!=='true'){
-     await assertHistoricalCaseEligible(tx,locationId,sourceType,sourceId,journalId);
-    }
+    await assertHistoricalCaseEligible(tx,locationId,sourceType,sourceId,journalId);
     mapping=r12AccountMap(
      locationId,
      events[0].proposedLines
@@ -3672,9 +3669,7 @@ export class ExpenseManagementController{
     }
 
     if(c.kind==='HISTORICAL_MATCH'){
-     if(runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')!=='true'||sameActor){
-      await assertHistoricalCaseEligible(tx,c.locationId,c.sourceType,c.sourceId,c.candidateJournalId);
-     }
+     await assertHistoricalCaseEligible(tx,c.locationId,c.sourceType,c.sourceId,c.candidateJournalId);
      const events=await tx.$queryRaw<Row[]>`
 
       SELECT *

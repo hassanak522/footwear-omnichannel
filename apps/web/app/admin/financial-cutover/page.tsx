@@ -164,6 +164,7 @@ export default function FinancialCutover(){
    </section>
    <section data-wf-u2-panel="true" style={box}>
     <h2>Remaining controlled releases</h2>
+    <p><a href="/admin/system-configuration?section=release">Open consolidated financial release readiness and authorization</a></p>
     <ul><li>Operational source certification and automatic closure: not enabled.</li>
      <li>General financial completion execution: {data.financialCompletionEnabled?'Enabled':'Disabled'}; exact historical matching is separately scoped.</li>
      <li>Payroll execution: {data.payroll?.financialExecutionAuthorized?'Some operations authorized':'Not authorized or unavailable'}. <a href="/admin/payroll-financial-operations/release-controls">Payroll release controls</a>.</li>
