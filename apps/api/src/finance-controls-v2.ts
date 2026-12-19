@@ -175,6 +175,10 @@ export class FinanceControlsV2Controller {
           );
         }
 
+        if(await tx.procurementOrderExecution.findUnique({where:{orderId:invoice.purchaseOrderId},select:{id:true}})){
+          throw new ConflictException('Legacy invoice linked to a controlled purchase order requires reconciliation before payment approval');
+        }
+
         const committed=await tx.supplierPaymentRequest.aggregate({
           where:{
             invoiceId:invoice.id,

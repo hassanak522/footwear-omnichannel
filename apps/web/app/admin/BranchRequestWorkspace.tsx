@@ -69,6 +69,17 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
   finally{lock.current=false;if(alive.current)setBusy(false);}
  }
  useEffect(()=>{alive.current=true;if(locationId&&online)void refresh(0);return()=>{alive.current=false;};},[locationId,online]);
+ useEffect(()=>{
+  if(!locationId||!online||task==='CREATE')return;
+  let last=0;
+  const update=()=>{
+   if(document.visibilityState!=='visible'||lock.current||Date.now()-last<15000)return;
+   last=Date.now();void refresh(offset,false);
+  };
+  const timer=window.setInterval(update,60000);
+  window.addEventListener('focus',update);
+  return()=>{window.clearInterval(timer);window.removeEventListener('focus',update);};
+ },[locationId,online,task,offset]);
  function clearDraft(){setLoose([]);setGroups([]);setVariant('');setQty(1);setSearch('');setCustomLines([]);setCustomProduct('');setCustomVariant('');setCustomQty(1);setCustomPacks(1);setCustomName('');setTemplateId('');setPacks(1);}
  function addLoose(){
   if(!map.has(variant)||!visible.some(v=>v.id===variant)||!positive(qty)){setError('Select a valid SKU and whole-unit quantity.');return;}

@@ -841,12 +841,14 @@ function WholesaleReturnsWorkspace({
  invoices,
  canManage,
  canFinance,
- enabled
+ enabled,
+ onRegisterChange
 }:{
  invoices:Row[];
  canManage:boolean;
  canFinance:boolean;
  enabled:boolean;
+ onRegisterChange:()=>Promise<void>;
 }){
 
  const [invoiceId,setInvoiceId]=useState('');
@@ -1241,12 +1243,9 @@ function WholesaleReturnsWorkspace({
   setApplicationReason('');
   setApplicationReference('');
 
-  await loadInvoice();
-
-  setNotice(
-   'Customer credit applied: '+result.applicationNumber+
-   '. Refresh the main invoice register for updated balances.'
-  );
+  setNotice('Customer credit applied: '+result.applicationNumber);
+  try{await Promise.all([loadInvoice(),onRegisterChange()]);}
+  catch{setNotice('Credit applied: '+result.applicationNumber+'. Refresh the invoice register and detail without resubmitting.');}
 
  }
 
@@ -1277,13 +1276,9 @@ function WholesaleReturnsWorkspace({
   setCreditReason('');
   setCreditReference('');
 
-  await loadInvoice();
-  await loadReturn(returnId);
-
-  setNotice(
-   'Credit note posted: '+result.creditNoteNumber+
-   '. Refresh the main invoice register for updated balances.'
-  );
+  setNotice('Credit note posted: '+result.creditNoteNumber);
+  try{await Promise.all([loadInvoice(),loadReturn(returnId),onRegisterChange()]);}
+  catch{setNotice('Credit note posted: '+result.creditNoteNumber+'. Refresh the invoice register and detail without resubmitting.');}
 
  }
 
@@ -3172,6 +3167,7 @@ export default function WholesalePage(){
      canManage={canManage}
      canFinance={canFinance}
      enabled={session?.fulfillmentEnabled===true}
+     onRegisterChange={async()=>{await Promise.all([loadInvoices(),api('customers').then(setCustomers)]);}}
     />}
 
     {tab==='Dispatch documents'&&<WholesaleDispatchDocuments

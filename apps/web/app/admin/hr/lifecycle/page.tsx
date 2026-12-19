@@ -475,7 +475,9 @@ export default function LifecycleWorkspace(){
        <p>Pending tasks: {clearance.pendingTasks}</p>
        <p>Active direct reports: {clearance.activeDirectReports}</p>
        <p>Account disabled: {clearance.accountDisabled?'Yes':'No'}</p>
-       <p>Financial clearance: Not verified</p>
+       <p>Payroll settlement cases: {clearance.settlementCaseCount??'Unavailable'}</p>
+       <p>Employee credit agreements (historical and current): {clearance.creditAgreementCount??'Unavailable'}</p>
+       <p>Financial clearance: Not verified automatically. <a href="/admin/hr/payroll/settlements">Review settlements and financial evidence</a>.</p>
        <p>
         Account disabling and final employment closure
         require existing Super Admin controls.

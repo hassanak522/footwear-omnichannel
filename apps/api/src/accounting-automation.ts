@@ -203,7 +203,29 @@ export class AccountingAutomation{
     catch(e){pauseReason=automationError(e);}
    }
   }
-  return {version:row?.version??0,mode:policy?.mode??'OFF',maxPkr:policy?.maxPkr??100000,
+  let backlog:Row|null=null;
+  const cutover=new Date(runtimeSetting('R12_ACCOUNTING_CUTOVER_AT')??'');
+  if(Number.isFinite(cutover.getTime())){
+   try{
+    const records=await this.db.$queryRaw<Row[]>`
+     WITH pending AS (
+      SELECT DISTINCT e."locationId",e."eventType",e."sourceId",e."eventAt",e."evidenceState",e."readinessStatus"
+      FROM "R12AccountingReadiness" e JOIN "Location" l ON l.id=e."locationId" AND l.active
+      WHERE e."eventAt">=${cutover} AND e."eventAt"<=CURRENT_TIMESTAMP
+       AND (${user.roles.includes('SUPER_ADMIN')} OR e."locationId"::text=ANY(${user.locations}::text[]))
+       AND left(e."eventType",8)<>'PAYROLL_'
+       AND NOT EXISTS(SELECT 1 FROM "R12AccountingReviewRegister" r WHERE r."locationId"=e."locationId" AND r."eventType"=e."eventType"
+        AND r."sourceId"=e."sourceId" AND r.status='POSTED')
+     )
+     SELECT COUNT(*)::text AS "unposted",
+      COUNT(*) FILTER(WHERE NOT EXISTS(SELECT 1 FROM "R12AccountingReviewRegister" r WHERE r."locationId"=p."locationId" AND r."eventType"=p."eventType" AND r."sourceId"=p."sourceId"))::text AS "noReview",
+      COUNT(*) FILTER(WHERE p."evidenceState"<>'EVIDENCE_PRESENT' OR p."readinessStatus"<>'ACCOUNT_MAPPING_REQUIRED')::text AS "otherReadiness",
+      MIN(p."eventAt") AS "oldest" FROM pending p
+    `;
+    backlog=records[0]??null;
+   }catch(e){logger.warn('Accounting continuity summary unavailable: '+automationError(e));}
+  }
+  return {backlog,version:row?.version??0,mode:policy?.mode??'OFF',maxPkr:policy?.maxPkr??100000,
    authorizedAt:policy?.authorizedAt??null,pauseReason,canConfigure:await soleOwner(this.db,user),
    expandedInventory:policy?.expandedInventory===true,routineTypes:[...Object.keys(SIMPLE),...(policy?.expandedInventory?Object.keys(INVENTORY_ROUTINE):[])],history:visible};
  }
@@ -240,10 +262,11 @@ export class AccountingAutomation{
    const actor=await this.db.$transaction(tx=>currentOwner(tx,policy));
    const context:AutomationContext={policy,version:row.version,runtimeVersion,recovery:Boolean(recovery),requestedBy:recovery?.requestedBy};
    const date=new Date();
-   const from=recovery?.from??new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),1)).toISOString().slice(0,10);
+   const currentMonth=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),1));
    const until=recovery?.until??new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,1)).toISOString().slice(0,10);
    const cutover=new Date(runtimeSetting('R12_ACCOUNTING_CUTOVER_AT')??'');
    if(!Number.isFinite(cutover.getTime()))throw new ConflictException('Accounting cutover unavailable');
+   const from=recovery?.from??cutover.toISOString().slice(0,10);
    const candidates=await this.db.$queryRaw<Row[]>`
     SELECT DISTINCT e."locationId",e."eventType",e."sourceId",e."eventAt",e."reference"
     FROM "R12AccountingReadiness" e
@@ -255,7 +278,7 @@ export class AccountingAutomation{
       AND left(e."eventType",8)<>'PAYROLL_'
       AND (
        NOT EXISTS (SELECT 1 FROM "R12AccountingReviewRegister" r WHERE r."locationId"=e."locationId" AND r."eventType"=e."eventType" AND r."sourceId"=e."sourceId")
-       OR (${!recovery&&policy.mode==='ROUTINE_POSTING'} AND e."eventAt">=${new Date(policy.authorizedAt)}
+       OR (${!recovery&&policy.mode==='ROUTINE_POSTING'} AND e."eventAt">=${currentMonth} AND e."eventAt">=${new Date(policy.authorizedAt)}
         AND (e."eventType" IN ('RETAIL_REVENUE','RETAIL_COGS','WHOLESALE_INVOICE','WHOLESALE_COGS') OR (${policy.expandedInventory===true} AND e."eventType" IN ('PROCUREMENT_RECEIPT','PROCUREMENT_INVOICE','TRANSFER_DISPATCH','TRANSFER_RECEIPT')))
         AND e."actorId"<>${policy.ownerId}::uuid AND e."amount"<=${policy.maxPkr}
         AND EXISTS (SELECT 1 FROM "R12AccountingReviewRegister" r WHERE r."locationId"=e."locationId" AND r."eventType"=e."eventType" AND r."sourceId"=e."sourceId" AND r."status"='PENDING' AND r."preparedById"=${AUTOMATION_PREPARER_ID}::uuid))
@@ -270,11 +293,13 @@ export class AccountingAutomation{
    const results:Row[]=[];
    for(const event of candidates){
     let reviewId:string|undefined;
+    // Prior-month events are recoverable drafts, never newly auto-posted.
+    const eventContext={...context,recovery:context.recovery||new Date(event.eventAt)<currentMonth};
     try{
-     const review=await this.prepare({...event,note:'System-generated accounting draft under authorized automation policy v'+context.version},actor,context);
+     const review=await this.prepare({...event,note:'System-generated accounting draft under authorized automation policy v'+context.version},actor,eventContext);
      reviewId=String(review.id);
      let result:Row={...event,reviewId,status:review.status==='POSTED'?'ALREADY_POSTED':'PREPARED'};
-     if(!context.recovery&&policy.mode==='ROUTINE_POSTING'&&review.preparedById===AUTOMATION_PREPARER_ID&&review.status!=='POSTED'){
+     if(!eventContext.recovery&&policy.mode==='ROUTINE_POSTING'&&review.preparedById===AUTOMATION_PREPARER_ID&&review.status!=='POSTED'){
       const live=await this.db.$queryRaw<Row[]>`SELECT * FROM "R12AccountingReadiness" WHERE "locationId"=${event.locationId}::uuid AND "eventType"=${event.eventType} AND "sourceId"=${event.sourceId}::uuid`;
       if(live.length===1&&routineEligible(live[0],context)){
        const decision=await this.decide(reviewId,{decision:'POSTED',note:'AUTOMATED ROUTINE POSTING under owner-authorized policy v'+context.version+'; '+policy.reason},actor,context);

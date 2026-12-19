@@ -6,7 +6,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { Controller, Get, Post, Query, UseGuards, BadRequestException } from '@nestjs/common';
-import { IsDateString, IsOptional, IsUUID } from 'class-validator';
+import { IsDateString, IsIn, IsOptional, IsUUID } from 'class-validator';
 import { Db } from './db';
 import { businessOverview } from './business-overview';
 import { JwtAuthGuard, Roles, RolesGuard } from './auth';
@@ -15,6 +15,10 @@ class PeriodQuery {
  @IsOptional() @IsDateString() from?: string;
  @IsOptional() @IsDateString() to?: string;
  @IsOptional() @IsUUID() locationId?: string;
+}
+
+class BusinessPeriodQuery extends PeriodQuery {
+ @IsOptional() @IsIn(['UTC','Asia/Karachi']) calendar?:'UTC'|'Asia/Karachi';
 }
 
 @Controller('hq')
@@ -29,12 +33,28 @@ export class HqController {
   return { from, to };
  }
  @Get('business-overview')
- async businessOverview(@Query() q:PeriodQuery){
+ async businessOverview(@Query() q:BusinessPeriodQuery){
 
   if(q.locationId){
    throw new BadRequestException(
     'Business overview uses enterprise-wide scope'
    );
+  }
+
+  if(q.calendar==='Asia/Karachi'){
+   const day=86400000,offset=300*60000;
+   const today=new Date(Date.now()+offset).toISOString().slice(0,10);
+   const next=new Date(Date.parse(today+'T00:00:00Z')+day).toISOString().slice(0,10);
+   const start=new Date(Date.parse(next+'T00:00:00Z')-30*day).toISOString().slice(0,10);
+   const boundary=(value:string)=>{
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(value))throw new BadRequestException('Use calendar dates YYYY-MM-DD');
+    const ms=Date.parse(value+'T00:00:00Z');
+    if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==value)throw new BadRequestException('Invalid calendar date');
+    return new Date(ms-offset);
+   };
+   const from=boundary(q.from??start),to=boundary(q.to??next);
+   if(to<=from||to.getTime()-from.getTime()>366*day||to>boundary(next))throw new BadRequestException('Invalid Pakistan reporting period');
+   return businessOverview(this.db,from,to,'Asia/Karachi');
   }
 
   const now=new Date();

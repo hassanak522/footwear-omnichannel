@@ -648,7 +648,7 @@ export class HrLifecycleController{
    this.db,actor,employeeId
   );
 
-  const [tasks,reports,account]=await Promise.all([
+  const [tasks,reports,account,settlements,creditAgreements]=await Promise.all([
    this.db.hrLifecycleTask.findMany({
     where:{employeeId,phase:'OFFBOARDING'}
    }),
@@ -663,11 +663,14 @@ export class HrLifecycleController{
       where:{id:employee.userId},
       select:{status:true}
      })
-    :Promise.resolve(null)
+    :Promise.resolve(null),
+   this.db.hrPayrollSettlementCase.count({where:{employeeId}}),
+   this.db.hrPayrollCreditAgreement.count({where:{employeeId}})
   ]);
 
   return {
    employeeId,
+   settlementCaseCount:settlements,creditAgreementCount:creditAgreements,
    taskCount:tasks.length,
    pendingTasks:tasks.filter(
     t=>t.status==='PENDING'

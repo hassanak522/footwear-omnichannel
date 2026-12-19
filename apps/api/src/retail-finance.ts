@@ -58,8 +58,9 @@ export class RetailFinanceController {
  @Post('supplier-invoices')
  @Roles('SUPER_ADMIN','FINANCE_OFFICER','FINANCE_MANAGER')
  async invoice(@Body() d:InvoiceDto,@CurrentUser() u:Principal){
-  const po=await this.db.purchaseOrder.findUnique({where:{id:d.purchaseOrderId}});
+  const po=await this.db.purchaseOrder.findUnique({where:{id:d.purchaseOrderId},include:{procurementExecution:true}});
   if(!po)throw new BadRequestException('Purchase order not found');
+  if(po.procurementExecution)throw new ConflictException('Controlled purchase order: use the Procurement invoice workflow; legacy invoice creation would duplicate the liability path');
   if(!u.roles.some(role=>[
    'SUPER_ADMIN','FINANCE_OFFICER','FINANCE_MANAGER'
   ].includes(role))){
@@ -162,6 +163,10 @@ export class RetailFinanceController {
    const item=await tx.supplierInvoice.findUniqueOrThrow({
     where:{id}
    });
+
+   if(d.status==='REVIEWED'&&await tx.procurementOrderExecution.findUnique({where:{orderId:item.purchaseOrderId},select:{id:true}})){
+    throw new ConflictException('Legacy invoice linked to a controlled order requires reconciliation, not approval');
+   }
 
    if(item.createdById===u.id){
     throw new ConflictException(

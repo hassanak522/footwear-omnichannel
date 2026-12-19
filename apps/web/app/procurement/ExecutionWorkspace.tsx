@@ -3,7 +3,7 @@
 import {WorkflowTabs} from '../admin/WorkflowNavigation';
 /* R14D3_OPERATIONAL_CONTROLS */
 
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import ExecutionForms from './ExecutionForms';
 import {CartonOrderDocument} from './CartonPurchase';
 import BarcodePrinting from './BarcodePrinting';
@@ -115,6 +115,10 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
 
  const [orders,setOrders]=useState<any[]>([]);
  const [selected,setSelected]=useState('');
+ const [detailOrderId,setDetailOrderId]=useState('');
+ const [detailErrors,setDetailErrors]=useState<Record<string,string>>({});
+ const detailSequence=useRef(0);
+ const retryIds=useRef(new Map<string,string>());
  const [receipts,setReceipts]=useState<any[]>([]);
  const [invoices,setInvoices]=useState<any[]>([]);
  const [claims,setClaims]=useState<any[]>([]);
@@ -162,32 +166,27 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
  }
 
  async function loadDetails(id:string){
-
-  setReceipts([]);
-  setInvoices([]);
-  setClaims([]);
-  setCosts(null);
-  setDispositions(null);
-  setReceiptLine('');
-  setReceiptId('');
-
+  const sequence=++detailSequence.current;
+  setDetailOrderId('');setDetailErrors({});
+  setReceipts([]);setInvoices([]);setClaims([]);setCosts(null);
+  setDispositions(null);setReceiptLine('');setReceiptId('');
   if(!id)return;
-
-  const [r,c,v]=await Promise.all([
-   request('orders/'+id+'/receipts'),
-   request('orders/'+id+'/claims'),
-   request('orders/'+id+'/cost-evidence')
-  ]);
-
-  setReceipts(r);
-  setClaims(c);
-  setCosts(v);
-
-  if(commercial||finance){
-   setInvoices(
-    await request('orders/'+id+'/invoices')
-   );
-  }
+  const base='orders/'+id+'/';
+  const tasks:{name:string;load:()=>Promise<any>;apply:(data:any)=>void}[]=[
+   {name:'Receipts',load:()=>request(base+'receipts'),apply:setReceipts},
+   {name:'Claims',load:()=>request(base+'claims'),apply:setClaims},
+   {name:'Cost evidence',load:()=>request(base+'cost-evidence'),apply:setCosts}
+  ];
+  if(commercial||finance)tasks.push({name:'Invoices',load:()=>request(base+'invoices'),apply:setInvoices});
+  const results=await Promise.allSettled(tasks.map(task=>task.load()));
+  if(sequence!==detailSequence.current)return;
+  const failures:Record<string,string>={};
+  results.forEach((result,index)=>{
+   const task=tasks[index];
+   if(result.status==='fulfilled')task.apply(result.value);
+   else failures[task.name]=String(result.reason);
+  });
+  setDetailErrors(failures);setDetailOrderId(id);
  }
 
  async function run(
@@ -203,17 +202,22 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
   try{
 
    await action();
+   if(message!=='Workspace refreshed')setNotice(message);
 
    if(refresh){
-    await loadOrders();
-    await loadDetails(selected);
-
-    if(warehouse&&tab==='Barcodes'){
-     setBarcodes(await request('barcode-jobs'));
+    try{
+     await loadOrders();
+     await loadDetails(selected);
+     if(warehouse&&tab==='Barcodes'){
+      setBarcodes(await request('barcode-jobs'));
+     }
+     setNotice(message);
+    }catch(e){
+     if(message==='Workspace refreshed')throw e;
+     setNotice(message+'. The transaction returned success, but the register could not be refreshed. Use Refresh; do not resubmit.');
+     setError('Refresh unavailable: '+String(e));
     }
    }
-
-   setNotice(message);
 
   }catch(e){
 
@@ -253,11 +257,15 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
   if(!window.confirm(label+'?'))return;
 
   void run(
-   ()=>request(path,{
-    ...body,
-    reason:reason.trim(),
-    requestId:crypto.randomUUID()
-   }),
+   async()=>{
+    const payload={...body,reason:reason.trim()};
+    const key=path+':'+JSON.stringify(payload);
+    const requestId=retryIds.current.get(key)||crypto.randomUUID();
+    retryIds.current.set(key,requestId);
+    const result=await request(path,{...payload,requestId});
+    retryIds.current.delete(key);
+    return result;
+   },
    label+' completed'
   );
  }
@@ -373,6 +381,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
    ...panel,color:'#15803d'
   }}>{notice}</div>}
 
+  {Object.keys(detailErrors).length>0&&<div role="alert" style={{...panel,color:'#b45309'}}>Unavailable connected records (not empty or zero): {Object.entries(detailErrors).map(([name,detail])=>name+': '+detail).join(' | ')}. Refresh to retry.</div>}
   {busy&&<p>Processing...</p>}
 
   <ExecutionForms
@@ -429,6 +438,25 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
      <h3>Selected purchase order</h3>
 
      <CartonOrderDocument order={order}/>
+
+     <details>
+      <summary>Connected purchase history</summary>
+      <p>Requisition: {order.procurementRequisition?.reference??'Not linked'} · Order: {order.reference} · Status: {execution?.status??'Unavailable'}</p>
+      <p>Ordered units: {(order.lines??[]).reduce((n:number,l:any)=>n+Number(l.orderedQty||0),0)} · Received units: {(order.lines??[]).reduce((n:number,l:any)=>n+Number(l.receivedQty||0),0)} · Not yet received: {(order.lines??[]).reduce((n:number,l:any)=>n+Math.max(0,Number(l.orderedQty||0)-Number(l.receivedQty||0)),0)}</p>
+      {detailOrderId===order.id?<>
+       <h4>Goods receipt evidence ({detailErrors['Receipts']?'Unavailable':receipts.length})</h4>
+       <Table headers={['Reference','Status','Created']} rows={receipts.map(r=>[r.receiptNumber??r.id,r.status,new Date(r.createdAt).toLocaleDateString('en-PK')])}/>
+       <h4>Supplier claims ({detailErrors['Claims']?'Unavailable':claims.length})</h4>
+       <Table headers={['Reference','Status']} rows={claims.map(c=>[c.claimNumber??c.id,c.status])}/>
+       {(commercial||finance)&&<>
+        <h4>Supplier invoices ({detailErrors['Invoices']?'Unavailable':invoices.length})</h4>
+        <Table headers={['Invoice','Status','Registered amount']} rows={invoices.map(i=>[i.invoiceNumber,i.status,money(i.invoiceTotal)])}/>
+        <p>Invoice registration is not proof of approved payable or settlement.</p>
+        <a href="/admin/commercial-settlements">Supplier settlement and accounting evidence</a>
+       </>}
+       <p>Cost evidence: {costs?'Loaded in Cost evidence task':'Unavailable'}. Individual receipt, claim and invoice registers are limited to the most recent 500 records.</p>
+      </>:<p>Connected records are loading or unavailable. Refresh to retry.</p>}
+     </details>
 
      <Table
       headers={['SKU','Ordered','Received','Unit cost']}

@@ -1,5 +1,6 @@
 export const maxDuration = 180;
 import { NextRequest, NextResponse } from 'next/server';
+import {restoredAccess} from './restored-access';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 const allowed = new Set(['hr',
@@ -65,7 +66,7 @@ function upstreamOrigin() {
 }
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const segments = (await context.params).path;
-  if (!segments?.length || !allowed.has(segments[0]) || segments.some(s => !/^[a-zA-Z0-9_-]{1,120}$/.test(s))) return NextResponse.json({ message: 'Not found' }, { status: 404 });
+  if (!segments?.length || (!allowed.has(segments[0]) && !restoredAccess(request.method,segments)) || segments.some(s => !/^[a-zA-Z0-9_-]{1,120}$/.test(s))) return NextResponse.json({ message: 'Not found' }, { status: 404 });
   const token = request.cookies.get('rs_admin_session')?.value;
   if (!token) return NextResponse.json({ message: 'Sign in to Walkify' }, { status: 401 });
   if (!methods.includes(request.method)) return NextResponse.json({ message: 'Method not allowed' }, { status: 405 });

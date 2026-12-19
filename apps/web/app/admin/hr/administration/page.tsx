@@ -381,8 +381,7 @@ export default function WorkforceAdministration(){
      </label>
 
      <p>
-      Employees with linked system accounts require
-      coordinated account reassignment before transfer.
+      A workplace transfer changes the employee and the linked single-workplace account together. The existing role must be valid at the destination; resolve current or future rosters, leave, open POS shifts and offline authorizations first. Historical assignments remain unchanged.
      </p>
 
      <button style={button}

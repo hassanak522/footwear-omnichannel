@@ -52,13 +52,13 @@ export default function OperationalSupplies(){
    }).catch(e=>{if(!controller.signal.aborted)setError(e.message);});
   return ()=>controller.abort();
  },[]);
- async function refresh(){
+ async function refresh(usageOffset=0){
   if(!location)return;
   read.current?.abort();
   const controller=new AbortController();read.current=controller;
   setLoading(true);setError('');
   try{
-   const result=await api('/operational-supplies/workspace?locationId='+encodeURIComponent(location),undefined,controller.signal);
+   const result=await api('/operational-supplies/workspace?locationId='+encodeURIComponent(location)+'&usageOffset='+usageOffset,undefined,controller.signal);
    if(!controller.signal.aborted&&cursor.current===location)setData(result);
   }catch(e:any){
    if(!controller.signal.aborted&&cursor.current===location){setData(null);setError(e.message);}
@@ -151,7 +151,11 @@ export default function OperationalSupplies(){
    {tab==='history'&&<section className="card stack">
     <h2>Usage requests and decisions</h2>
     {data.canApprove&&<label>Decision reason<textarea value={decisionReason} disabled={busy} onChange={e=>setDecisionReason(e.target.value)}/></label>}
-    {data.usageTruncated&&<p>Showing the 200 most recent requests for this location.</p>}
+    <p>Pending requests first, then history. Page {Math.floor(Number(data.usageOffset??0)/200)+1}.</p>
+    <div style={{display:'flex',gap:8}}>
+     <button type="button" className="secondary" disabled={loading||busy||!data.usageOffset} onClick={()=>void refresh(Math.max(0,Number(data.usageOffset??0)-200))}>Previous</button>
+     <button type="button" className="secondary" disabled={loading||busy||!data.usageTruncated} onClick={()=>void refresh(Number(data.usageOffset??0)+200)}>Next</button>
+    </div>
     <div className="tablewrap"><table><thead><tr>{['Date','SKU','Type','Quantity','Reason','Status','Decision'].map(t=><th key={t}>{t}</th>)}</tr></thead><tbody>
      {(data.usage||[]).map((r:Row)=><tr key={r.request.requestId}><td>{new Date(r.createdAt).toLocaleString('en-PK')}</td><td>{byId.get(r.request.variantId)?.sku||r.request.variantId}</td><td>{r.request.kind}</td><td>{r.request.quantity}</td><td>{r.request.reason}</td><td>{r.decision?.status||'REQUESTED'}</td><td>
       {data.canApprove&&!r.decision&&['APPROVED','REJECTED'].map(status=><button key={status} className="secondary" disabled={busy||decisionReason.trim().length<5} onClick={()=>{if(window.confirm('Confirm '+status.toLowerCase()+' usage decision?'))void run(()=>api('/operational-supplies/usage/decision',{requestId:r.request.requestId,decision:status,reason:decisionReason.trim()}),'Usage decision recorded');}}>{status==='APPROVED'?'Approve and post':'Reject'}</button>)}

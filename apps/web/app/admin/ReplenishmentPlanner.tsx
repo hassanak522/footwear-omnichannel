@@ -705,6 +705,10 @@ export default function ReplenishmentPlanner(){
     {' | '}Branches: {snapshot.branches.length}
     {' | '}Range: {snapshot.search||'All eligible products'}
    </p>
+   {snapshot.unreviewedBranchDemand&&snapshot.unreviewedBranchDemand.requests>0&&<p role="status">
+    {snapshot.unreviewedBranchDemand.requests} merchandise drafts ({snapshot.unreviewedBranchDemand.pairs} pairs) await branch review across this warehouse.
+    They are not approved incoming coverage or stock reservations. <a href="/admin?workspaceTab=Stock%20requests">Review branch requests</a> before allocating overlapping demand.
+   </p>}
 
    <div className="grid">
     {[

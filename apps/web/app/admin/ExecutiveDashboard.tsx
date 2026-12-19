@@ -18,8 +18,8 @@ type Result={
 
 const day=86400000;
 
-function utcToday(){
- return new Date().toISOString().slice(0,10);
+function businessToday(){
+ return new Date(Date.now()+300*60000).toISOString().slice(0,10);
 }
 
 function moveDate(date:string,amount:number){
@@ -29,7 +29,7 @@ function moveDate(date:string,amount:number){
 }
 
 function initialRange():Range{
- const today=utcToday();
+ const today=businessToday();
  return {from:moveDate(today,-29),through:today};
 }
 
@@ -437,7 +437,8 @@ export default function ExecutiveDashboard({
 
   const params=new URLSearchParams({
    from:range.from,
-   to:until
+   to:until,
+   calendar:'Asia/Karachi'
   });
 
   const financeParams=new URLSearchParams({
@@ -501,7 +502,7 @@ export default function ExecutiveDashboard({
      !Number.isFinite(through)||
      from>through||
      (through-from)/day>=366||
-     next.through>utcToday()){
+     next.through>businessToday()){
 
    setError('Choose a reporting period of 1 to 366 days ending today or earlier');
    return;
@@ -513,7 +514,7 @@ export default function ExecutiveDashboard({
 
  function preset(days:number){
 
-  const today=utcToday();
+  const today=businessToday();
 
   apply({
    from:moveDate(today,1-days),
@@ -557,6 +558,19 @@ export default function ExecutiveDashboard({
  const rankedBranches=[...branches].sort((a,b)=>Number(b.gross||0)-Number(a.gross||0));
  const branchMax=Math.max(1,...rankedBranches.map(row=>available(row.gross)?Number(row.gross):0));
  const busy=main.loading||finance.loading||governance.loading;
+ useEffect(()=>{
+  if(busy)return;
+  let lastRefresh=Date.now();
+  const refresh=()=>{
+   if(document.visibilityState!=='visible'||Date.now()-lastRefresh<30000)return;
+   lastRefresh=Date.now();
+   setRevision(value=>value+1);
+  };
+  const timer=window.setInterval(refresh,120000);
+  window.addEventListener('focus',refresh);
+  document.addEventListener('visibilitychange',refresh);
+  return()=>{window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
+ },[busy]);
 
  const jump=(tab:string,label:string)=>
   onNavigate?<button type="button"
@@ -593,8 +607,8 @@ export default function ExecutiveDashboard({
 
     <button type="button" style={styles.action}
      onClick={()=>apply({
-      from:utcToday().slice(0,7)+'-01',
-      through:utcToday()
+      from:businessToday().slice(0,7)+'-01',
+      through:businessToday()
      })}>
      This month
     </button>
@@ -608,19 +622,19 @@ export default function ExecutiveDashboard({
     marginTop:12
    }}>
     <label>
-     From (UTC)
+     From (Pakistan time)
      <input type="date"
       value={draft.from}
-      max={utcToday()}
+      max={businessToday()}
       onChange={e=>setDraft(old=>({
        ...old,from:e.target.value
       }))}/>
     </label>
 
     <label>
-     Through (UTC, inclusive)
+     Through (Pakistan time, inclusive)
      <input type="date"
-      max={utcToday()}
+      max={businessToday()}
       value={draft.through}
       onChange={e=>setDraft(old=>({
        ...old,through:e.target.value
@@ -637,14 +651,14 @@ export default function ExecutiveDashboard({
    {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
 
    <p style={styles.muted}>
-    Selected period: {range.from} to {range.through}.
+    Selected business dates: {range.from} to {range.through} (Pakistan time). Posted statement figures use the existing UTC accounting period; operational totals may differ around midnight.
     Stock, open commitments, receivables and workforce are current
     snapshots, not historical balances.
    </p>
 
    {main.value?.generatedAt&&<p style={styles.muted}>
     Operational data refreshed:
-    {' '+new Date(main.value.generatedAt).toLocaleString()}
+    {' '+new Date(main.value.generatedAt).toLocaleString('en-PK',{timeZone:'Asia/Karachi'})}
    </p>}
 
    {main.loading&&<p role="status">
@@ -676,11 +690,11 @@ export default function ExecutiveDashboard({
 
     <Tile label="Posted net revenue"
      value={money(pnl?.netRevenue)}
-     note="Selected period"/>
+     note="Selected UTC journal period"/>
 
     <Tile label="Posted net profit"
      value={money(pnl?.netProfit)}
-     note="Selected period"/>
+     note="Selected UTC journal period"/>
 
     <Tile label="Recorded inventory value"
      value={money(valuation?.recordedValue)}
@@ -778,9 +792,9 @@ export default function ExecutiveDashboard({
       href:'/procurement'
      },
      {
-      label:'Pending branch replenishment requests',
+      label:'Pending merchandise stock requests',
       value:operations?.pendingBranchRequests,
-      tab:'Replenishment planner'
+      tab:'Stock requests'
      },
      {
       label:'Open physical stock counts',
@@ -1154,8 +1168,15 @@ export default function ExecutiveDashboard({
      <Tile label="Pending branch requests"
       value={number(operations?.pendingBranchRequests)}/>
 
-     <Tile label="Requested replenishment pairs"
+     <Tile label="Pending requested merchandise pairs"
       value={number(operations?.requestedPairs)}/>
+     <Tile label="Merchandise requests awaiting branch review" value={number(operations?.pendingManagerReviews)}/>
+     <Tile label="Merchandise requests awaiting source approval" value={number(operations?.pendingWarehouseApprovals)}/>
+     <Tile label="Operational requests awaiting branch review" value={number(operations?.pendingOperationalManagerReviews)}/>
+     <Tile label="Operational requests awaiting source approval" value={number(operations?.pendingOperationalWarehouseApprovals)}/>
+     <Tile label="Unconverted legacy requests" value={number(operations?.legacyPendingRequests)}/>
+     <Tile label="Approved branch transfers awaiting dispatch" value={number(operations?.approvedBranchTransfers)}/>
+     <Tile label="Operational usage requests awaiting approval" value={number(operations?.pendingOperationalUsage)}/>
 
      <Tile label="Transfers in transit"
       value={number(operations?.inTransitTransfers)}/>

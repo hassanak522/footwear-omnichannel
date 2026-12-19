@@ -730,7 +730,8 @@ export class TransfersService {
    const prior=await tx.integrationEvent.findUnique({where:{idempotencyKey:draftKey(d.requestId)}});
    if(prior){
     if(prior.source!==DRAFT||canonicalJson(prior.payload)!==canonicalJson(p))throw new ConflictException('Stock request identifier already used');
-    return {requestId:d.requestId,status:'PENDING_REVIEW',decision:await readDecision(tx,d.requestId)};
+    const decision=await readDecision(tx,d.requestId);
+    return {requestId:d.requestId,status:decision?.decision??'PENDING_REVIEW',decision};
    }
    if(await tx.integrationEvent.findUnique({where:{idempotencyKey:transferKey(d.requestId)}}))throw new ConflictException('Stock request identifier already used');
    await cashierTerminal(tx,d,u);

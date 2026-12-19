@@ -80,6 +80,12 @@ export default function AccountingAutomation({locationId,from,until,loaded,onRef
   </div>
   <p>Eligible economic events are checked every 30 seconds while the API is running. Drafts use the existing account mappings; sensitive transactions, historical evidence and blocked journals remain in review.</p>
   <p><a href="/admin/system-configuration">Account mappings and activation</a>{' · '}<a href="/admin/financial-cutover">Opening balances and cutover</a>{' · '}<a href="/admin/financial-statements">Posted financial statements</a></p>
+  {status?.backlog?<div style={{display:'flex',gap:16,flexWrap:'wrap',fontSize:14}}>
+   <span><strong>{status.backlog.unposted}</strong> unposted event records since cutover</span>
+   <span><strong>{status.backlog.noReview}</strong> without a review record</span>
+   <span><strong>{status.backlog.otherReadiness}</strong> other evidence/readiness states</span>
+   <span>Oldest: {status.backlog.oldest?new Date(status.backlog.oldest).toLocaleString('en-PK',{timeZone:'Asia/Karachi'}):'None'}</span>
+  </div>:<p>Accounting backlog summary unavailable until cutover evidence can be loaded.</p>}
   {status?.expandedInventory&&<p>Expanded routine inventory policy enabled.</p>}
   {status?.pauseReason&&<p role="alert" style={{color:'#92400e'}}>{status.pauseReason}</p>}
   {editing&&status?.canConfigure&&<div style={{padding:16,background:'#f8fafc',borderRadius:8,display:'grid',gap:10}}>
@@ -103,7 +109,7 @@ export default function AccountingAutomation({locationId,from,until,loaded,onRef
     <p>Open Financial Cutover to reconcile and explicitly authorize pending opening journals as the sole owner. Independent approval remains available where applicable.</p>
    </details>}
    <button type="button" disabled={busy||!status||status.mode==='OFF'||Boolean(status.pauseReason)||!locationId} onClick={()=>void recover()}>{busy?'Processing…':'Prepare missing reviews for selected period'}</button>
-   <p style={{fontSize:13,color:'#475569'}}>Processes up to six eligible events per request. The background worker continues current-month processing. This action never posts opening balances or duplicates/reopens existing reviews.</p>
+   <p style={{fontSize:13,color:'#475569'}}>Processes up to six eligible events per request. The background worker continues preparing eligible post-cutover drafts across month boundaries; prior-month events are never auto-posted. This action never posts opening balances or duplicates/reopens existing reviews.</p>
    {results.length>0&&<ul>{results.map((r,i)=><li key={i}>{r.eventType} · {r.reference||r.sourceId} · {r.status}{r.message?' — '+r.message:''}</li>)}</ul>}
   </div>}
   <details style={{marginTop:14}}><summary>Recent automation results and exceptions</summary>

@@ -316,7 +316,16 @@ export async function replenishmentSnapshot(
    };
   });
 
+  const unreviewedRows=await tx.$queryRaw<{requests:number;pairs:string}[]>`
+   SELECT COUNT(*)::int AS requests,
+    COALESCE(SUM((SELECT SUM((line->>'quantity')::bigint) FROM jsonb_array_elements(e.payload->'transfer'->'items') AS line)),0)::text AS pairs
+   FROM "IntegrationEvent" e
+   WHERE e.source='R22_BRANCH_REQUEST_DRAFT' AND e.payload->'transfer'->>'sourceId'=${warehouseId}
+   AND COALESCE(e.payload->'transfer'->>'stockChannel','')<>'NON_TRADE'
+   AND NOT EXISTS(SELECT 1 FROM "IntegrationEvent" d WHERE d."idempotencyKey"='r22b:decision:'||e."eventType")
+  `;
   const result={
+   unreviewedBranchDemand:unreviewedRows[0],
    warehouseId,
    asOf:asOf.toISOString(),
    days,

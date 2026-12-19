@@ -42,6 +42,7 @@ export class FinanceGuardrailsController {
         await tx.$queryRaw`SELECT id FROM "SupplierInvoice" WHERE id = ${body.invoiceId}::uuid FOR UPDATE`;
         const invoice=await tx.supplierInvoice.findUnique({where:{id:body.invoiceId}});
         if(!invoice)throw new BadRequestException('Invoice not found');
+        if(await tx.procurementOrderExecution.findUnique({where:{orderId:invoice.purchaseOrderId},select:{id:true}}))throw new ConflictException('Use controlled procurement settlement; legacy invoice requires reconciliation');
         // Central financial preparation authority is
         // granted only to this controlled endpoint.
 
@@ -209,7 +210,7 @@ export class FinanceGuardrailsController {
   @Get('period-locks')
   @Roles('SUPER_ADMIN','BRANCH_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER')
   async periodLocks(@Query('locationId') locationId:string,@CurrentUser() user:Principal){
-    if(!locationId)throw new BadRequestException('locationId required');
+    if(typeof locationId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(locationId))throw new BadRequestException('Valid single location UUID required');
 
     if(!user.roles.some(role=>[
       'SUPER_ADMIN','FINANCE_OFFICER','FINANCE_MANAGER'

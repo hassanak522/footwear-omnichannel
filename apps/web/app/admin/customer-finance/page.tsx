@@ -1,6 +1,6 @@
 "use client";
 
-import {useState} from "react";
+import {useEffect,useState} from "react";
 import CashOperations from "./cash-operations";
 import RefundRegister from "./refund-register";
 import RefundReconciliation from "./refund-reconciliation";
@@ -50,6 +50,7 @@ export default function CustomerFinance(){
  const [email,setEmail]=useState("");
  const [password,setPassword]=useState("");
  const [token,setToken]=useState("");
+ const [checking,setChecking]=useState(true);
 
  const [customerId,setCustomerId]=useState("");
  const [saleId,setSaleId]=useState("");
@@ -69,21 +70,42 @@ export default function CustomerFinance(){
  const [result,setResult]=useState<Result|null>(null);
  const [busy,setBusy]=useState(false);
 
+ async function verifySession(signal?:AbortSignal){
+  const response=await fetch('/api/admin-session/status',{
+   credentials:'same-origin',cache:'no-store',signal
+  });
+  const identity=await response.json().catch(()=>null);
+  if(!response.ok)throw Error(identity?.message||'Session verification unavailable');
+  if(!identity?.sessionPresent)return false;
+  if(!Array.isArray(identity.roles)||!identity.roles.some((role:string)=>
+   ['SUPER_ADMIN','BRANCH_MANAGER'].includes(role)
+  ))throw Error('This account is not authorized for Customer Finance.');
+  return true;
+ }
+
+ useEffect(()=>{
+  const controller=new AbortController();
+  verifySession(controller.signal).then(active=>{
+   if(!controller.signal.aborted)setToken(active?'session':'');
+  }).catch(e=>{
+   if(!controller.signal.aborted)setResult({title:'Session',data:String(e),error:true});
+  }).finally(()=>{
+   if(!controller.signal.aborted)setChecking(false);
+  });
+  return ()=>controller.abort();
+ },[]);
+
  async function call(
   path:string,
   method="GET",
-  body?:unknown,
-  authToken=token
+  body?:unknown
  ){
   const response=await fetch(BASE+path,{
    method,
    credentials:"same-origin",
    cache:"no-store",
    headers:{
-    "Content-Type":"application/json",
-    ...(authToken
-     ?{Authorization:"Bearer "+authToken}
-     :{})
+    "Content-Type":"application/json"
    },
    body:body===undefined
     ?undefined
@@ -93,6 +115,7 @@ export default function CustomerFinance(){
   const data=await response.json().catch(()=>({}));
 
   if(!response.ok){
+   if(response.status===401)setToken("");
    const message=Array.isArray(data.message)
     ?data.message.join(", ")
     :data.message||"HTTP "+response.status;
@@ -263,7 +286,7 @@ export default function CustomerFinance(){
     </p>
    </header>
 
-   {!token?(
+   {checking?<p role="status">Checking session...</p>:!token?(
     <section style={{
      ...panel,
      maxWidth:450
@@ -302,26 +325,18 @@ export default function CustomerFinance(){
      {actionButton(
       "Sign In",
       async()=>{
-       const data=await call(
-        "/auth/login",
-        "POST",
-        {email,password},
-        ""
-       );
-
-       const accessToken=
-        data.accessToken||
-        data.access_token||
-        data.token;
-
-       if(!accessToken){
-        throw new Error(
-         "No access token returned."
-        );
-       }
-
-       setToken(accessToken);
-       setPassword("");
+       try{
+        const response=await fetch('/api/admin-session/login',{
+         method:'POST',credentials:'same-origin',cache:'no-store',
+         headers:{'Content-Type':'application/json'},
+         body:JSON.stringify({email:email.trim(),password})
+        });
+        const data=await response.json().catch(()=>null);
+        if(!response.ok||!data?.authenticated)
+         throw Error(data?.message||'Sign in failed');
+        if(!await verifySession())throw Error('Session could not be established');
+        setToken('session');
+       }finally{setPassword('');}
 
        return {signedIn:true};
       },
@@ -345,11 +360,15 @@ export default function CustomerFinance(){
 
       <button
        style={secondaryButton}
-       onClick={()=>{
-        setToken("");
-        setPassword("");
-        setResult(null);
-       }}
+       disabled={busy}
+       onClick={()=>void run('Sign out',async()=>{
+        const response=await fetch('/api/admin-session/logout',{
+         method:'POST',credentials:'same-origin',cache:'no-store'
+        });
+        if(!response.ok)throw Error('Sign out failed. Retry.');
+        setToken("");setPassword("");
+        return {signedOut:true};
+       })}
       >
        Sign Out
       </button>

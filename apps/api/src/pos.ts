@@ -1993,6 +1993,12 @@ const device=await tx.posDevice.findUnique({
      throw new ConflictException('Active POS device required');
     }
 
+    const currentAccount=await tx.user.findUnique({where:{id:u.id},include:{roles:{include:{role:true}},locations:true}});
+    if(!currentAccount||currentAccount.status!=='ACTIVE')throw new ForbiddenException('Cashier account is no longer active');
+    const currentRoles=currentAccount.roles.map(r=>r.role.code);
+    if(!currentRoles.some(r=>['SUPER_ADMIN','BRANCH_MANAGER','CASHIER'].includes(r))||
+     (!currentRoles.includes('SUPER_ADMIN')&&!currentAccount.locations.some(l=>l.locationId===device.locationId)))
+     throw new ForbiddenException('Current staff assignment does not authorize this branch');
     this.branchAccess(u,device.locationId);
 
     const location=await tx.location.findUnique({

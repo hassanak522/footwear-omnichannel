@@ -413,7 +413,7 @@ function FinanceWorkflowControls({
    <h2>Supplier invoice preparation</h2>
 
    <p className={styles.muted}>
-    Record a supplier invoice against an existing purchase order.
+    Legacy purchase orders only. For controlled purchase orders, use the <a href="/procurement">Procurement invoice workflow</a> to avoid duplicate liabilities.
     Independent review is required before payment preparation.
    </p>
 

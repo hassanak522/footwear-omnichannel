@@ -25,6 +25,7 @@ export type Incoming={
 };
 
 export type Snapshot={
+ unreviewedBranchDemand?:{requests:number;pairs:string};
  warehouseId:string;
  asOf:string;
  days:number;

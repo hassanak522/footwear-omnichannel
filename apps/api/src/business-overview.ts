@@ -67,7 +67,8 @@ async function retail(
  tx:Tx,
  from:Date,
  to:Date,
- previousFrom:Date
+ previousFrom:Date,
+ offsetMinutes:number
 ){
 
  const current=await tx.posSale.aggregate({
@@ -121,14 +122,14 @@ async function retail(
 
  const trend=await tx.$queryRaw<Row[]>`
   SELECT
-   TO_CHAR("soldAt",'YYYY-MM-DD') AS "day",
+   TO_CHAR("soldAt" + (${offsetMinutes}::int * interval '1 minute'),'YYYY-MM-DD') AS "day",
    COUNT(*)::text AS "transactions",
    COALESCE(SUM(total),0)::text AS "gross"
   FROM "PosSale"
   WHERE status='ACCEPTED'
    AND "soldAt">=${from}
    AND "soldAt"<${to}
-  GROUP BY TO_CHAR("soldAt",'YYYY-MM-DD')
+  GROUP BY 1
   ORDER BY "day"
  `;
 
@@ -150,7 +151,8 @@ async function wholesale(
  tx:Tx,
  from:Date,
  to:Date,
- previousFrom:Date
+ previousFrom:Date,
+ offsetMinutes:number
 ){
 
  const current=await tx.wholesaleInvoice.aggregate({
@@ -181,11 +183,11 @@ async function wholesale(
 
  const trend=await tx.$queryRaw<Row[]>`
   SELECT
-   TO_CHAR("createdAt",'YYYY-MM-DD') AS "day",
+   TO_CHAR("createdAt" + (${offsetMinutes}::int * interval '1 minute'),'YYYY-MM-DD') AS "day",
    COALESCE(SUM(total),0)::text AS "gross"
   FROM "WholesaleInvoice"
   WHERE "createdAt">=${from} AND "createdAt"<${to}
-  GROUP BY TO_CHAR("createdAt",'YYYY-MM-DD')
+  GROUP BY 1
   ORDER BY "day"
  `;
 
@@ -771,11 +773,41 @@ async function workforce(tx:Tx){
 async function operations(tx:Tx){
 
  const requests=await tx.replenishmentRequest.aggregate({
-  where:{status:'REQUESTED'},
+  where:{status:'REQUESTED',transferId:null},
   _count:{_all:true},
   _sum:{quantity:true}
  });
 
+ // Pending cashier drafts are demand only, not stock reserved or committed;
+ // once decided, their native transfer is the sole fulfillment record.
+ const pending=await tx.$queryRaw<Row[]>`
+  WITH drafts AS (
+   SELECT e.payload, e."eventType"
+   FROM "IntegrationEvent" e
+   WHERE e.source='R22_BRANCH_REQUEST_DRAFT'
+    AND NOT EXISTS(SELECT 1 FROM "IntegrationEvent" d
+      WHERE d."idempotencyKey"='r22b:decision:'||e."eventType")
+  )
+  SELECT COUNT(*) FILTER (WHERE COALESCE(payload->'transfer'->>'stockChannel','')<>'NON_TRADE')::int AS "tradeDrafts",
+   COUNT(*) FILTER (WHERE payload->'transfer'->>'stockChannel'='NON_TRADE')::int AS "operationalDrafts",
+   COALESCE(SUM((SELECT SUM((line->>'quantity')::bigint) FROM jsonb_array_elements(payload->'transfer'->'items') AS line))
+    FILTER (WHERE COALESCE(payload->'transfer'->>'stockChannel','')<>'NON_TRADE'),0)::text AS "draftPairs"
+  FROM drafts
+ `;
+ const native=await tx.$queryRaw<Row[]>`
+  WITH branch_transfers AS (
+   SELECT t.id,t.status,EXISTS(SELECT 1 FROM "IntegrationEvent" e
+     WHERE e.source='TRANSFER_CREATE' AND e."eventType"=t.id::text AND e.payload->>'stockChannel'='NON_TRADE') AS operational
+   FROM "StockTransfer" t JOIN "Location" l ON l.id=t."destinationId" AND l.type='BRANCH'
+   WHERE t.status IN ('REQUESTED','APPROVED','PICKING','DISPATCHED','PARTIALLY_RECEIVED')
+  )
+  SELECT COUNT(*) FILTER (WHERE status='REQUESTED' AND NOT operational)::int AS "pendingTradeTransfers",
+   COUNT(*) FILTER (WHERE status='REQUESTED' AND operational)::int AS "pendingOperationalTransfers",
+   COUNT(*) FILTER (WHERE status IN ('APPROVED','PICKING'))::int AS "approvedTransfers",
+   COALESCE(SUM((SELECT SUM(i."requestedQty") FROM "StockTransferItem" i WHERE i."transferId"=t.id))
+    FILTER (WHERE status='REQUESTED' AND NOT operational),0)::text AS "transferPairs"
+  FROM branch_transfers t
+ `;
  const transfers=await tx.stockTransfer.count({
   where:{status:{in:['DISPATCHED','PARTIALLY_RECEIVED']}}
  });
@@ -791,21 +823,30 @@ async function operations(tx:Tx){
  `;
 
  return {
-  pendingBranchRequests:requests._count._all,
-  requestedPairs:requests._sum.quantity??0,
+  pendingBranchRequests:requests._count._all+pending[0].tradeDrafts+native[0].pendingTradeTransfers,
+  requestedPairs:(BigInt(requests._sum.quantity??0)+BigInt(pending[0].draftPairs)+BigInt(native[0].transferPairs)).toString(),
+  pendingManagerReviews:pending[0].tradeDrafts,
+  pendingOperationalManagerReviews:pending[0].operationalDrafts,
+  pendingWarehouseApprovals:native[0].pendingTradeTransfers,
+  pendingOperationalWarehouseApprovals:native[0].pendingOperationalTransfers,
+  legacyPendingRequests:requests._count._all,
+  approvedBranchTransfers:native[0].approvedTransfers,
   inTransitTransfers:transfers,
   openPhysicalCounts:counts,
-  pendingExpenses:expenses[0].pendingExpenses
+  pendingExpenses:expenses[0].pendingExpenses,
+  pendingOperationalUsage:(await tx.$queryRaw<Row[]>`SELECT COUNT(*)::text AS count FROM "IntegrationEvent" e WHERE e.source='R22_OPERATIONAL_USAGE_REQUEST' AND NOT EXISTS(SELECT 1 FROM "IntegrationEvent" d WHERE d."idempotencyKey"='r22:usage:decision:'||e."eventType")`)[0].count
  };
 }
 
 export async function businessOverview(
  db:Db,
  from:Date,
- to:Date
+ to:Date,
+ calendar:'UTC'|'Asia/Karachi'='UTC'
 ){
 
  const startedAt=new Date().toISOString();
+ const offsetMinutes=calendar==='Asia/Karachi'?300:0;
 
  const previousFrom=new Date(
   from.getTime()-(to.getTime()-from.getTime())
@@ -817,8 +858,8 @@ export async function businessOverview(
   inventoryResult,
   procurementResult
  ]=await Promise.all([
-  section('Retail',()=>snapshot(db,tx=>retail(tx,from,to,previousFrom))),
-  section('Wholesale',()=>snapshot(db,tx=>wholesale(tx,from,to,previousFrom))),
+  section('Retail',()=>snapshot(db,tx=>retail(tx,from,to,previousFrom,offsetMinutes))),
+  section('Wholesale',()=>snapshot(db,tx=>wholesale(tx,from,to,previousFrom,offsetMinutes))),
   section('Inventory',()=>snapshot(db,inventory)),
   section('Procurement',()=>snapshot(db,tx=>procurement(tx,from,to)))
  ]);
@@ -853,7 +894,7 @@ export async function businessOverview(
    toExclusive:to.toISOString(),
    previousFrom:previousFrom.toISOString(),
    previousToExclusive:from.toISOString(),
-   timezone:'UTC'
+   timezone:calendar
   },
   startedAt,
   generatedAt:new Date().toISOString(),

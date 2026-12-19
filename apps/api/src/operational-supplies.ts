@@ -75,14 +75,21 @@ export class OperationalSuppliesController{
   return rows.map(v=>({id:v.id,sku:v.sku,barcode:v.barcode,size:v.size,color:v.color,active:v.active,
    productId:v.productId,productTitle:v.product.title,itemClass:v.product.enterpriseItemClass,productActive:v.product.active}));
  }
- @Get('workspace') async workspace(@Query('locationId') id:string,@CurrentUser() u:Principal){
+ @Get('workspace') async workspace(@Query('locationId') id:string,@CurrentUser() u:Principal,@Query('usageOffset') offsetRaw?:string){
+  const offset=Number(offsetRaw??0);
+  if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)throw new BadRequestException('Invalid usage history offset');
   if(!id||!/^[0-9a-f-]{36}$/i.test(id))throw new BadRequestException('Location required');
   return this.db.$transaction(async tx=>{
    await location(tx,id,u);
    const [balances,policies,requests]=await Promise.all([
     tx.stockBalance.findMany({where:{locationId:id,variant:{product:{enterpriseItemClass:{in:[...OPERATIONAL_CLASSES]}}}},take:2001}),
     tx.enterprisePolicy.findMany({where:{code:{startsWith:MINIMUM+id+':'}},select:{code:true,value:true},take:2001}),
-    tx.integrationEvent.findMany({where:{source:USAGE,payload:{path:['locationId'],equals:id}},orderBy:[{createdAt:'desc'},{id:'desc'}],take:201})
+    tx.$queryRaw<{eventType:string;payload:Prisma.JsonValue;createdAt:Date}[]>`
+     SELECT e."eventType",e.payload,e."createdAt" FROM "IntegrationEvent" e
+     WHERE e.source=${USAGE} AND e.payload->>'locationId'=${id}
+     ORDER BY (NOT EXISTS(SELECT 1 FROM "IntegrationEvent" d WHERE d."idempotencyKey"='r22:usage:decision:'||e."eventType")) DESC,e."createdAt" DESC,e.id DESC
+     LIMIT 201 OFFSET ${offset}
+    `
    ]);
    if(balances.length>2000||policies.length>2000)throw new ConflictException('Operational register exceeds supported size');
    const items=await enrichRetailBalances(tx,balances);
@@ -97,7 +104,7 @@ export class OperationalSuppliesController{
      integrityValid:b.integrityValid&&b.wholesaleOwned===0})),
     minimums:policies.map(p=>({variantId:p.code.slice((MINIMUM+id+':').length),quantity:p.value})),
     usage:records.map(r=>({request:r.payload,createdAt:r.createdAt,decision:byRequest.get(r.eventType)??null})),
-    usageTruncated:requests.length>200
+    usageOffset:offset,usageTruncated:requests.length>200
    };
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:30000});
  }
@@ -128,7 +135,9 @@ export class OperationalSuppliesController{
    if(prior){
     const p=prior.payload as any;
     if(prior.source!==USAGE||Object.entries(payload).some(([k,v])=>p?.[k]!==v))throw new ConflictException('Usage request identifier already used');
-    return {requestId:d.requestId,status:'REQUESTED'};
+    const decision=await tx.integrationEvent.findUnique({where:{idempotencyKey:decisionKey(d.requestId)}});
+    if(decision&&decision.source!==DECISION)throw new ConflictException('Usage decision evidence conflict');
+    return {requestId:d.requestId,status:(decision?.payload as {status?:string}|null)?.status??'REQUESTED'};
    }
    await consumable(tx,d.variantId);
    const b=await lockedBalance(tx,d.locationId,d.variantId);

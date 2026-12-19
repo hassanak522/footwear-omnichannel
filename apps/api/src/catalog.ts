@@ -40,7 +40,7 @@ class ProductDto {
  enterpriseItemClass?:typeof CATALOG_ITEM_CLASSES[number];
 }
 class CategoryDto { @IsString() @MinLength(2) name!:string; @IsString() @MinLength(2) slug!:string; }
-class VariantDto { @IsUUID() productId!:string; @IsString() sku!:string; @IsString() barcode!:string; @IsString() size!:string; @IsString() color!:string; @IsNumber() @Min(0) price!:number; @IsOptional() @IsNumber() @Min(0) cost?:number; }
+
 
 class BulkVariantLineDto {
  @IsString() @MinLength(1) @MaxLength(100)
@@ -64,6 +64,8 @@ class BulkVariantLineDto {
  @Min(0) @Max(9999999999.99)
  cost?:number;
 }
+
+class VariantDto extends BulkVariantLineDto { @IsUUID() productId!:string; }
 
 class BulkVariantDto {
  @IsUUID()
@@ -111,8 +113,8 @@ class UpdateVariantDto {
  @IsOptional() @IsString() @MinLength(1) barcode?:string;
  @IsOptional() @IsString() @MinLength(1) size?:string;
  @IsOptional() @IsString() @MinLength(1) color?:string;
- @IsOptional() @IsNumber() @Min(0) price?:number;
- @IsOptional() @IsNumber() @Min(0) cost?:number;
+ @IsOptional() @IsNumber({maxDecimalPlaces:2}) @Min(0) @Max(9999999999.99) price?:number;
+ @IsOptional() @IsNumber({maxDecimalPlaces:2}) @Min(0) @Max(9999999999.99) cost?:number;
  @IsOptional() @IsBoolean() active?:boolean;
 }
 @Controller('catalog') @UseGuards(JwtAuthGuard,RolesGuard)
@@ -149,11 +151,11 @@ export class CatalogController {
  }
 
  @Get('products')
- products(@CurrentUser() user:Principal){
+ async products(@CurrentUser() user:Principal){
 
   const retail=this.retailCatalogAccount(user);
 
-  return this.db.product.findMany({
+  const products=await this.db.product.findMany({
    where:retail?{
     active:true,
     enterpriseItemClass:{
@@ -171,6 +173,7 @@ export class CatalogController {
 
    orderBy:{createdAt:'desc'}
   });
+  return retail?products.map(p=>({...p,variants:p.variants.map(v=>({...v,cost:null}))})):products;
  }
  @Get('products/:id')
  async product(
@@ -204,7 +207,7 @@ export class CatalogController {
    );
   }
 
-  return product;
+  return retail?{...product,variants:product.variants.map(v=>({...v,cost:null}))}:product;
  }
  @Post('products')
  @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER')
@@ -227,34 +230,12 @@ export class CatalogController {
    data:dto
   });
  }
- @Post('variants') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER') async createVariant(@Body() dto:VariantDto){
-  const barcode=this.validateBarcode(dto.barcode);
-
-  return this.db.$transaction(async tx=>{
-   await tx.$executeRaw`
-    SELECT pg_advisory_xact_lock(
-     hashtext('walkify:catalog:barcode')
-    )
-   `;
-
-   const duplicate=await tx.productVariant.findFirst({
-    where:{
-     barcode:{
-      equals:barcode,
-      mode:'insensitive'
-     }
-    },
-    select:{id:true}
-   });
-
-   if(duplicate){
-    throw new ConflictException('Barcode is already assigned');
-   }
-
-   return tx.productVariant.create({
-    data:{...dto,barcode}
-   });
-  });
+ @Post('variants') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER')
+ async createVariant(@Body() dto:VariantDto,@CurrentUser() user:Principal){
+  const {productId,...row}=dto;
+  const result=await this.createBulkVariants({productId,variants:[row]},user);
+  if(!result||result.variants.length!==1)throw new ConflictException('Single variant creation did not reconcile');
+  return result.variants[0];
  }
 
  @Post('variants/bulk')
@@ -548,72 +529,95 @@ export class CatalogController {
  @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER')
  async updateProduct(
   @Param('id') id:string,
-  @Body() dto:UpdateProductDto
+  @Body() dto:UpdateProductDto,
+  @CurrentUser() user:Principal
  ){
-  const existing=await this.db.product.findUnique({where:{id}});
-  if(!existing) throw new NotFoundException('Product not found');
-
-  try {
-   return await this.db.product.update({
-    where:{id},
-    data:dto,
-    include:{category:true,brand:true,variants:true}
-   });
-  } catch(error) {
-   this.handleCatalogError(error);
-  }
+  try{
+   return await this.db.$transaction(async tx=>{
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('walkify:catalog:barcode'))`;
+    const existing=await tx.product.findUnique({where:{id}});
+    if(!existing)throw new NotFoundException('Product not found');
+    if(dto.active===false&&existing.active){
+     const variants=await tx.productVariant.count({where:{productId:id,active:true}});
+     if(variants)throw new ConflictException('Retire the active variants after resolving stock and open commitments before deactivating this product');
+    }
+    const updated=await tx.product.update({where:{id},data:dto,include:{category:true,brand:true,variants:true}});
+    await tx.auditLog.create({data:{actorId:user.id,entityType:'Product',entityId:id,action:'CATALOG_PRODUCT_UPDATED',
+     before:JSON.parse(JSON.stringify(existing)),after:JSON.parse(JSON.stringify({...dto}))}});
+    return updated;
+   },{timeout:20000});
+  }catch(error){this.handleCatalogError(error);}
  }
 
  @Patch('variants/:id')
  @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER')
  async updateVariant(
   @Param('id') id:string,
-  @Body() dto:UpdateVariantDto
+  @Body() dto:UpdateVariantDto,
+  @CurrentUser() user:Principal
  ){
-  const existing=await this.db.productVariant.findUnique({
-   where:{id}
-  });
-  if(!existing) throw new NotFoundException('Variant not found');
-
-   if(dto.barcode!==undefined){
-    dto.barcode=this.validateBarcode(dto.barcode);
-   }
-
-  try {
+  try{
    return await this.db.$transaction(async tx=>{
-    await tx.$executeRaw`
-     SELECT pg_advisory_xact_lock(
-      hashtext('walkify:catalog:barcode')
-     )
-    `;
-
-    if(dto.barcode!==undefined){
-     const duplicate=await tx.productVariant.findFirst({
-      where:{
-       id:{not:id},
-       barcode:{
-        equals:dto.barcode,
-        mode:'insensitive'
-       }
-      },
-      select:{id:true}
-     });
-
-     if(duplicate){
-      throw new ConflictException(
-       'Barcode is already assigned'
-      );
-     }
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('walkify:catalog:barcode'))`;
+    const existing=await tx.productVariant.findUnique({where:{id},include:{product:{select:{active:true}}}});
+    if(!existing)throw new NotFoundException('Variant not found');
+    const lower=(value:string)=>value.trim().toLowerCase();
+    if(dto.sku!==undefined){
+     dto.sku=dto.sku.trim();
+     if(dto.sku.length>100||!/^[\x21-\x7E]+$/.test(dto.sku))throw new BadRequestException('SKU must contain 1-100 printable characters without spaces');
     }
-
-    return tx.productVariant.update({
-     where:{id},
-     data:dto
-    });
-   });
-  } catch(error) {
-   this.handleCatalogError(error);
-  }
+    if(dto.barcode!==undefined)dto.barcode=this.validateBarcode(dto.barcode);
+    if(dto.size!==undefined){
+     dto.size=dto.size.trim();
+     if(!dto.size||dto.size.length>64)throw new BadRequestException('Size must contain 1-64 characters');
+    }
+    if(dto.color!==undefined){
+     dto.color=dto.color.trim();
+     if(!dto.color||dto.color.length>64)throw new BadRequestException('Color must contain 1-64 characters');
+    }
+    if(dto.active===true&&!existing.product.active)throw new ConflictException('Activate the parent product first');
+    const identityChanged=(dto.sku!==undefined&&dto.sku!==existing.sku)||
+     (dto.barcode!==undefined&&dto.barcode!==existing.barcode)||
+     (dto.size!==undefined&&dto.size!==existing.size)||(dto.color!==undefined&&dto.color!==existing.color);
+    const retiring=dto.active===false&&existing.active;
+    if(identityChanged){
+     const peers=await tx.productVariant.findMany({
+      where:{id:{not:id},OR:[{productId:existing.productId},
+       {sku:{equals:dto.sku??existing.sku,mode:'insensitive'}},
+       {barcode:{equals:dto.barcode??existing.barcode,mode:'insensitive'}}]},
+      select:{productId:true,sku:true,barcode:true,size:true,color:true}
+     });
+     if(peers.some(p=>lower(p.sku)===lower(dto.sku??existing.sku)||lower(p.barcode)===lower(dto.barcode??existing.barcode)||
+      (p.productId===existing.productId&&lower(p.size)===lower(dto.size??existing.size)&&lower(p.color)===lower(dto.color??existing.color))))
+      throw new ConflictException('Duplicate SKU, barcode or product size/color combination');
+    }
+    if(identityChanged||retiring){
+     const [templates,balances,transfers,orders,procurement,requests,contracts,legacyRequests,counts,history,drafts]=await Promise.all([
+      tx.enterpriseAssortmentLine.count({where:{variantId:id,assortment:{active:true}}}),
+      tx.stockBalance.count({where:{variantId:id,OR:[{onHand:{not:0}},{reservedOnline:{not:0}},{reservedReplenish:{not:0}},{reservedOffline:{not:0}},{quarantined:{not:0}}]}}),
+      tx.stockTransferItem.count({where:{variantId:id,transfer:{status:{in:['REQUESTED','APPROVED','PICKING','DISPATCHED','PARTIALLY_RECEIVED']}}}}),
+      tx.wholesaleOrderLine.count({where:{variantId:id,order:{status:{in:['DRAFT','QUOTATION','CONFIRMED','PARTIALLY_DISPATCHED']}}}}),
+      tx.purchaseOrderLine.count({where:{variantId:id,order:{status:{notIn:['RECEIVED','CANCELLED']}}}}),
+      tx.procurementRequisitionLine.count({where:{variantId:id,requisition:{status:{in:['DRAFT','SUBMITTED','MANAGER_APPROVED','APPROVED']}}}}),
+      tx.procurementRateContractLine.count({where:{variantId:id,contract:{status:'ACTIVE'}}}),
+      tx.replenishmentRequest.count({where:{variantId:id,status:'REQUESTED',transferId:null}}),
+      tx.stockCountLine.count({where:{variantId:id,count:{status:'OPEN'}}}),
+      identityChanged?tx.stockMovement.count({where:{variantId:id}}):Promise.resolve(0),
+      tx.$queryRaw<{found:boolean}[]>`SELECT EXISTS(SELECT 1 FROM "IntegrationEvent" e
+       WHERE e.source='R22_BRANCH_REQUEST_DRAFT'
+        AND e.payload->'transfer'->'items' @> ${JSON.stringify([{variantId:id}])}::jsonb
+        AND NOT EXISTS(SELECT 1 FROM "IntegrationEvent" d WHERE d."idempotencyKey"='r22b:decision:'||e."eventType")) AS found`
+     ]);
+     if(history)throw new ConflictException('SKU identifiers with recorded stock history are immutable; retain the historical SKU and create a replacement as needed');
+     if(templates||balances||transfers||orders||procurement||requests||contracts||legacyRequests||counts||drafts[0]?.found)
+      throw new ConflictException('Resolve active carton templates, stock, contracts and open count/request/transfer/wholesale/procurement commitments before changing identifiers or retiring this SKU');
+    }
+    const updated=await tx.productVariant.update({where:{id},data:dto});
+    await tx.auditLog.create({data:{actorId:user.id,entityType:'ProductVariant',entityId:id,action:'CATALOG_VARIANT_UPDATED',
+     before:JSON.parse(JSON.stringify(existing)),after:JSON.parse(JSON.stringify(updated))}});
+    return updated;
+   },{timeout:20000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+  }catch(error){this.handleCatalogError(error);}
  }
 
  private handleCatalogError(error:unknown):never {

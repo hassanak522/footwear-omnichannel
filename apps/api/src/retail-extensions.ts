@@ -418,6 +418,25 @@ private readonly select={
   }
 
   return this.db.$transaction(async tx=>{
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'r27:staff-assignment:'+id}))`;
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'pos-cashier-shift:'+id}))`;
+   const live=await tx.user.findUnique({where:{id},include:{roles:{include:{role:true}},locations:true}});
+   if(!live||live.updatedAt.getTime()!==existing.updatedAt.getTime()||
+     JSON.stringify(live.roles.map(r=>r.role.code).sort())!==JSON.stringify(existing.roles.map(r=>r.role.code).sort())||
+     JSON.stringify(live.locations.map(l=>l.locationId).sort())!==JSON.stringify(existing.locations.map(l=>l.locationId).sort()))
+    throw new ConflictException('Staff assignments changed. Refresh before editing');
+   const employee=await tx.hrEmployee.findUnique({where:{userId:id}});
+   if(employee&&dto.locationId&&dto.locationId!==employee.locationId)
+    throw new ConflictException('Use HR Administration workplace transfer to change a linked employee assignment');
+   if(employee&&dto.status==='ACTIVE'&&['RESIGNED','TERMINATED','SUSPENDED'].includes(employee.status))
+    throw new ConflictException('Resolve the employee employment status before enabling application access');
+   if((dto.locationId&&dto.locationId!==currentLocation)||(dto.role&&dto.role!==currentRole)){
+    const [shifts,offline]=await Promise.all([
+     tx.posShift.count({where:{cashierId:id,status:'OPEN'}}),
+     tx.posOfflineAuthorization.count({where:{status:{not:'RECONCILED'},OR:[{cashierId:id},{issuedById:id}]}})
+    ]);
+    if(shifts||offline)throw new ConflictException('Close open POS shifts and reconcile offline authorizations before changing assignments');
+   }
    await tx.user.update({
     where:{id},
     data:{
@@ -467,7 +486,7 @@ private readonly select={
     where:{id},
     select:this.select
    });
-  });
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
 
  @Post('users/:id/reset-password')

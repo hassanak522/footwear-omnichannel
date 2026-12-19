@@ -516,10 +516,34 @@ export class HrAdministrationController{
      throw new BadRequestException('Invalid destination workplace');
     }
 
+    // Current-effective employee transfer; never rewrite earlier workforce or payroll evidence.
+    const [scheduled,openLeaves]=await Promise.all([
+     tx.hrWorkRoster.count({where:{employeeId,scheduledEnd:{gte:new Date()}}}),
+     tx.hrLeaveApplication.count({where:{employeeId,endDate:{gte:new Date(new Date(Date.now()+300*60000).toISOString().slice(0,10)+'T00:00:00Z')},
+      OR:[{r13b_LeaveDecision_applicationId:{is:null}},{r13b_LeaveDecision_applicationId:{is:{decision:'APPROVED'}},cancellations:{none:{decision:{is:{decision:'APPROVED'}}}}}]}})
+    ]);
+    if(scheduled||openLeaves)throw new ConflictException('Resolve current/future roster assignments and pending or approved leave before workplace transfer');
+
     if(previous.userId){
-     throw new ConflictException(
-      'Linked account transfer requires coordinated Staff Management reassignment. Direct transfer is restricted.'
-     );
+     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'r27:staff-assignment:'+previous.userId}))`;
+     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'pos-cashier-shift:'+previous.userId}))`;
+     const account=await tx.user.findUnique({where:{id:previous.userId},include:{roles:{include:{role:true}},locations:true}});
+     if(!account||account.roles.length!==1||account.locations.length!==1||account.locations[0].locationId!==previous.locationId)
+      throw new ConflictException('The linked account must have one matching workplace and one staff role. Review existing assignments first');
+     const role=account.roles[0].role.code;
+     const types=['EXPENSE_OFFICER','HR_MANAGER','HR_OFFICER'].includes(role)?['WAREHOUSE','BRANCH']:
+      ['BRANCH_MANAGER','CASHIER'].includes(role)?['BRANCH']:
+      ['WAREHOUSE_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER','WHOLESALE_MANAGER','WHOLESALE_OFFICER','PROCUREMENT_MANAGER','PROCUREMENT_OFFICER','PAYROLL_MANAGER','PAYROLL_OFFICER'].includes(role)?['WAREHOUSE']:[];
+     if(!types.includes(location.type))throw new ConflictException('Existing staff role is not authorized for the new workplace');
+     const [shifts,offline]=await Promise.all([
+      tx.posShift.count({where:{cashierId:account.id,status:'OPEN'}}),
+      tx.posOfflineAuthorization.count({where:{status:{not:'RECONCILED'},OR:[{cashierId:account.id},{issuedById:account.id}]}})
+     ]);
+     if(shifts||offline)throw new ConflictException('Close open POS shifts and reconcile offline authorizations before transfer');
+     await tx.userLocation.deleteMany({where:{userId:account.id}});
+     await tx.userLocation.create({data:{userId:account.id,locationId}});
+     await tx.auditLog.create({data:{actorId:actor.id,entityType:'User',entityId:account.id,action:'STAFF_WORKPLACE_TRANSFER',
+      before:{locationId:previous.locationId},after:{locationId,employeeId,reason,role}}});
     }
 
     data.locationId=locationId;
