@@ -3,6 +3,7 @@
 import {useEffect,useState} from 'react';
 import type {CSSProperties} from 'react';
 import FinancialReleaseControls from '../FinancialReleaseControls';
+import OperationalReadiness from '../OperationalReadiness';
 
 type Values=Record<string,string|null>;
 type Location={id:string;code:string;name:string};
@@ -167,7 +168,7 @@ export default function SystemConfiguration(){
  const [model,setModel]=useState<Model|null>(null);
  const [values,setValues]=useState<Values>({});
  const [section,setSection]=useState('features');
- useEffect(()=>{if(new URLSearchParams(window.location.search).get('section')==='release')setSection('release');},[]);
+ useEffect(()=>{const target=new URLSearchParams(window.location.search).get('section');if(target==='release'||target==='go-live')setSection(target);},[]);
  const [locationId,setLocationId]=useState('');
  const [copyFrom,setCopyFrom]=useState('');
  const [newRole,setNewRole]=useState('');
@@ -401,6 +402,7 @@ export default function SystemConfiguration(){
     ['features','Business features'],
     ['financial','Financial controls'],
     ['release','Financial release'],
+    ['go-live','Go-live readiness'],
     ['accounts','Chart of accounts'],
     ['locations','Location mappings'],
     ['corrections','POS corrections'],
@@ -413,6 +415,8 @@ export default function SystemConfiguration(){
     >{label}</button>
    )}
   </nav>
+
+  {section==='go-live'&&<OperationalReadiness dirty={changed.length>0}/>}
 
   {section==='release'&&<FinancialReleaseControls values={values} editable={editable} dirty={changed.length>0} version={model.version} setValues={setValues}/>}
 

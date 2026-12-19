@@ -1,3 +1,4 @@
+import {operationalReadiness,recordGoLiveReview} from './operational-readiness';
 import {releaseReadiness,validateReleaseChange,validatePayrollMappingExtension} from './financial-release-readiness';
 import {reauthenticateOwner,soleOwner} from './owner-authorization';
 import {
@@ -649,6 +650,25 @@ export class RuntimeConfigurationController{
    ...status,
    history
   };
+ }
+
+ @Get('operational-readiness')
+ async readOperationalReadiness(@CurrentUser() user:Principal){
+  return this.db.$transaction(async tx=>{
+   const row=await tx.enterprisePolicy.findUnique({where:{code:RUNTIME_POLICY_CODE}});
+   const state=row?stateOf(row.value):{values:environmentValues(),pending:null};
+   return operationalReadiness(tx,state.values,row?.version??0,Boolean(state.pending),user);
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:60000});
+ }
+
+ @Post('go-live-review')
+ async reviewGoLive(@Body() body:any,@CurrentUser() user:Principal){
+  return this.transaction(async tx=>{
+   const row=await tx.enterprisePolicy.findUnique({where:{code:RUNTIME_POLICY_CODE}});
+   const state=row?stateOf(row.value):{values:environmentValues(),pending:null};
+   const snapshot=await operationalReadiness(tx,state.values,row?.version??0,Boolean(state.pending),user);
+   return recordGoLiveReview(tx,body,user,snapshot);
+  });
  }
 
  @Get('financial-release-readiness')
