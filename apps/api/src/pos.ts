@@ -1,3 +1,4 @@
+import {assertOfflineIssuance} from './offline-release';
 import {runtimeSetting} from './runtime-configuration';
 import {
  inventoryPosition,
@@ -1546,12 +1547,6 @@ export class PosService {
      );
     }
 
-    if(shift.cashierId===u.id){
-     throw new ForbiddenException(
-      'Independent manager authorization required'
-     );
-    }
-
     const cashier=await tx.user.findUnique({
      where:{id:shift.cashierId}
     });
@@ -1649,6 +1644,11 @@ const outstanding=
      );
     }
 
+    const policy=await assertOfflineIssuance(tx,{...device,location},u,shift.cashierId);
+    const totalUnits=dto.allocations.reduce((sum,line)=>sum+line.quantity,0);
+    if(totalUnits>policy.maxUnits)throw new ConflictException('Requested offline allocation exceeds the authorized terminal quantity limit');
+    let authorizedTotal=new Prisma.Decimal(0);
+
     const authorizationId=dto.authorizationId;
 
     const authorizationToken=dto.authorizationToken;
@@ -1735,6 +1735,10 @@ const outstanding=
       );
      }
 
+     if(!variant.price.gt(0))throw new ConflictException('Offline retail price must be positive');
+     authorizedTotal=authorizedTotal.plus(variant.price.mul(line.quantity));
+     if(authorizedTotal.gt(policy.maxPkr))throw new ConflictException('Requested offline allocation exceeds the authorized terminal value limit');
+
      // Reserve through the existing protected quantity.
      // Reconciliation must release only this authorization's
      // remaining allocation.
@@ -1778,6 +1782,7 @@ const outstanding=
        shiftId:shift.id,
        cashierId:shift.cashierId,
        expiresAt:expiresAt.toISOString(),
+       terminalPolicy:{authorizedById:policy.authorizedById,reviewReference:policy.reviewReference,maxUnits:policy.maxUnits,maxPkr:policy.maxPkr,allocatedPkr:authorizedTotal.toFixed(2)},
        allocations
       }
      }

@@ -164,7 +164,7 @@ export default function OperationalReadiness({dirty}:{dirty:boolean}){
      </table></div>
     </details>
     <p>Accounting automation: {model.automation.mode} {model.automation.mode!=='OFF'&&!model.automation.runtimeVersionMatches?'— reauthorization required after configuration change.':'— check policy and worker status in Accounting Integration.'} <a href="/admin/accounting-integration">Open accounting integration</a></p>
-    <p>POS offline authorization and final correction hold release remain restricted. Payroll financial operations retain their existing authorization requirements.</p>
+    <p>Offline POS issuance uses terminal-specific limits and explicit policy authorization. Final correction hold release remains restricted. <a href="/admin/system-configuration?section=release">Review release controls</a>. Payroll financial operations retain their existing authorization requirements.</p>
    </section>
    <section style={section}>
     <h3 style={{marginTop:0}}>Connected database transaction inventory</h3>

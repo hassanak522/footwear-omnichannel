@@ -109,7 +109,7 @@ export async function releaseReadiness(tx:Tx,values:Values){
   posMappingReady,correctionMapping,periodPolicy:values.POS_FINANCIAL_CORRECTION_PERIOD_POLICY,
   posReady:accountingReady&&posMappingReady,
   stages:POS_RELEASE_STAGES.map(key=>({key,enabled:values[key]==='true'})),
-  finalPosReleaseSupported:false,offlineReleaseSupported:false,
+  finalPosReleaseSupported:false,offlineReleaseSupported:true,
   financeReady,financialLocations,outsideActiveOpening,outsideActiveIntegrity,
   financeEnabled:values.R12_FINANCE_COMPLETION_ENABLED==='true',
   operationalBalancesCertified:false,automaticClosure:false};

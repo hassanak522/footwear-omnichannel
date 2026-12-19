@@ -1,3 +1,4 @@
+import {authoritativeRefundPosition} from './refund-entitlement';
 import {runtimeSetting} from './runtime-configuration';
 import {
   BadRequestException,
@@ -2024,47 +2025,40 @@ export class PosFinancialCorrectionController {
 
   }
 
-  private releaseIntegrationBlockers(
-    correction:Correction
-  ):string[]{
-
+  // Re-evaluate recorded evidence without certifying external tender settlement
+  // or weakening the reciprocal operational safeguards.
+  private async releaseIntegrationBlockers(
+    tx:Tx,
+    correction:Correction,
+    investigation:Investigation,
+    execution:Prisma.PosFinancialCorrectionExecutionGetPayload<{}>|null,
+    posting:Prisma.PosFinancialCorrectionPostingGetPayload<{}>|null
+  ):Promise<string[]>{
     const blockers=[
-      'TENDER_RECONCILIATION_REQUIRED',
-      'ECONOMIC_EVENT_DATE_VERIFICATION_REQUIRED',
-      'FINANCE_PERIOD_TREATMENT_REQUIRED',
+      'INDEPENDENT_EXTERNAL_TENDER_RECONCILIATION_REQUIRED',
       'OPERATIONAL_RELEASE_INTEGRATION_REQUIRED',
       'RECIPROCAL_PAYMENT_SAFEGUARDS_REQUIRED'
     ];
-
-    if(
-      correction.correctionType===
-      'CONTRADICTORY_REFUND_PAYMENT'
-    ){
-      blockers.push(
-        'REFUND_ENTITLEMENT_RECONCILIATION_REQUIRED'
-      );
+    const event=execution?await this.verifyEconomicEvent(tx,correction,investigation,execution):null;
+    if(!event)blockers.push('ECONOMIC_EVENT_DATE_VERIFICATION_REQUIRED');
+    if(!posting||!event||runtimeSetting('POS_FINANCIAL_CORRECTION_PERIOD_POLICY')!=='CURRENT_PERIOD_ADJUSTMENT'){
+      blockers.push('FINANCE_PERIOD_TREATMENT_REQUIRED');
+    }else if(posting.postedById===event.recordedById||posting.postedAt<event.recordedAt){
+      blockers.push('FINANCE_PERIOD_TREATMENT_REQUIRED');
     }
-
-    if(
-      correction.correctionType===
-      'CONTRADICTORY_EXCHANGE_COLLECTION'
-    ){
-      blockers.push(
-        'CUSTOMER_LIABILITY_DISPOSITION_REQUIRED'
-      );
+    if(correction.correctionType==='CONTRADICTORY_REFUND_PAYMENT'&&correction.refundAttemptId){
+      const refund=await tx.posRefundAttempt.findUniqueOrThrow({where:{id:correction.refundAttemptId}});
+      const position=await authoritativeRefundPosition(tx,refund.returnId);
+      const unresolved=position.blockers.filter(b=>b!=='FINANCIAL_CORRECTION_HOLD'&&b!=='NO_OUTSTANDING_ENTITLEMENT');
+      if(unresolved.length)blockers.push('REFUND_ENTITLEMENT_RECONCILIATION_REQUIRED',...unresolved);
+      if(new Prisma.Decimal(position.refundOutstanding).gt(0))blockers.push('REFUND_OUTSTANDING_ENTITLEMENT_REVIEW_REQUIRED');
+      if(!event||position.historicalPaymentCount===0)blockers.push('REFUND_ECONOMIC_PAYMENT_EVIDENCE_REQUIRED');
+    }else if(correction.correctionType==='CONTRADICTORY_EXCHANGE_COLLECTION'){
+      blockers.push('CUSTOMER_LIABILITY_DISPOSITION_REQUIRED');
+    }else if(correction.correctionType==='UNRESOLVED_EXCHANGE_REVERSAL'){
+      blockers.push('REVERSAL_DISPOSITION_VERIFICATION_REQUIRED');
     }
-
-    if(
-      correction.correctionType===
-      'UNRESOLVED_EXCHANGE_REVERSAL'
-    ){
-      blockers.push(
-        'REVERSAL_DISPOSITION_VERIFICATION_REQUIRED'
-      );
-    }
-
-    return blockers;
-
+    return [...new Set(blockers)];
   }
 
   @Post(':id/release')
@@ -2208,7 +2202,7 @@ export class PosFinancialCorrectionController {
       );
 
       const blockers=
-        this.releaseIntegrationBlockers(correction);
+        await this.releaseIntegrationBlockers(tx,correction,investigation,execution,posting);
 
       if(
         runtimeSetting('POS_FINANCIAL_CORRECTION_RELEASE_ENABLED')
@@ -3097,7 +3091,7 @@ export class PosFinancialCorrectionController {
 
         blockers.push(
           'FINAL_FINANCIAL_RECONCILIATION_REQUIRED',
-          ...this.releaseIntegrationBlockers(correction)
+          ...await this.releaseIntegrationBlockers(tx,correction,investigation,execution,posting)
         );
 
         if(

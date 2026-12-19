@@ -131,7 +131,7 @@ export default function FinancialReleaseControls({values,editable,dirty,version,
     <h2>POS financial correction controls</h2>
     <p>Current period treatment: {ready.periodPolicy??'Not configured'}</p>
     <ul>{ready.correctionMapping.map((r:Row)=><li key={r.type}>{name(r.type)}: {r.ready?r.debit+' / '+r.credit:'Complete distinct classified accounts'}</li>)}</ul>
-    <p>Recording, economic event, accounting posting and closure remain separately authorized per correction. The final financial hold and offline authorization remain locked.</p>
+    <p>Recording, economic event, accounting posting and closure remain separately authorized per correction. The final financial hold remains locked until reciprocal payment reconciliation is fully integrated. Offline issuance has a separate terminal policy in System Configuration.</p>
     {ready.activeSuperAdmins<2&&<p style={{color:'#92400e'}}>Only one active Super Admin. Stage permission can be authorized, but independent correction transaction checkpoints cannot all be completed by that actor.</p>}
     <ul>{ready.stages.map((s:Row)=><li key={s.key}>{name(s.key)}: {values[s.key]==='true'?'On':'Off'}{values[s.key]!==String(s.enabled)?' (configuration draft)':''}</li>)}</ul>
     <button disabled={!editable||!ready.posReady||ready.stages.every((s:Row)=>values[s.key]==='true')} onClick={()=>changeStages(true)}>Prepare authorization of four correction stages</button>{' '}

@@ -3,6 +3,7 @@
 import {useEffect,useState} from 'react';
 import type {CSSProperties} from 'react';
 import FinancialReleaseControls from '../FinancialReleaseControls';
+import OfflineReleaseControls from '../OfflineReleaseControls';
 import OperationalReadiness from '../OperationalReadiness';
 
 type Values=Record<string,string|null>;
@@ -418,7 +419,10 @@ export default function SystemConfiguration(){
 
   {section==='go-live'&&<OperationalReadiness dirty={changed.length>0}/>}
 
-  {section==='release'&&<FinancialReleaseControls values={values} editable={editable} dirty={changed.length>0} version={model.version} setValues={setValues}/>}
+  {section==='release'&&<>
+   <FinancialReleaseControls values={values} editable={editable} dirty={changed.length>0} version={model.version} setValues={setValues}/>
+   <OfflineReleaseControls values={values} editable={editable} dirty={changed.length>0} version={model.version} setValues={setValues}/>
+  </>}
 
   {section==='features'&&<section style={panel}>
    <h2>Operational capabilities</h2>

@@ -1,3 +1,4 @@
+import {OFFLINE_FLAG,offlineReleaseReadiness,setOfflineDevicePolicy,validateOfflineFlagEnable} from './offline-release';
 import {operationalReadiness,recordGoLiveReview} from './operational-readiness';
 import {releaseReadiness,validateReleaseChange,validatePayrollMappingExtension} from './financial-release-readiness';
 import {reauthenticateOwner,soleOwner} from './owner-authorization';
@@ -57,7 +58,6 @@ const FLAGS=[...OPERATIONAL,...FINANCIAL];
 const KEYS=[...FLAGS,...CONFIGURATION];
 
 const LOCKED=[
- 'POS_OFFLINE_AUTHORIZATION_ENABLED',
  'POS_FINANCIAL_CORRECTION_RELEASE_ENABLED'
 ];
 
@@ -556,6 +556,8 @@ async function validateChange(
   }
  }
 
+ if(newlyEnabled(OFFLINE_FLAG))await validateOfflineFlagEnable(tx,after);
+ if(enabled(OFFLINE_FLAG)&&!enabled('R12_ACCOUNTING_POSTING_ENABLED'))throw new ConflictException('Suspend new offline issuance before disabling accounting posting');
  await validateReleaseChange(tx,before,after);
  return changed;
 }
@@ -668,6 +670,25 @@ export class RuntimeConfigurationController{
    const state=row?stateOf(row.value):{values:environmentValues(),pending:null};
    const snapshot=await operationalReadiness(tx,state.values,row?.version??0,Boolean(state.pending),user);
    return recordGoLiveReview(tx,body,user,snapshot);
+  });
+ }
+
+ @Get('offline-release-readiness')
+ async offlineReadiness(@CurrentUser() user:Principal){
+  return this.db.$transaction(async tx=>{
+   const row=await tx.enterprisePolicy.findUnique({where:{code:RUNTIME_POLICY_CODE}});
+   const state=row?stateOf(row.value):{values:environmentValues(),pending:null};
+   return offlineReleaseReadiness(tx,state.values,row?.version??0,Boolean(state.pending),user);
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:60000});
+ }
+
+ @Post('offline-device-policy')
+ async offlineDevicePolicy(@Body() body:any,@CurrentUser() user:Principal){
+  return this.transaction(async tx=>{
+   const row=await tx.enterprisePolicy.findUnique({where:{code:RUNTIME_POLICY_CODE}});
+   if(!row)throw new ConflictException('Import runtime configuration first');
+   const state=stateOf(row.value);
+   return setOfflineDevicePolicy(tx,state.values,row.version,Boolean(state.pending),body,user);
   });
  }
 

@@ -129,7 +129,7 @@ export async function operationalReadiness(tx:Tx,values:Values,version:number,pe
  add('payroll','PAYROLL',financial.payrollReady&&payrollMissing.length===0,
   `Payroll mapping/accounting ${financial.payrollReady?'ready':'not ready'}; ${payrollMissing.length} financial operations not released. Confirm actual funding and employee records separately.`,'/admin/payroll-financial-operations/release-controls');
  const summary={version,pending,counts,sites,checks,financialLocations:financial.financialLocations,
-  payrollMissing,automation,offlineReleaseSupported:false,finalPosReleaseSupported:false};
+  payrollMissing,automation,offlineReleaseSupported:true,offlineIssuanceEnabled:values.POS_OFFLINE_AUTHORIZATION_ENABLED==='true',finalPosReleaseSupported:false};
  // Fingerprint only the displayed summary, not every business record.
  const digest=createHash('sha256').update(JSON.stringify(summary)).digest('hex');
  const latestReview=await tx.auditLog.findFirst({where:{entityType:REVIEW_TYPE},
