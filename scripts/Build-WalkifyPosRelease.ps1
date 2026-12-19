@@ -126,7 +126,7 @@ for(const dep of ['@electron/asar','asar']){
 }
 if(!asar)throw new Error('Packaged archive inspection dependency unavailable');
 const list=asar.listPackage(archive).map(v=>v.replace(/\\/g,'/').replace(/^\//,''));
-const read=f=>asar.extractFile(archive,f).toString('utf8');
+const read=f=>asar.extractFile(archive,path.normalize(f)).toString('utf8');
 const pkg=JSON.parse(read('package.json'));
 const profile=JSON.parse(read('electron/deployment-profile.json'));
 assert.equal(pkg.version,version);
