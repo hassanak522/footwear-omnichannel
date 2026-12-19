@@ -1,5 +1,7 @@
 "use client";
 
+import CorrectionWorkspace from "./CorrectionWorkspace";
+
 
 import {useEffect,useState} from "react";
 import Link from "next/link";
@@ -505,5 +507,6 @@ export default function RetailCaseworkPage(){
   {message&&<p role="status" style={{color:"#166534"}}>
    {message}
   </p>}
+   <CorrectionWorkspace />
  </main>;
 }

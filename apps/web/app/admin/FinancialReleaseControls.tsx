@@ -51,6 +51,7 @@ export default function FinancialReleaseControls({values,editable,dirty,version,
   if(!ready||!editable)return;
   const next={...values};
   for(const s of ready.stages??[])next[s.key]=enable?'true':'false';
+  if(!enable)next.POS_FINANCIAL_CORRECTION_RELEASE_ENABLED='false';
   setValues(next);
   setNotice('Configuration draft updated. Submit and authorize it below. No setting has changed yet.');
  }
@@ -131,11 +132,15 @@ export default function FinancialReleaseControls({values,editable,dirty,version,
     <h2>POS financial correction controls</h2>
     <p>Current period treatment: {ready.periodPolicy??'Not configured'}</p>
     <ul>{ready.correctionMapping.map((r:Row)=><li key={r.type}>{name(r.type)}: {r.ready?r.debit+' / '+r.credit:'Complete distinct classified accounts'}</li>)}</ul>
-    <p>Recording, economic event, accounting posting and closure remain separately authorized per correction. The final financial hold remains locked until reciprocal payment reconciliation is fully integrated. Offline issuance has a separate terminal policy in System Configuration.</p>
-    {ready.activeSuperAdmins<2&&<p style={{color:'#92400e'}}>Only one active Super Admin. Stage permission can be authorized, but independent correction transaction checkpoints cannot all be completed by that actor.</p>}
+    <p>Recording, economic event, accounting posting and closure remain separately authorized per correction. Final release supports fully settled historical refund corrections only, after independent tender evidence review. Exchange collection and reversal disposition remain restricted. Offline issuance has a separate terminal policy in System Configuration.</p>
+    {ready.activeSuperAdmins<2&&<p style={{color:'#92400e'}}>One owner can authorize release policy. Assign independent finance officers and finance managers to the earlier transaction stages; the owner cannot release a correction they recorded, posted or authorized for closure.</p>}
     <ul>{ready.stages.map((s:Row)=><li key={s.key}>{name(s.key)}: {values[s.key]==='true'?'On':'Off'}{values[s.key]!==String(s.enabled)?' (configuration draft)':''}</li>)}</ul>
     <button disabled={!editable||!ready.posReady||ready.stages.every((s:Row)=>values[s.key]==='true')} onClick={()=>changeStages(true)}>Prepare authorization of four correction stages</button>{' '}
     <button disabled={!editable||!ready.stages.some((s:Row)=>values[s.key]==='true')} onClick={()=>changeStages(false)}>Prepare suspension of correction stages</button>
+    <p>Settled refund final release: {values.POS_FINANCIAL_CORRECTION_RELEASE_ENABLED==='true'?'On':'Off'}</p>
+    <button disabled={!editable||!ready.posReady||!ready.stages.every((s:Row)=>values[s.key]==='true')||values.POS_FINANCIAL_CORRECTION_RELEASE_ENABLED==='true'} onClick={()=>setValues({...values,POS_FINANCIAL_CORRECTION_RELEASE_ENABLED:'true'})}>Prepare settled refund release authorization</button>{' '}
+    <button disabled={!editable||values.POS_FINANCIAL_CORRECTION_RELEASE_ENABLED!=='true'} onClick={()=>setValues({...values,POS_FINANCIAL_CORRECTION_RELEASE_ENABLED:'false'})}>Prepare final release suspension</button>
+    <p><a href="/admin/retail-finance/cases">Open POS correction casework</a></p>
     <p>Use the POS corrections tab to review the approved account codes and current-period treatment. Existing transaction-level actor separation remains enforced.</p>
    </section>
    <section style={card}>

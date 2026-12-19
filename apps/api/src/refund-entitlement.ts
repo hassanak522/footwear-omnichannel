@@ -110,11 +110,22 @@ export async function refundCorrectionEntitlement(
       a.status !== 'RESOLVED_NO_PAYMENT',
   );
 
+  const releases=await tx.posFinancialCorrectionRelease.findMany({
+    where:{correctionId:{in:corrections.map(c=>c.id)}}
+  });
+  for(const release of releases){
+    const correction=corrections.find(c=>c.id===release.correctionId);
+    if(!correction||correction.status!=='APPROVED'||correction.locationId!==release.locationId||
+       !correction.amount.eq(release.amount)||!events.some(e=>e.correctionId===correction.id)){
+      throw new ConflictException('Refund release evidence mismatch');
+    }
+  }
+  const active=corrections.filter(c=>!releases.some(r=>r.correctionId===c.id));
   return {
     historicalCents,
     historicalPaymentCount: events.length,
-    correctionHold: corrections.length > 0,
-    activeCorrectionCount: corrections.length,
+    correctionHold: active.length > 0,
+    activeCorrectionCount: active.length,
     unresolvedAttemptCount: unresolvedAttempts.length,
     unresolvedAttemptIds: unresolvedAttempts.map(a => a.id),
   };

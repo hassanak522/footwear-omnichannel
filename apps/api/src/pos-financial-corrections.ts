@@ -127,6 +127,14 @@ class AuthorizeCorrectionClosureDto {
 
 class ReleaseCorrectionDto {
 
+  @IsString()
+  @MinLength(5)
+  @MaxLength(200)
+  evidenceReference!:string;
+
+  @IsIn([true])
+  reviewed!:boolean;
+
   @IsUUID()
   id!:string;
 
@@ -167,9 +175,12 @@ type Investigation =
 type Correction =
   Prisma.PosFinancialCorrectionGetPayload<{}>;
 
+const correctionRecorder=(u:Principal)=>u.roles.some(r=>['SUPER_ADMIN','FINANCE_OFFICER','FINANCE_MANAGER'].includes(r));
+const correctionReviewer=(u:Principal)=>u.roles.some(r=>['SUPER_ADMIN','FINANCE_MANAGER'].includes(r));
+
 @Controller('pos-financial-corrections')
 @UseGuards(JwtAuthGuard,RolesGuard)
-@Roles('SUPER_ADMIN','BRANCH_MANAGER')
+@Roles('SUPER_ADMIN','BRANCH_MANAGER','FINANCE_OFFICER','FINANCE_MANAGER')
 export class PosFinancialCorrectionController {
 
   constructor(private readonly db:Db){}
@@ -515,7 +526,7 @@ export class PosFinancialCorrectionController {
   ){
 
     return (
-      u.roles.includes('SUPER_ADMIN')&&
+      correctionRecorder(u)&&
       correction.status==='APPROVED'&&
       !!correction.reviewedAt&&
       !!correction.reviewedById&&
@@ -597,7 +608,7 @@ export class PosFinancialCorrectionController {
 
     const canReview=
       correction.status==='PENDING'&&
-      u.roles.includes('SUPER_ADMIN')&&
+      correctionReviewer(u)&&
       correction.submittedById!==u.id&&
       investigation.paymentOperatorId!==u.id&&
       investigation.submittedById!==u.id&&
@@ -790,7 +801,7 @@ export class PosFinancialCorrectionController {
   }
 
   @Post(':id/execution')
-  @Roles('SUPER_ADMIN')
+  @Roles('SUPER_ADMIN','FINANCE_OFFICER','FINANCE_MANAGER')
   async recordExecution(
     @Param('id') id:string,
     @Body() dto:RecordCorrectionExecutionDto,
@@ -799,7 +810,7 @@ export class PosFinancialCorrectionController {
 
     id=this.uuid(id);
 
-    if(!u.roles.includes('SUPER_ADMIN')){
+    if(!correctionRecorder(u)){
       throw new ForbiddenException(
         'Independent HQ execution recorder required'
       );
@@ -1192,7 +1203,7 @@ export class PosFinancialCorrectionController {
   ){
 
     return (
-      u.roles.includes('SUPER_ADMIN')&&
+      correctionReviewer(u)&&
       correction.status==='APPROVED'&&
       u.id!==execution.recordedById&&
       u.id!==correction.submittedById&&
@@ -1334,7 +1345,7 @@ export class PosFinancialCorrectionController {
   }
 
   @Post(':id/post-accounting')
-  @Roles('SUPER_ADMIN')
+  @Roles('SUPER_ADMIN','FINANCE_MANAGER')
   async postAccounting(
     @Param('id') id:string,
     @Body() dto:PostCorrectionAccountingDto,
@@ -1347,7 +1358,7 @@ export class PosFinancialCorrectionController {
 
     const note=this.clean(dto.note,10,1000);
 
-    if(!u.roles.includes('SUPER_ADMIN')){
+    if(!correctionReviewer(u)){
       throw new ForbiddenException(
         'HQ accounting posting authorization required'
       );
@@ -1675,7 +1686,7 @@ export class PosFinancialCorrectionController {
   ){
 
     return (
-      u.roles.includes('SUPER_ADMIN')&&
+      correctionReviewer(u)&&
       correction.status==='APPROVED'&&
       u.id!==correction.submittedById&&
       u.id!==investigation.paymentOperatorId&&
@@ -1760,7 +1771,7 @@ export class PosFinancialCorrectionController {
   }
 
   @Post(':id/authorize-closure')
-  @Roles('SUPER_ADMIN')
+  @Roles('SUPER_ADMIN','FINANCE_MANAGER')
   async authorizeClosure(
     @Param('id') id:string,
     @Body() dto:AuthorizeCorrectionClosureDto,
@@ -1772,7 +1783,7 @@ export class PosFinancialCorrectionController {
     const closureId=this.uuid(dto.id);
     const note=this.clean(dto.note,20,1000);
 
-    if(!u.roles.includes('SUPER_ADMIN')){
+    if(!correctionReviewer(u)){
       throw new ForbiddenException(
         'HQ financial closure authorization required'
       );
@@ -2021,6 +2032,15 @@ export class PosFinancialCorrectionController {
       );
     }
 
+    const proofs=await tx.$queryRaw<{reviewReference:string;reviewedById:string;eventId:string}[]>`
+      SELECT "reviewReference","reviewedById","eventId" FROM "R24RefundReleaseEvidence"
+      WHERE "releaseId"=${release.id}::uuid AND "correctionId"=${correction.id}::uuid
+    `;
+    const event=await this.verifyEconomicEvent(tx,correction,investigation,execution);
+    if(correction.correctionType!=='CONTRADICTORY_REFUND_PAYMENT'||!event||proofs.length!==1||
+       proofs[0].eventId!==event.id||proofs[0].reviewedById!==release.releasedById) {
+      throw new ConflictException('Settled refund release evidence requires reconciliation');
+    }
     return release;
 
   }
@@ -2034,11 +2054,15 @@ export class PosFinancialCorrectionController {
     execution:Prisma.PosFinancialCorrectionExecutionGetPayload<{}>|null,
     posting:Prisma.PosFinancialCorrectionPostingGetPayload<{}>|null
   ):Promise<string[]>{
-    const blockers=[
-      'INDEPENDENT_EXTERNAL_TENDER_RECONCILIATION_REQUIRED',
-      'OPERATIONAL_RELEASE_INTEGRATION_REQUIRED',
-      'RECIPROCAL_PAYMENT_SAFEGUARDS_REQUIRED'
-    ];
+    const blockers:string[]=[];
+    if(correction.correctionType!=='CONTRADICTORY_REFUND_PAYMENT'){
+      blockers.push('OPERATIONAL_RELEASE_INTEGRATION_REQUIRED','RECIPROCAL_PAYMENT_SAFEGUARDS_REQUIRED');
+    }
+    for(const key of ['R12_ACCOUNTING_POSTING_ENABLED','POS_FINANCIAL_CORRECTION_RECORDING_ENABLED',
+      'POS_FINANCIAL_CORRECTION_ECONOMIC_EVENT_ENABLED','POS_FINANCIAL_CORRECTION_POSTING_ENABLED',
+      'POS_FINANCIAL_CORRECTION_CLOSURE_ENABLED']){
+      if(runtimeSetting(key)!=='true')blockers.push(key+'_REQUIRED');
+    }
     const event=execution?await this.verifyEconomicEvent(tx,correction,investigation,execution):null;
     if(!event)blockers.push('ECONOMIC_EVENT_DATE_VERIFICATION_REQUIRED');
     if(!posting||!event||runtimeSetting('POS_FINANCIAL_CORRECTION_PERIOD_POLICY')!=='CURRENT_PERIOD_ADJUSTMENT'){
@@ -2053,6 +2077,13 @@ export class PosFinancialCorrectionController {
       if(unresolved.length)blockers.push('REFUND_ENTITLEMENT_RECONCILIATION_REQUIRED',...unresolved);
       if(new Prisma.Decimal(position.refundOutstanding).gt(0))blockers.push('REFUND_OUTSTANDING_ENTITLEMENT_REVIEW_REQUIRED');
       if(!event||position.historicalPaymentCount===0)blockers.push('REFUND_ECONOMIC_PAYMENT_EVIDENCE_REQUIRED');
+      const pending=await tx.$queryRaw<{id:string}[]>`
+        SELECT c.id FROM "PosFinancialCorrection" c JOIN "PosRefundAttempt" a ON a.id=c."refundAttemptId"
+        WHERE a."returnId"=${refund.returnId}::uuid AND (c.status='PENDING' OR
+          (c.status='APPROVED' AND NOT EXISTS(SELECT 1 FROM "PosFinancialCorrectionEconomicEvent" e WHERE e."correctionId"=c.id)))
+        LIMIT 1
+      `;
+      if(pending.length)blockers.push('COMPETING_REFUND_CORRECTION_UNRESOLVED');
     }else if(correction.correctionType==='CONTRADICTORY_EXCHANGE_COLLECTION'){
       blockers.push('CUSTOMER_LIABILITY_DISPOSITION_REQUIRED');
     }else if(correction.correctionType==='UNRESOLVED_EXCHANGE_REVERSAL'){
@@ -2073,6 +2104,8 @@ export class PosFinancialCorrectionController {
 
     const releaseId=this.uuid(dto.id);
     const note=this.clean(dto.note,20,1000);
+    const evidenceReference=this.clean(dto.evidenceReference,5,200);
+    if(dto.reviewed!==true)throw new BadRequestException('Independent tender reconciliation review required');
 
     if(!u.roles.includes('SUPER_ADMIN')){
       throw new ForbiddenException(
@@ -2181,9 +2214,13 @@ export class PosFinancialCorrectionController {
         );
 
       if(existing){
-        throw new ConflictException(
-          'Existing release record requires operational reconciliation'
-        );
+        const [proof]=await tx.$queryRaw<{reviewReference:string}[]>`
+          SELECT "reviewReference" FROM "R24RefundReleaseEvidence" WHERE "releaseId"=${existing.id}::uuid
+        `;
+        if(existing.id!==releaseId||existing.releasedById!==u.id||existing.releaseNote!==note||
+           proof?.reviewReference!==evidenceReference)throw new ConflictException('Correction already released under different evidence');
+        return {correctionId:id,releaseId:existing.id,completionState:'FINANCIALLY_CLOSED',financiallyClosed:true,
+          financialHoldReleased:true,paymentExecutionAuthorized:false,duplicate:true};
       }
 
       const reused=
@@ -2213,24 +2250,33 @@ export class PosFinancialCorrectionController {
         );
       }
 
-      // Deliberately fail closed until operational integration
-      // can verify reconciliation using authoritative records.
-      // A user-supplied note cannot satisfy these controls.
-
-      throw new ConflictException({
-        message:
-          'Financial release is blocked pending final reconciliation',
-        correctionId:correction.id,
-        requestedReleaseId:releaseId,
-        closureId:closure.id,
-        releaseNoteAccepted:note.length>=20,
-        completionState:'CLOSURE_AUTHORIZED',
-        financialClosureAuthorized:true,
-        financiallyClosed:false,
-        financialHoldReleased:false,
-        paymentExecutionAuthorized:false,
-        blockers
+      const event=await this.verifyEconomicEvent(tx,correction,investigation,execution);
+      if(!event||event.recordedById===u.id)blockers.push('INDEPENDENT_ECONOMIC_EVENT_REVIEWER_REQUIRED');
+      if([investigation.evidenceReference,correction.evidenceReference,execution.evidenceReference,event?.evidenceReference??'']
+         .some(ref=>this.normalize(ref)===this.normalize(evidenceReference))) {
+        blockers.push('DISTINCT_TENDER_RECONCILIATION_REFERENCE_REQUIRED');
+      }
+      if(blockers.length||!event)throw new ConflictException({
+        message:'Financial release requires complete reconciliation',blockers,
+        correctionId:id,paymentExecutionAuthorized:false
       });
+      const used=await tx.$queryRaw<{releaseId:string}[]>`
+        SELECT "releaseId" FROM "R24RefundReleaseEvidence" WHERE lower(btrim("reviewReference"))=lower(btrim(${evidenceReference}))
+      `;
+      if(used.length)throw new ConflictException('Release evidence reference already used');
+      const releasedAt=new Date();
+      await tx.$executeRaw`
+        INSERT INTO "R24RefundReleaseEvidence" ("releaseId","correctionId","eventId","reviewReference","reviewedById","reviewedAt")
+        VALUES (${releaseId}::uuid,${id}::uuid,${event.id}::uuid,${evidenceReference},${u.id}::uuid,${releasedAt})
+      `;
+      await tx.posFinancialCorrectionRelease.create({data:{id:releaseId,correctionId:id,closureId:closure.id,
+        locationId:correction.locationId,amount:correction.amount,releasedById:u.id,releasedAt,releaseNote:note}});
+      await tx.auditLog.create({data:{actorId:u.id,action:'POS_FINANCIAL_CORRECTION_RELEASED',
+        entityType:'PosFinancialCorrectionRelease',entityId:releaseId,after:{correctionId:id,eventId:event.id,
+        reviewReference:evidenceReference,locationId:correction.locationId,amount:correction.amount.toFixed(2),
+        financiallyClosed:true,paymentExecutionAuthorized:false}}});
+      return {correctionId:id,releaseId,completionState:'FINANCIALLY_CLOSED',financiallyClosed:true,
+        financialHoldReleased:true,paymentExecutionAuthorized:false,duplicate:false};
 
     });
 
@@ -2603,7 +2649,7 @@ export class PosFinancialCorrectionController {
         latestEconomicEventAt:execution.recordedAt,
         canRecordEconomicEvent:
           runtimeSetting('POS_FINANCIAL_CORRECTION_ECONOMIC_EVENT_ENABLED')==='true'&&
-          u.roles.includes('SUPER_ADMIN')&&
+          correctionRecorder(u)&&
           u.id!==correction.submittedById&&
           u.id!==investigation.paymentOperatorId&&
           u.id!==execution.recordedById,
@@ -2619,7 +2665,7 @@ export class PosFinancialCorrectionController {
   }
 
   @Post(':id/economic-event')
-  @Roles('SUPER_ADMIN')
+  @Roles('SUPER_ADMIN','FINANCE_OFFICER','FINANCE_MANAGER')
   async recordEconomicEvent(
     @Param('id') id:string,
     @Body() dto:RecordEconomicEventDto,
@@ -2648,7 +2694,7 @@ export class PosFinancialCorrectionController {
       );
     }
 
-    if(!u.roles.includes('SUPER_ADMIN')){
+    if(!correctionRecorder(u)){
       throw new ForbiddenException(
         'Independent HQ economic event recorder required'
       );
@@ -2961,13 +3007,9 @@ export class PosFinancialCorrectionController {
           tx,correction,investigation,execution,posting,closure
         );
 
-      if(release){
-        throw new ConflictException(
-          'Financial release exists before operational reconciliation integration'
-        );
-      }
-
+      const economicEvent=closure&&execution?await this.verifyEconomicEvent(tx,correction,investigation,execution):null;
       const releaseActorEligible=
+        !!economicEvent&&economicEvent.recordedById!==u.id&&
         !!execution&&
         !!posting&&
         !!closure&&
@@ -2975,7 +3017,8 @@ export class PosFinancialCorrectionController {
           correction,investigation,execution,posting,closure,u
         );
 
-      const releaseIntegrationReady=false;
+      const releaseBlockers=closure&&!release?await this.releaseIntegrationBlockers(tx,correction,investigation,execution,posting):[];
+      const releaseIntegrationReady=!!release||!!closure&&releaseBlockers.length===0;
 
       let completionState:
         'AWAITING_APPROVAL'|
@@ -2983,7 +3026,7 @@ export class PosFinancialCorrectionController {
         'AWAITING_EXECUTION_EVIDENCE'|
         'ACCOUNTING_STAGED'|
         'ACCOUNTING_POSTED'|
-        'CLOSURE_AUTHORIZED';
+        'CLOSURE_AUTHORIZED'|'FINANCIALLY_CLOSED';
 
       let executionRecorded=false;
       let accountingStaged=false;
@@ -3031,7 +3074,7 @@ export class PosFinancialCorrectionController {
           postingBatchId=batch.id;
           executionId=execution.id;
 
-          completionState=financialClosureAuthorized
+          completionState=release?'FINANCIALLY_CLOSED':financialClosureAuthorized
             ?'CLOSURE_AUTHORIZED'
             :accountingPosted
               ?'ACCOUNTING_POSTED'
@@ -3087,12 +3130,9 @@ export class PosFinancialCorrectionController {
         );
       }
 
-      if(financialClosureAuthorized){
+      if(financialClosureAuthorized&&!release){
 
-        blockers.push(
-          'FINAL_FINANCIAL_RECONCILIATION_REQUIRED',
-          ...await this.releaseIntegrationBlockers(tx,correction,investigation,execution,posting)
-        );
+        blockers.push(...releaseBlockers);
 
         if(
           runtimeSetting('POS_FINANCIAL_CORRECTION_RELEASE_ENABLED')
@@ -3142,13 +3182,13 @@ export class PosFinancialCorrectionController {
         closureAuthorizedById:closure?.authorizedById??null,
         closureAuthorizedAt:closure?.authorizedAt??null,
         closureNote:closure?.closureNote??null,
-        financiallyClosed:false,
-        financialHoldReleased:false,
-        releaseId:null,
-        releasedAt:null,
-        releasedById:null,
-        releaseNote:null,
-        releaseRecordPresent:false,
+        financiallyClosed:!!release,
+        financialHoldReleased:!!release,
+        releaseId:release?.id??null,
+        releasedAt:release?.releasedAt??null,
+        releasedById:release?.releasedById??null,
+        releaseNote:release?.releaseNote??null,
+        releaseRecordPresent:!!release,
         releaseIntegrationReady,
         releaseActorEligible,
 
@@ -3182,7 +3222,7 @@ export class PosFinancialCorrectionController {
           this.canAuthorizeClosure(
             correction,investigation,execution,posting,u
           ),
-        canReleaseFinancialHold:false,
+        canReleaseFinancialHold:!release&&releaseIntegrationReady&&releaseActorEligible&&runtimeSetting('POS_FINANCIAL_CORRECTION_RELEASE_ENABLED')==='true',
 
         blockers,
 
@@ -3195,6 +3235,14 @@ export class PosFinancialCorrectionController {
         Prisma.TransactionIsolationLevel.RepeatableRead
     });
 
+  }
+
+  @Get('locations')
+  async locations(@CurrentUser() u:Principal){
+    return this.db.location.findMany({
+      where:{type:'BRANCH',...(u.roles.includes('SUPER_ADMIN')?{}:{id:{in:u.locations}})},
+      select:{id:true,code:true,name:true,active:true},orderBy:{code:'asc'}
+    });
   }
 
   @Get('eligible')
@@ -3347,6 +3395,7 @@ export class PosFinancialCorrectionController {
         investigations.map(i=>[i.id,i])
       );
 
+      const releases=await tx.posFinancialCorrectionRelease.findMany({where:{correctionId:{in:records.map(r=>r.id)}}});
       const rows=records.slice(0,200).map(record=>{
 
         const i=byId.get(record.investigationId);
@@ -3357,7 +3406,7 @@ export class PosFinancialCorrectionController {
           );
         }
 
-        return this.response(record,i,u);
+        return {...this.response(record,i,u),financialHoldReleased:releases.some(r=>r.correctionId===record.id)};
       });
 
       return {
@@ -3407,7 +3456,8 @@ export class PosFinancialCorrectionController {
         );
       }
 
-      return this.response(record,i,u);
+      const release=await tx.posFinancialCorrectionRelease.findUnique({where:{correctionId:record.id}});
+      return {...this.response(record,i,u),financialHoldReleased:!!release};
 
     },{
       isolationLevel:
@@ -3557,7 +3607,7 @@ export class PosFinancialCorrectionController {
   }
 
   @Post(':id/review')
-  @Roles('SUPER_ADMIN')
+  @Roles('SUPER_ADMIN','FINANCE_MANAGER')
   async review(
     @Param('id') id:string,
     @Body() dto:ReviewCorrectionDto,
@@ -3566,7 +3616,7 @@ export class PosFinancialCorrectionController {
 
     id=this.uuid(id);
 
-    if(!u.roles.includes('SUPER_ADMIN')){
+    if(!correctionReviewer(u)){
       throw new ForbiddenException('HQ review required');
     }
 

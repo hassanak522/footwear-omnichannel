@@ -1,5 +1,7 @@
 "use client";
 
+import CorrectionWorkspace from "../retail-finance/cases/CorrectionWorkspace";
+
 import { useEffect,useState } from "react";
 
 type CaseEvent = {id:string;action:string;note:string;createdAt:string;actorId:string};
@@ -309,5 +311,6 @@ export default function FinanceCaseworkPage(){
           i.staffVerifiedEvidence,i.remainingAgainstEvidence])
       )}>Export invoice register CSV</button>
     </section>
-  </main>;
+    <CorrectionWorkspace />
+ </main>;
 }
