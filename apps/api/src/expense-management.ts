@@ -1,7 +1,9 @@
 import {runtimeSetting} from './runtime-configuration';
+import {financialReadiness,financialCutover,recordFinancialOwnerDecision,requireReference,assertHistoricalCaseEligible} from './financial-completion-release';
+import {reauthenticateOwner,soleOwner} from './owner-authorization';
 import {
  AccountingAutomation,AUTOMATION_PREPARER_ID,AutomationContext,
- assertAutomationContext,routineEligible
+ assertAutomationContext,routineEligible,automationError
 } from './accounting-automation';
 import {
  isPayrollAccountingEvent
@@ -2475,6 +2477,59 @@ export class ExpenseManagementController{
 
  }
 
+ @Get('accounting/financial-readiness/:id')
+ @Roles(...APPROVAL_ROLES)
+ async financialReadinessWorkspace(@Param('id') rawId:string,@CurrentUser() user:Principal){
+  requireRole(user,APPROVAL_ROLES);
+  const locationId=uuid(rawId);
+  return this.transact(async tx=>jsonSafe(await financialReadiness(tx,user,locationId)));
+ }
+
+ @Post('accounting/opening/owner-authorize')
+ @Roles('SUPER_ADMIN')
+ async ownerAuthorizeOpeningJournals(@Body() body:any,@CurrentUser() user:Principal){
+  requireRole(user,['SUPER_ADMIN']);
+  const locationId=uuid(body?.locationId);
+  const cutover=financialCutover();
+  if(body?.cutover!==cutover.toISOString()||body?.openingBalanceReconciled!==true||
+     body?.confirmation!=='POST SELECTED OPENING JOURNALS'){
+   throw new BadRequestException('Explicit opening reconciliation confirmation and current cutover required');
+  }
+  const reference=requireReference(body?.reconciliationReference,'reconciliation document reference');
+  const reason=field(body?.ownerReason,10,500,'owner authorization reason');
+  if(!Array.isArray(body?.items)||body.items.length<1||body.items.length>6)throw new BadRequestException('Select one to six opening reviews');
+  const items:{reviewId:string;sourceId:string;amount:string;valuationReference:string}[]=body.items.map((i:any)=>{
+   const amount=field(i?.amount,1,20,'opening journal amount');
+   if(!/^\d{1,12}(\.\d{1,2})?$/.test(amount)||!new Prisma.Decimal(amount).gt(0))throw new BadRequestException('Invalid opening amount');
+   return {reviewId:uuid(i?.reviewId),sourceId:uuid(i?.sourceId),amount,valuationReference:requireReference(i?.valuationReference,'valuation reference')};
+  });
+  if(new Set(items.map(i=>i.reviewId)).size!==items.length||new Set(items.map(i=>i.sourceId)).size!==items.length){
+   throw new BadRequestException('Duplicate selected opening review');
+  }
+  const total=items.reduce((n,i)=>n.add(i.amount),new Prisma.Decimal(0));
+  if(typeof body?.expectedTotal!=='string'||!/^\d{1,14}(\.\d{1,2})?$/.test(body.expectedTotal)||!total.eq(body.expectedTotal)){
+   throw new ConflictException('Selected opening total changed; refresh');
+  }
+  await this.transact(async tx=>{
+   await activeLocation(tx,user,locationId);
+   await reauthenticateOwner(tx,user,body);
+  });
+  const results:Row[]=[];
+  for(const item of items){
+   try{
+    const note='[OPENING_BALANCE_RECONCILED] Valuation reference: '+item.valuationReference+
+     '; Reconciliation evidence: '+reference+'; Owner authorization: '+reason;
+    const result=await this.decideReviewInternal(item.reviewId,{decision:'POSTED',note},user,undefined,{
+     ...body,locationId,sourceId:item.sourceId,amount:item.amount,valuationReference:item.valuationReference,reconciliationReference:reference
+    });
+    results.push({reviewId:item.reviewId,sourceId:item.sourceId,status:'POSTED',journalId:result.journalId,replayed:Boolean(result.replayed)});
+   }catch(error){
+    results.push({reviewId:item.reviewId,sourceId:item.sourceId,status:'BLOCKED',message:automationError(error)});
+   }
+  }
+  return {selected:items.length,posted:results.filter(r=>r.status==='POSTED').length,results};
+ }
+
  @Post('accounting/reviews/:id/decision')
  @Roles(...APPROVAL_ROLES)
  async decideAccountingReview(
@@ -2485,7 +2540,7 @@ export class ExpenseManagementController{
   return this.decideReviewInternal(rawId,body,user);
  }
 
- private async decideReviewInternal(rawId:string,body:any,user:Principal,automation?:AutomationContext){
+ private async decideReviewInternal(rawId:string,body:any,user:Principal,automation?:AutomationContext,ownerOpening?:Row){
   requireRole(user,APPROVAL_ROLES);
 
   const reviewId=uuid(rawId);
@@ -2538,6 +2593,20 @@ export class ExpenseManagementController{
    }
 
    const review=reviews[0];
+
+   if(ownerOpening){
+    if(automation||decision!=='POSTED'||review.eventType!=='INVENTORY_OPENING'||
+      review.locationId!==ownerOpening.locationId||review.sourceId!==ownerOpening.sourceId)
+     throw new ConflictException('Opening review scope changed');
+    const rows=await tx.$queryRaw<Row[]>`
+     SELECT amount::text AS amount,"documentReference","evidenceState" FROM "R12AccountingValuationEvidence"
+     WHERE "costEventId"=${review.sourceId}::uuid AND "locationId"=${review.locationId}::uuid AND "eventType"='INVENTORY_OPENING'
+    `;
+    if(rows.length!==1||rows[0].evidenceState!=='EVIDENCE_PRESENT'||
+       !new Prisma.Decimal(rows[0].amount).eq(ownerOpening.amount)||
+       rows[0].documentReference!==ownerOpening.valuationReference)
+     throw new ConflictException('Opening valuation evidence changed; refresh');
+   }
 
    if(automation){
     if(decision!=='POSTED'||review.preparedById!==AUTOMATION_PREPARER_ID)
@@ -2596,7 +2665,7 @@ export class ExpenseManagementController{
 
    }
 
-   if(review.preparedById===user.id){
+   if(review.preparedById===user.id&&!ownerOpening){
 
     throw new ForbiddenException(
      'You cannot approve your own accounting review'
@@ -2652,6 +2721,9 @@ export class ExpenseManagementController{
 
    }
 
+   if(ownerOpening){
+    await recordFinancialOwnerDecision(tx,user,ownerOpening,'OPENING_JOURNAL_POST',reviewId,ownerOpening.reconciliationReference,note);
+   }
    const rows=await tx.$queryRaw<Row[]>`
 
     INSERT INTO "R12AccountingPostingDecision"(
@@ -2686,7 +2758,7 @@ export class ExpenseManagementController{
 
    await audit(
     tx,user,
-    automation?'R22_ACCOUNTING_POLICY_POSTED':'R12_ACCOUNTING_'+decision,
+    ownerOpening?'R22_OWNER_OPENING_JOURNAL_POSTED':automation?'R22_ACCOUNTING_POLICY_POSTED':'R12_ACCOUNTING_'+decision,
     'R12AccountingPostingReview',
     reviewId,
     {
@@ -2695,7 +2767,7 @@ export class ExpenseManagementController{
      sourceId:review.sourceId,
      journalId:result.journalId??null,
      note,
-     postingMode:automation?'OWNER_PREAUTHORIZED_ROUTINE':'MANUAL_INDEPENDENT',
+     postingMode:ownerOpening?'OWNER_DIRECT_OPENING':automation?'OWNER_PREAUTHORIZED_ROUTINE':'MANUAL_INDEPENDENT',
      automationPolicyVersion:automation?.version??null,
      journalPosted:decision==='POSTED'
     }
@@ -2908,7 +2980,10 @@ export class ExpenseManagementController{
    await activeLocation(tx,user,locationId);
 
    if(String(rows[0].preparedById)===user.id){
-    throw new ConflictException('Independent reviewer required');
+    if(decision!=='REVIEWED'||body.ownerConfirmation!=='AUTHORIZE AS OWNER'){
+     throw new ConflictException('Independent review or scoped owner documentary authorization required');
+    }
+    await recordFinancialOwnerDecision(tx,user,body,'DOCUMENT_REVIEW',evidenceId,reference,note);
    }
 
    await tx.$executeRaw`
@@ -3187,6 +3262,8 @@ export class ExpenseManagementController{
     WHERE e."locationId"=${locationId}::uuid
       AND j."status"::text='POSTED'
       AND e."evidenceState"='EVIDENCE_PRESENT'
+      AND (${runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')==='true'} OR
+       (e."eventAt"<r22e_accounting_cutover() AND j."createdAt"<r22e_accounting_cutover()))
 
       AND NOT EXISTS (
 
@@ -3254,6 +3331,8 @@ export class ExpenseManagementController{
     historicalCandidates,
     manualJournals,
 
+    exactHistoricalMatchEnabled:r12AccountingEnabled()&&Boolean(runtimeSetting('R12_ACCOUNTING_CUTOVER_AT')),
+    canOwnerAuthorize:await soleOwner(tx,user),
     completionEnabled:
      runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')==='true',
 
@@ -3278,18 +3357,17 @@ export class ExpenseManagementController{
 
   requireRole(user,['SUPER_ADMIN']);
 
-  if(runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')!=='true'){
-   throw new ConflictException(
-    'Financial completion execution is disabled'
-   );
-  }
-
   const requestId=uuid(body?.requestId);
   const locationId=uuid(body?.locationId);
 
   assertLocation(user,locationId);
 
   const kind=field(body?.kind,3,40,'case type');
+  const scopedMatch=kind==='HISTORICAL_MATCH';
+  if(!scopedMatch){
+   requireRole(user,['SUPER_ADMIN']);
+   if(runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')!=='true')throw new ConflictException('Financial completion execution is disabled');
+  }else if(!r12AccountingEnabled())throw new ConflictException('Accounting posting and approved cutover required');
 
   if(![
    'HISTORICAL_MATCH',
@@ -3410,6 +3488,9 @@ export class ExpenseManagementController{
      );
     }
 
+    if(runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')!=='true'){
+     await assertHistoricalCaseEligible(tx,locationId,sourceType,sourceId,journalId);
+    }
     mapping=r12AccountMap(
      locationId,
      events[0].proposedLines
@@ -3489,12 +3570,6 @@ export class ExpenseManagementController{
 
   requireRole(user,['SUPER_ADMIN']);
 
-  if(runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')!=='true'){
-   throw new ConflictException(
-    'Financial completion execution is disabled'
-   );
-  }
-
   const caseId=uuid(rawId);
 
   const decision=field(
@@ -3532,12 +3607,15 @@ export class ExpenseManagementController{
 
    assertLocation(user,c.locationId);
 
-   if(c.preparedById===user.id){
-    throw new ForbiddenException(
-     'Independent finance decision required'
-    );
-   }
+   if(c.kind!=='HISTORICAL_MATCH'){
+    requireRole(user,['SUPER_ADMIN']);
+    if(runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')!=='true')throw new ConflictException('Financial completion execution is disabled');
+   }else if(!r12AccountingEnabled())throw new ConflictException('Accounting posting and approved cutover required');
 
+   const sameActor=c.preparedById===user.id;
+   if(sameActor&&!(c.kind==='HISTORICAL_MATCH'&&decision==='ACCEPTED'&&body?.ownerConfirmation==='AUTHORIZE AS OWNER')){
+    throw new ForbiddenException('Independent finance review or scoped owner historical authorization required');
+   }
    const prior=await tx.$queryRaw<Row[]>`
 
     SELECT *
@@ -3594,7 +3672,9 @@ export class ExpenseManagementController{
     }
 
     if(c.kind==='HISTORICAL_MATCH'){
-
+     if(runtimeSetting('R12_FINANCE_COMPLETION_ENABLED')!=='true'||sameActor){
+      await assertHistoricalCaseEligible(tx,c.locationId,c.sourceType,c.sourceId,c.candidateJournalId);
+     }
      const events=await tx.$queryRaw<Row[]>`
 
       SELECT *
@@ -3627,6 +3707,9 @@ export class ExpenseManagementController{
 
    }
 
+   if(sameActor){
+    await recordFinancialOwnerDecision(tx,user,body,'HISTORICAL_MATCH',caseId,reference,note);
+   }
    const rows=await tx.$queryRaw<Row[]>`
 
     INSERT INTO "R12FinanceCompletionDecision"(

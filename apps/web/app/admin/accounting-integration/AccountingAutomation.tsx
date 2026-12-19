@@ -20,6 +20,7 @@ async function request(path:string,body?:Row){
 export default function AccountingAutomation({locationId,from,until,loaded,onRefresh}:Props){
  const [status,setStatus]=useState<Row|null>(null);
  const [mode,setMode]=useState<Mode>('OFF');
+ const [expanded,setExpanded]=useState(false);
  const [limit,setLimit]=useState('100000');
  const [password,setPassword]=useState('');
  const [reason,setReason]=useState('');
@@ -33,7 +34,7 @@ export default function AccountingAutomation({locationId,from,until,loaded,onRef
   try{
    const next=await request('status');
    setStatus(next);
-   if(initialize){setMode(next.mode);setLimit(String(next.maxPkr));}
+   if(initialize){setMode(next.mode);setLimit(String(next.maxPkr));setExpanded(Boolean(next.expandedInventory));}
    setError('');
   }catch(e){setError(e instanceof Error?e.message:'Could not read automation status');}
  }
@@ -42,11 +43,11 @@ export default function AccountingAutomation({locationId,from,until,loaded,onRef
  async function save(){
   if(!status||!password||reason.trim().length<10)return;
   if(!window.confirm(mode==='ROUTINE_POSTING'?
-   'Authorize future eligible retail and wholesale sales and COGS journals automatically within this limit? Sensitive or historical events still require independent review.':
+   'Authorize future eligible routine journals selected in this policy automatically within this limit? Sensitive or historical events still require independent review.':
    'Confirm this accounting automation policy change?'))return;
   setBusy(true);setError('');setNotice('');
   try{
-   await request('configure',{mode,maxPkr:Number(limit),expectedVersion:status.version,
+   await request('configure',{mode,expandedInventory:expanded,maxPkr:Number(limit),expectedVersion:status.version,
     ownerConfirmation:'AUTHORIZE AS OWNER',ownerPassword:password,ownerReason:reason.trim()});
    setNotice('Policy authorized. Background preparation follows the active accounting cutover.');
    setEditing(false);setReason('');await refresh(true);
@@ -74,18 +75,20 @@ export default function AccountingAutomation({locationId,from,until,loaded,onRef
     <strong>{status?status.pauseReason?'Paused — reauthorization required':status.mode==='OFF'?'Off':status.mode==='DRAFTS'?'Automatic drafts':'Automatic drafts and controlled routine posting':'Loading policy…'}</strong></div>
    <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
     <button type="button" disabled={busy} onClick={()=>void refresh()}>Refresh status</button>
-    {status?.canConfigure&&<button type="button" disabled={busy} onClick={()=>{setEditing(!editing);setPassword('');setReason('');setMode(status.mode);setLimit(String(status.maxPkr));}}>{editing?'Cancel':'Configure automation'}</button>}
+    {status?.canConfigure&&<button type="button" disabled={busy} onClick={()=>{setEditing(!editing);setPassword('');setReason('');setMode(status.mode);setLimit(String(status.maxPkr));setExpanded(Boolean(status.expandedInventory));}}>{editing?'Cancel':'Configure automation'}</button>}
    </div>
   </div>
   <p>Eligible economic events are checked every 30 seconds while the API is running. Drafts use the existing account mappings; sensitive transactions, historical evidence and blocked journals remain in review.</p>
   <p><a href="/admin/system-configuration">Account mappings and activation</a>{' · '}<a href="/admin/financial-cutover">Opening balances and cutover</a>{' · '}<a href="/admin/financial-statements">Posted financial statements</a></p>
+  {status?.expandedInventory&&<p>Expanded routine inventory policy enabled.</p>}
   {status?.pauseReason&&<p role="alert" style={{color:'#92400e'}}>{status.pauseReason}</p>}
   {editing&&status?.canConfigure&&<div style={{padding:16,background:'#f8fafc',borderRadius:8,display:'grid',gap:10}}>
    <label>Execution policy <select value={mode} disabled={busy} onChange={e=>setMode(e.target.value as Mode)}>
     <option value="OFF">Off</option><option value="DRAFTS">Prepare drafts automatically</option><option value="ROUTINE_POSTING">Prepare drafts and auto-post approved routine events</option>
    </select></label>
    <label>Maximum automatic journal amount (PKR) <input type="number" min={1} max={1000000} step={1} value={limit} onChange={e=>setLimit(e.target.value)} disabled={busy}/></label>
-   <small>Only future simple retail/wholesale revenue and COGS are eligible for automatic posting. Sales involving exchange credits, the authorizing owner’s own transactions, missing classifications, payments, returns, opening valuations, adjustments and payroll are excluded from auto-posting. Payroll stays in its dedicated controlled workflow.</small>
+   <small>Future simple retail/wholesale revenue and COGS are eligible for automatic posting. Optional inventory and supplier receipt/invoice journals must match exact two-line account patterns. Sales involving exchange credits, the authorizing owner’s own transactions, missing classifications, payments, returns, opening valuations, adjustments and payroll are excluded from auto-posting. Payroll stays in its dedicated controlled workflow.</small>
+   {mode==='ROUTINE_POSTING'&&<label><input type="checkbox" checked={expanded} disabled={busy} onChange={e=>setExpanded(e.target.checked)}/> Also authorize eligible inventory dispatch/receipt and simple procurement receipt/invoice journals</label>}
    <label>Authorization reason <textarea value={reason} maxLength={500} onChange={e=>setReason(e.target.value)} disabled={busy}/></label>
    <label>Owner password <input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} disabled={busy}/></label>
    <button type="button" disabled={busy||!password||reason.trim().length<10||!Number.isInteger(Number(limit))||Number(limit)<1||Number(limit)>1000000} onClick={()=>void save()}>Authorize policy</button>
@@ -97,7 +100,7 @@ export default function AccountingAutomation({locationId,from,until,loaded,onRef
    <p>Selected period: {opening.length} loaded opening events · {prepared} awaiting independent review · {posted} posted · {opening.length-prepared-posted} not prepared.</p>
    {opening.length>0&&<details><summary>Opening event breakdown</summary>
     <ul>{opening.map((r:Row,i:number)=><li key={i}>{r.reference||r.sourceId} · PKR {String(r.amount??'—')} · {r.postingStatus} · {r.readinessStatus}</li>)}</ul>
-    <p>Existing pending opening reviews still need a finance approver who was not involved in the opening valuation or review preparation.</p>
+    <p>Open Financial Cutover to reconcile and explicitly authorize pending opening journals as the sole owner. Independent approval remains available where applicable.</p>
    </details>}
    <button type="button" disabled={busy||!status||status.mode==='OFF'||Boolean(status.pauseReason)||!locationId} onClick={()=>void recover()}>{busy?'Processing…':'Prepare missing reviews for selected period'}</button>
    <p style={{fontSize:13,color:'#475569'}}>Processes up to six eligible events per request. The background worker continues current-month processing. This action never posts opening balances or duplicates/reopens existing reviews.</p>

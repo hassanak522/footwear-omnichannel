@@ -14,7 +14,7 @@ const ATTEMPT='AccountingAutomationAttempt';
 const logger=new Logger('AccountingAutomation');
 type Row=Record<string,any>;
 type Mode='OFF'|'DRAFTS'|'ROUTINE_POSTING';
-type Policy={mode:Mode;ownerId:string;ownerUpdatedAt:string;runtimeVersion:number;authorizedAt:string;reason:string;maxPkr:number};
+type Policy={mode:Mode;ownerId:string;ownerUpdatedAt:string;runtimeVersion:number;authorizedAt:string;reason:string;maxPkr:number;expandedInventory?:boolean};
 export type AutomationContext={policy:Policy;version:number;runtimeVersion:number;recovery:boolean;requestedBy?:string};
 type Callback=(body:Row,actor:Principal,context:AutomationContext)=>Promise<Row>;
 type Decision=(id:string,body:Row,actor:Principal,context:AutomationContext)=>Promise<Row>;
@@ -26,12 +26,23 @@ const SIMPLE:Record<string,Record<string,string>>={
  WHOLESALE_COGS:{COST_OF_GOODS_SOLD:'COGS',INVENTORY:'ASSET'}
 };
 
+const INVENTORY_ROUTINE:Record<string,Record<string,string>>={
+ PROCUREMENT_RECEIPT:{INVENTORY:'ASSET',GOODS_RECEIVED_NOT_INVOICED:'LIABILITY'},
+ PROCUREMENT_INVOICE:{GOODS_RECEIVED_NOT_INVOICED:'LIABILITY',ACCOUNTS_PAYABLE:'LIABILITY'},
+ TRANSFER_DISPATCH:{INVENTORY_IN_TRANSIT:'ASSET',INVENTORY:'ASSET'},
+ TRANSFER_RECEIPT:{INVENTORY:'ASSET',INVENTORY_IN_TRANSIT:'ASSET'}
+};
+const INVENTORY_DEBITS:Record<string,string>={
+ PROCUREMENT_RECEIPT:'INVENTORY',PROCUREMENT_INVOICE:'GOODS_RECEIVED_NOT_INVOICED',
+ TRANSFER_DISPATCH:'INVENTORY_IN_TRANSIT',TRANSFER_RECEIPT:'INVENTORY'
+};
+
 function policyOf(value:unknown):Policy{
  const p=value as Policy;
  if(!p||!['OFF','DRAFTS','ROUTINE_POSTING'].includes(p.mode)||
     typeof p.ownerId!=='string'||typeof p.ownerUpdatedAt!=='string'||
     !Number.isInteger(p.runtimeVersion)||!Number.isFinite(Date.parse(p.authorizedAt))||
-    typeof p.reason!=='string'||!Number.isInteger(p.maxPkr)||p.maxPkr<1||p.maxPkr>1000000){
+    typeof p.reason!=='string'||(p.expandedInventory!==undefined&&typeof p.expandedInventory!=='boolean')||!Number.isInteger(p.maxPkr)||p.maxPkr<1||p.maxPkr>1000000){
   throw new ConflictException('Accounting automation policy is invalid');
  }
  return p;
@@ -52,7 +63,8 @@ export function automationError(error:unknown):string{
 
 export function routineEligible(event:Row,context:AutomationContext):boolean{
  const p=context.policy;
- if(context.recovery||p.mode!=='ROUTINE_POSTING'||!SIMPLE[event.eventType]||
+ const rules=SIMPLE[event.eventType]??(p.expandedInventory?INVENTORY_ROUTINE[event.eventType]:undefined);
+ if(context.recovery||p.mode!=='ROUTINE_POSTING'||!rules||
     event.actorId===p.ownerId||!event.actorId||
     new Date(event.eventAt).getTime()<Date.parse(p.authorizedAt)||
     event.evidenceState!=='EVIDENCE_PRESENT'||event.periodLocked||
@@ -62,7 +74,6 @@ export function routineEligible(event:Row,context:AutomationContext):boolean{
   if(!amount.gt(0)||amount.gt(p.maxPkr))return false;
   const maps=JSON.parse(runtimeSetting('R12_ACCOUNTING_ACCOUNT_MAP')??'{}');
   const classes=JSON.parse(runtimeSetting('R12_STATEMENT_ACCOUNT_CLASS_MAP')??'{}');
-  const rules=SIMPLE[event.eventType];
   const lines:Row[]=event.proposedLines;
   if(!Array.isArray(lines)||lines.length<2)return false;
   const roles=new Set(lines.map(l=>String(l.accountRole)));
@@ -76,7 +87,7 @@ export function routineEligible(event:Row,context:AutomationContext):boolean{
    const code=maps[event.locationId]?.[role];
    const debit=new Prisma.Decimal(String(l.debit));
    const credit=new Prisma.Decimal(String(l.credit));
-   const isDebit=role!=='RETAIL_SALES'&&role!=='WHOLESALE_SALES'&&role!=='INVENTORY';
+   const isDebit=INVENTORY_DEBITS[event.eventType]?role===INVENTORY_DEBITS[event.eventType]:role!=='RETAIL_SALES'&&role!=='WHOLESALE_SALES'&&role!=='INVENTORY';
    return Boolean(code)&&classes[code]===rules[role]&&
     (isDebit?debit.gt(0)&&credit.eq(0):credit.gt(0)&&debit.eq(0));
   });
@@ -164,7 +175,7 @@ export class AccountingAutomation{
    }
    const owner=await tx.user.findUniqueOrThrow({where:{id:user.id}});
    const policy:Policy={mode,ownerId:owner.id,ownerUpdatedAt:owner.updatedAt.toISOString(),runtimeVersion:runtime.version,
-    authorizedAt:new Date().toISOString(),reason,maxPkr};
+    authorizedAt:new Date().toISOString(),reason,maxPkr,expandedInventory:mode==='ROUTINE_POSTING'&&body.expandedInventory===true};
    if(mode!=='OFF')await currentOwner(tx,policy);
    const value=policy as unknown as Prisma.InputJsonObject;
    const saved=old?await tx.enterprisePolicy.update({where:{id:old.id},data:{value,updatedById:user.id,version:{increment:1}}}):
@@ -194,7 +205,7 @@ export class AccountingAutomation{
   }
   return {version:row?.version??0,mode:policy?.mode??'OFF',maxPkr:policy?.maxPkr??100000,
    authorizedAt:policy?.authorizedAt??null,pauseReason,canConfigure:await soleOwner(this.db,user),
-   routineTypes:Object.keys(SIMPLE),history:visible};
+   expandedInventory:policy?.expandedInventory===true,routineTypes:[...Object.keys(SIMPLE),...(policy?.expandedInventory?Object.keys(INVENTORY_ROUTINE):[])],history:visible};
  }
 
  async recover(body:Row,user:Principal){
@@ -245,7 +256,7 @@ export class AccountingAutomation{
       AND (
        NOT EXISTS (SELECT 1 FROM "R12AccountingReviewRegister" r WHERE r."locationId"=e."locationId" AND r."eventType"=e."eventType" AND r."sourceId"=e."sourceId")
        OR (${!recovery&&policy.mode==='ROUTINE_POSTING'} AND e."eventAt">=${new Date(policy.authorizedAt)}
-        AND e."eventType" IN ('RETAIL_REVENUE','RETAIL_COGS','WHOLESALE_INVOICE','WHOLESALE_COGS')
+        AND (e."eventType" IN ('RETAIL_REVENUE','RETAIL_COGS','WHOLESALE_INVOICE','WHOLESALE_COGS') OR (${policy.expandedInventory===true} AND e."eventType" IN ('PROCUREMENT_RECEIPT','PROCUREMENT_INVOICE','TRANSFER_DISPATCH','TRANSFER_RECEIPT')))
         AND e."actorId"<>${policy.ownerId}::uuid AND e."amount"<=${policy.maxPkr}
         AND EXISTS (SELECT 1 FROM "R12AccountingReviewRegister" r WHERE r."locationId"=e."locationId" AND r."eventType"=e."eventType" AND r."sourceId"=e."sourceId" AND r."status"='PENDING' AND r."preparedById"=${AUTOMATION_PREPARER_ID}::uuid))
       )

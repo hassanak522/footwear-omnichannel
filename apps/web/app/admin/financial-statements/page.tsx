@@ -379,7 +379,7 @@ function FinanceCompletionWorkspace({
 
  const [register,setRegister]=useState<Row|null>(null);
 
- const [kind,setKind]=useState('ACCOUNTING_EXCEPTION');
+ const [kind,setKind]=useState('HISTORICAL_MATCH');
 
  const [sourceType,setSourceType]=useState('');
  const [sourceId,setSourceId]=useState('');
@@ -389,6 +389,8 @@ function FinanceCompletionWorkspace({
  const [note,setNote]=useState('');
 
  const [decisionNote,setDecisionNote]=useState('');
+ const [ownerPassword,setOwnerPassword]=useState('');
+ const [ownerReason,setOwnerReason]=useState('');
  const [decisionReference,setDecisionReference]=useState('');
 
  const [requestId,setRequestId]=useState('');
@@ -588,13 +590,16 @@ function FinanceCompletionWorkspace({
    {
     decision,
     note:decisionNote.trim(),
-    documentReference:decisionReference.trim()
+    documentReference:decisionReference.trim(),
+    ...(c.preparedById===session.actorId&&c.kind==='HISTORICAL_MATCH'&&decision==='ACCEPTED'?{ownerConfirmation:'AUTHORIZE AS OWNER',ownerPassword,ownerReason:ownerReason.trim()}:{})
    }
 
   );
 
   setDecisionNote('');
   setDecisionReference('');
+  setOwnerPassword('');
+  setOwnerReason('');
 
   setNotice(
 
@@ -611,6 +616,9 @@ function FinanceCompletionWorkspace({
  }
 
  const enabled=Boolean(register?.completionEnabled);
+ const exactMatchEnabled=Boolean(register?.exactHistoricalMatchEnabled);
+ const canExecute=(caseKind:string)=>enabled||(caseKind==='HISTORICAL_MATCH'&&exactMatchEnabled);
+ const canOwnerDecide=(c:Row)=>c.kind==='HISTORICAL_MATCH'&&c.preparedById===session.actorId&&Boolean(register?.canOwnerAuthorize)&&exactMatchEnabled;
 
  const requiresSource=
 
@@ -708,7 +716,7 @@ function FinanceCompletionWorkspace({
 
    Financial completion execution:
 
-   {' '}{enabled?'Enabled':'Disabled'}
+   {' '}{enabled?'Enabled':'Disabled'} · Exact pre-cutover matching: {exactMatchEnabled?'Available':'Unavailable'}
 
   </p>
 
@@ -1078,7 +1086,7 @@ function FinanceCompletionWorkspace({
 
     busy||
 
-    !enabled||
+    !canExecute(kind)||
 
     !validPreparation
 
@@ -1092,7 +1100,8 @@ function FinanceCompletionWorkspace({
 
   </button>
 
-  <h3>Independent finance review</h3>
+  <h3>Finance evidence review</h3>
+  {register?.canOwnerAuthorize&&<div style={grid}><label>Owner reason for exact historical match<input style={input} maxLength={500} value={ownerReason} onChange={e=>setOwnerReason(e.target.value)} disabled={busy}/></label><label>Owner password<input style={input} type="password" autoComplete="current-password" value={ownerPassword} onChange={e=>setOwnerPassword(e.target.value)} disabled={busy}/></label></div>}
 
   <div style={grid}>
 
@@ -1254,7 +1263,7 @@ function FinanceCompletionWorkspace({
 
     {c.status==='PENDING'&&
 
-     c.preparedById===session.actorId&&
+     c.preparedById===session.actorId&&!canOwnerDecide(c)&&
 
      <p>Awaiting independent finance approval.</p>
 
@@ -1262,7 +1271,7 @@ function FinanceCompletionWorkspace({
 
     {c.status==='PENDING'&&
 
-     c.preparedById!==session.actorId&&<>
+     (c.preparedById!==session.actorId||canOwnerDecide(c))&&<>
 
       <button
 
@@ -1272,7 +1281,8 @@ function FinanceCompletionWorkspace({
 
         busy||
 
-        !enabled||
+        !canExecute(c.kind)||
+        (canOwnerDecide(c)&&(!ownerPassword||ownerReason.trim().length<10))||
 
         (
 
@@ -1310,7 +1320,7 @@ function FinanceCompletionWorkspace({
 
         busy||
 
-        !enabled||
+        !canExecute(c.kind)||c.preparedById===session.actorId||
 
         decisionNote.trim().length<20||
 
