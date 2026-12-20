@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 
 import {Prisma} from '@prisma/client';
+import {isDeepStrictEqual} from 'node:util';
 import {randomUUID} from 'node:crypto';
 import {Db} from './db';
 import {procurementPlanningContext,validateProcurementProposal} from './procurement-planning';
@@ -835,8 +836,7 @@ export class ProcurementController {
     const previousPlan=await readCartonPlan(tx,previous.id);
 
     if(
-     JSON.stringify(previousPlan?.input??null)!==
-     JSON.stringify(cartonInput)
+     !isDeepStrictEqual(previousPlan?.input??null,cartonInput)
     ){
      throw new ConflictException(
       'Request identity reused with a different carton plan'

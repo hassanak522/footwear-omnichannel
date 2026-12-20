@@ -4,6 +4,7 @@ import {
 } from '@nestjs/common';
 
 import {Prisma} from '@prisma/client';
+import {isDeepStrictEqual} from 'node:util';
 
 import {
  buildCartonPlan,
@@ -188,8 +189,7 @@ export async function sameWholesalePacking(
 ){
  const prior=await readWholesalePacking(db,orderId);
 
- return JSON.stringify(prior?.request??null)===
-  JSON.stringify(request);
+ return isDeepStrictEqual(prior?.request??null,request);
 }
 
 export async function prepareWholesalePacking(
