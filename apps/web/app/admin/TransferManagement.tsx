@@ -1,5 +1,7 @@
 'use client';
 
+import {readRegisterPages} from '../register-pages';
+
 
 import {
  RecordFocusBanner
@@ -393,7 +395,7 @@ export default function TransferManagement({
 
   const load = useCallback(async () => {
     const [t, l, p] = await Promise.all([
-      request(operationsOnly?'/transfers?view=OPEN':'/transfers'),
+      readRegisterPages(request,operationsOnly?'/transfers?view=OPEN':'/transfers',200),
       request('/inventory/transfer-counterparties'),
       request('/catalog/products'),
     ]);

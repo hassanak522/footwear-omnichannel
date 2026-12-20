@@ -385,7 +385,18 @@ export class InventoryController {
     include:{variant:true,location:true}
    });
 
-   return enrichRetailBalances(tx,rows);
+   const enriched=await enrichRetailBalances(tx,rows);
+
+   if(u.roles.some(role=>
+    role==='CASHIER'||role==='BRANCH_MANAGER'
+   )){
+    return enriched.map(row=>({
+     ...row,
+     variant:{...row.variant,cost:null}
+    }));
+   }
+
+   return enriched;
 
   },{
    isolationLevel:

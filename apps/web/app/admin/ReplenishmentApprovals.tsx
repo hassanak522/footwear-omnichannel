@@ -1,4 +1,5 @@
 'use client';
+import {readRegisterPages} from '../register-pages';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -78,7 +79,7 @@ export default function ReplenishmentApprovals() {
     try {
       const [transferData,locationData,productData] =
         await Promise.all([
-          request('/transfers'),
+          readRegisterPages(request,'/transfers',200),
           request('/inventory/locations'),
           request('/catalog/products')
         ]);

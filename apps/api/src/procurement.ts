@@ -1,3 +1,4 @@
+import { registerCursor } from './register-cursor';
 import {
  BadRequestException,
  ConflictException,
@@ -289,6 +290,7 @@ export class ProcurementController {
  @Get('session')
  session(@CurrentUser() user:Principal){
   return {
+   actorId:user.id,
    roles:user.roles,
    locations:user.locations,
    canManageCommercial:has(user,COMMERCIAL_ROLES),
@@ -730,7 +732,7 @@ export class ProcurementController {
  // ==========================================================
 
  @Get('requisitions')
- async requisitions(@CurrentUser() user:Principal){
+ async requisitions(@CurrentUser() user:Principal,@Query('after') after?:string){
   const rows=await this.db.procurementRequisition.findMany({
    where:this.scope(user),
    include:{
@@ -744,7 +746,8 @@ export class ProcurementController {
     lines:true,
     approvals:true
    },
-   orderBy:{createdAt:'desc'},
+   orderBy:[{createdAt:'desc'},{id:'desc'}],
+   ...registerCursor(after),
    take:200
   });
 
@@ -1090,6 +1093,81 @@ export class ProcurementController {
    );
 
    return result;
+  });
+ }
+
+
+ @Post('requisitions/:id/cancel')
+ async cancelRequisition(
+  @Param('id') rawId:string,
+  @Body() body:any,
+  @CurrentUser() user:Principal
+ ){
+  const id=uuid(rawId);
+  const version=integer(body.expectedVersion,0,2147483646);
+  const reason=str(body.reason,5,500);
+
+  return this.transact(async tx=>{
+
+   await lock(tx,'procurement-requisition:'+id);
+   await lock(tx,'procurement-convert:'+id);
+
+   const req=await tx.procurementRequisition.findUnique({
+    where:{id}
+   });
+
+   if(!req){
+    throw new NotFoundException('Requisition not found');
+   }
+
+   this.access(user,req.requestingLocationId);
+
+   const hq=user.roles.includes('SUPER_ADMIN');
+
+   if(!hq&&req.requestedById!==user.id){
+    throw new ForbiddenException('Requester or HQ required');
+   }
+
+   const allowed=hq
+    ?['DRAFT','SUBMITTED','MANAGER_APPROVED','APPROVED']
+    :['DRAFT','SUBMITTED'];
+
+   if(
+    req.purchaseOrderId||
+    req.version!==version||
+    !allowed.includes(req.status)
+   ){
+    throw new ConflictException(
+     'Requisition cannot be cancelled in its current state'
+    );
+   }
+
+   const changed=await tx.procurementRequisition.updateMany({
+    where:{id,version,status:req.status,purchaseOrderId:null},
+    data:{
+     status:'CANCELLED',
+     version:{increment:1}
+    }
+   });
+
+   if(changed.count!==1){
+    throw new ConflictException('Requisition changed; refresh');
+   }
+
+   await audit(
+    tx,user,
+    'PROCUREMENT_REQUISITION_CANCELLED',
+    'ProcurementRequisition',id,{
+     reason,
+     previousStatus:req.status,
+     previousVersion:version,
+     status:'CANCELLED'
+    }
+   );
+
+   return tx.procurementRequisition.findUniqueOrThrow({
+    where:{id}
+   });
   });
  }
 

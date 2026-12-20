@@ -84,7 +84,8 @@ export default function PerformanceWorkspace({
    Accept:'application/json'
   };
 
-  if(token)headers.Authorization='Bearer '+token;
+  if(employeeMode)headers['X-Walkify-Employee']='1';
+  else if(token)headers.Authorization='Bearer '+token;
 
   if(body!==undefined){
    headers['Content-Type']='application/json';
@@ -114,7 +115,7 @@ export default function PerformanceWorkspace({
 
   return payload;
 
- },[token]);
+ },[token,employeeMode]);
 
  useEffect(()=>{
 

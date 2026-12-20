@@ -5,11 +5,40 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 type RequestFn=(path:string,method?:string,body?:unknown)=>Promise<any>;
 type Variant={id:string;sku:string;barcode:string;size:string;color:string;productId:string;productTitle:string;itemClass:string};
 type Template={id:string;name:string;code:string;version:number;productId:string;lines:{variantId:string;quantity:number}[]};
-type Context={destination:{name:string};sources:{id:string;name:string;type:string}[];variants:Variant[];templates:Template[];canReview:boolean};
+type Context={actorId:string;destination:{name:string};sources:{id:string;name:string;type:string}[];variants:Variant[];templates:Template[];canReview:boolean};
 type Loose={variantId:string;quantity:number};
 type Group=
  |{kind:'TEMPLATE';assortmentId:string;expectedVersion:number;packQuantity:number;name:string;lines:{variantId:string;quantityPerCarton:number}[]}
  |{kind:'CUSTOM';productId:string;name:string;packQuantity:number;lines:{variantId:string;quantityPerCarton:number}[]};
+type Attempt={
+ requestId:string;
+ body:Record<string,unknown>
+};
+
+function storedAttempt(
+ key:string,destination:string
+):Attempt|null{
+
+ const raw=localStorage.getItem(key);
+ if(!raw)return null;
+
+ const value=JSON.parse(raw);
+
+ if(
+  !value||
+  typeof value.requestId!=='string'||
+  value.body?.requestId!==value.requestId||
+  value.body?.destinationId!==destination||
+  !Array.isArray(value.body.items)
+ ){
+  throw new Error(
+   'Stored stock request is invalid; contact HQ before resubmitting.'
+  );
+ }
+
+ return value;
+}
+
 type History={drafts:any[];transfers:any[];hasMore:boolean};
 const box:React.CSSProperties={border:'1px solid var(--border,#d1d5db)',borderRadius:10,padding:14,marginBottom:12};
 const flex:React.CSSProperties={display:'flex',gap:10,flexWrap:'wrap',alignItems:'end'};
@@ -33,7 +62,8 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
  const [templateId,setTemplateId]=useState(''),[packs,setPacks]=useState(1);
  const [customName,setCustomName]=useState(''),[customProduct,setCustomProduct]=useState(''),[customVariant,setCustomVariant]=useState(''),[customQty,setCustomQty]=useState(1),[customPacks,setCustomPacks]=useState(1),[customLines,setCustomLines]=useState<{variantId:string;quantityPerCarton:number}[]>([]);
  const [note,setNote]=useState(''),[reason,setReason]=useState(''),[reviewId,setReviewId]=useState('');
- const [attempt,setAttempt]=useState<{requestId:string;body:Record<string,unknown>}|null>(null);
+ const [attempt,setAttempt]=useState<Attempt|null>(null);
+ const [storageKey,setStorageKey]=useState('');
  const [task,setTask]=useState<'CREATE'|'REVIEW'|'HISTORY'>('CREATE');
  const map=useMemo(()=>new Map((context?.variants||[]).map(v=>[v.id,v])),[context]);
  const visible=useMemo(()=>{
@@ -62,7 +92,28 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
   try{
    if(loadCatalog){
     const result=await api.current('/transfers/branch-request-context?locationId='+encodeURIComponent(locationId));
-    if(alive.current)setContext(result);
+    if(alive.current){
+
+     if(typeof result.actorId!=='string'||!result.actorId){
+      throw new Error(
+       'Request recovery requires authenticated actor context.'
+      );
+     }
+
+     const key=
+      'walkify:branch-request:r29:'+
+      result.actorId+':'+
+      locationId+':'+
+      (deviceId||'portal');
+
+     const pending=storedAttempt(key,locationId);
+
+     setStorageKey(key);
+     setAttempt(pending);
+     setContext(result);
+
+     if(pending)setTask('CREATE');
+    }
    }
    await loadHistory(page);
   }catch(e:any){if(alive.current)setError(e.message||String(e));}
@@ -105,7 +156,23 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
   setCustomName('');setCustomLines([]);setCustomProduct('');setCustomPacks(1);setCustomVariant('');setCustomQty(1);setError('');
  }
  async function submit(){
-  if(lock.current||!online||!context)return;
+  if(lock.current||!online||!context||!storageKey)return;
+
+  try{
+   const pending=storedAttempt(storageKey,locationId);
+
+   if(pending&&pending.requestId!==attempt?.requestId){
+    setAttempt(pending);
+    setError(
+     'Recovered previous request. Retry that request before creating another.'
+    );
+    return;
+   }
+
+  }catch(e:any){
+   setError(e.message||String(e));
+   return;
+  }
   if(!attempt&&(!valid||customLines.length>0||!source||source===locationId||(!context.canReview&&(!deviceId||!shiftId)))){setError('Choose a supply location, valid quantities, finish or clear any custom carton and ensure your cashier shift is active if applicable.');return;}
   if(!attempt&&!window.confirm(context.canReview?'Submit this stock request for source-location approval?':'Submit this request to your branch manager for review?'))return;
   const draft=attempt||(()=>{
@@ -114,11 +181,33 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
     ...(deviceId?{deviceId}:{}),...(shiftId?{shiftId}:{}),...(channel==='NON_TRADE'?{stockChannel:'NON_TRADE'}:{}),
     ...(groups.length?{cartonPlan:{groups:groups.map(g=>g.kind==='TEMPLATE'?{kind:g.kind,assortmentId:g.assortmentId,expectedVersion:g.expectedVersion,packQuantity:g.packQuantity}:{kind:g.kind,productId:g.productId,name:g.name,packQuantity:g.packQuantity,lines:g.lines}),loose}}:{})}};
   })();
-  setAttempt(draft);lock.current=true;setBusy(true);setError('');setNotice('');
+  try{
+   localStorage.setItem(storageKey,JSON.stringify(draft));
+  }catch(e){
+   setError(
+    'Cannot safely save request retry evidence. No request submitted.'
+   );
+   return;
+  }
+
+  setAttempt(draft);
+  lock.current=true;
+  setBusy(true);
+  setError('');
+  setNotice('');
   try{
    const result=await api.current('/transfers/branch-request-submit','POST',draft.body);
+   const saved=storedAttempt(storageKey,locationId);
+
+   if(saved?.requestId===draft.requestId){
+    localStorage.removeItem(storageKey);
+   }
+
    if(!alive.current)return;
-   setAttempt(null);clearDraft();setNote('');
+
+   setAttempt(null);
+   clearDraft();
+   setNote('');
    setNotice(result.transferNumber?'Stock request submitted: '+result.transferNumber:'Request recorded for branch-manager review.');
    setTask('HISTORY');
    try{await loadHistory(0);}catch(e:any){setError('Request recorded. History refresh failed: '+e.message);}
@@ -181,9 +270,23 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
      </fieldset>
      <h3>Request summary</h3>{expanded.length>0&&!valid&&<p role="alert">Reduce quantities: up to 500 SKUs, 1,000,000 total units per SKU, and 100,000 loose units per SKU in carton plans.</p>}<p>{groups.reduce((n,g)=>n+g.packQuantity,0)} cartons · {qtyText(loose,'quantity')} individual units · <strong>{total} total units / {expanded.length} SKUs</strong></p>
      <div style={scroll}><table><thead><tr><th>SKU</th><th>Requested units</th></tr></thead><tbody>{expanded.map(l=><tr key={l.variantId}><td>{caption(map.get(l.variantId))}</td><td>{l.quantity}</td></tr>)}</tbody></table></div>
-     {attempt&&<p>Attempt reference: {attempt.requestId}. Keep this workspace open and retry the same request if the response was interrupted.</p>}
+     {attempt&&<p>Attempt reference: {attempt.requestId}. Original request payload saved on this device. Retry uses the original reference and quantities.</p>}
      <div style={flex}><button disabled={busy||!online||(!attempt&&(!valid||customLines.length>0||!source||(!context.canReview&&(!deviceId||!shiftId))))} onClick={()=>void submit()}>{attempt?'Retry same request':context.canReview?'Submit stock request':'Send to branch manager'}</button>
-      {attempt&&<button className="secondary" disabled={busy} onClick={()=>{if(window.confirm('Only abandon this attempt after confirming it was not recorded in history. Abandon?'))setAttempt(null);}}>Abandon attempt</button>}</div>
+      {attempt&&<button className="secondary" disabled={busy} onClick={()=>{if(window.confirm('Only abandon this attempt after confirming it was not recorded in history. Abandon?')){
+       try{
+        const saved=storedAttempt(storageKey,locationId);
+
+        if(saved&&saved.requestId!==attempt.requestId){
+         throw new Error('Another attempt is present. Refresh.');
+        }
+
+        localStorage.removeItem(storageKey);
+        setAttempt(null);
+
+       }catch(e:any){
+        setError(e.message||String(e));
+       }
+      }}}>Abandon attempt</button>}</div>
     </div>
    </>}
    {task==='REVIEW'&&context.canReview&&<div style={box}>

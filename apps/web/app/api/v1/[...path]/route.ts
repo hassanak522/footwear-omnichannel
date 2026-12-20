@@ -67,7 +67,31 @@ function upstreamOrigin() {
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const segments = (await context.params).path;
   if (!segments?.length || (!allowed.has(segments[0]) && !restoredAccess(request.method,segments)) || segments.some(s => !/^[a-zA-Z0-9_-]{1,120}$/.test(s))) return NextResponse.json({ message: 'Not found' }, { status: 404 });
-  const token = request.cookies.get('rs_admin_session')?.value;
+  const employee=request.headers.get('x-walkify-employee')==='1';
+
+  if(employee&&!(segments[0]==='hr'&&(
+   segments[1]==='self-service'||
+   (
+    segments[1]==='performance'&&segments.length===3&&(
+     request.method==='GET'&&segments[2]==='workspace'||
+     request.method==='POST'&&[
+      'acknowledgements',
+      'correction-requests',
+      'correction-acknowledgements'
+     ].includes(segments[2])
+    )
+   )
+  ))){
+   return NextResponse.json({
+    message:'Employee route unavailable'
+   },{status:403});
+  }
+
+  const cookie=employee
+   ?'rs_employee_session'
+   :'rs_admin_session';
+
+  const token=request.cookies.get(cookie)?.value;
   if (!token) return NextResponse.json({ message: 'Sign in to Walkify' }, { status: 401 });
   if (!methods.includes(request.method)) return NextResponse.json({ message: 'Method not allowed' }, { status: 405 });
   if (request.method !== 'GET') {
@@ -103,7 +127,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
       clearTimeout(timeout);
     }
     const response = new NextResponse(text, { status: upstream.status, headers: { 'Content-Type': upstream.headers.get('content-type')?.startsWith('application/json') ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
-    if (upstream.status === 401) response.cookies.set('rs_admin_session', '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/', maxAge: 0 });
+    if (upstream.status === 401) response.cookies.set(cookie, '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/', maxAge: 0 });
     return response;
   } catch (error) {
     const timedOut =

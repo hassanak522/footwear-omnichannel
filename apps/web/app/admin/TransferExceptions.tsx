@@ -1,4 +1,5 @@
 'use client';
+import {readRegisterPages} from '../register-pages';
 
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 
@@ -90,7 +91,7 @@ export default function TransferExceptions() {
 
     try {
       const [ts,ls,ps] = await Promise.all([
-        api('/transfers'),
+        readRegisterPages(api,'/transfers',200),
         api('/inventory/locations'),
         api('/catalog/products')
       ]);

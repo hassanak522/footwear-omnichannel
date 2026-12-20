@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
  BadRequestException,
  ConflictException,
@@ -173,8 +174,7 @@ export async function prepareSettlementCreditAllocation(
    latest.preparedById===actorId&&
    latest.calculationDigest===verification.calculationDigest&&
    String(latest.amountPaisa)===total.toString()&&
-   JSON.stringify(latest.allocations)===
-    JSON.stringify(allocations)
+   isDeepStrictEqual(latest.allocations,allocations)
   ){
    return {
     allocation:latest,

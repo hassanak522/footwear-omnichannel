@@ -1,5 +1,7 @@
 'use client';
 
+import {readRegisterPages} from '../register-pages';
+
 import {WorkflowTabs} from '../admin/WorkflowNavigation';
 
 import {useEffect,useState} from 'react';
@@ -2478,8 +2480,14 @@ export default function WholesalePage(){
 
  async function loadOrders(){
 
-  setOrders(await api(
-   'orders?'+new URLSearchParams({warehouseId})
+  if(!warehouseId){
+   throw new Error('Select a warehouse');
+  }
+
+  setOrders(await readRegisterPages(
+   api,
+   'orders?'+new URLSearchParams({warehouseId}),
+   200
   ));
 
  }
@@ -2746,8 +2754,10 @@ export default function WholesalePage(){
      <select
       style={input}
       value={warehouseId}
+      disabled={busy}
       onChange={e=>{
        setWarehouseId(e.target.value);
+       setOrderPage(0);
        setCatalog([]);
        setOrders([]);
        setDraft(emptyWholesaleDraft());

@@ -132,7 +132,7 @@ export default function EmployeePortal(){
    cache:'no-store',
    headers:{
     'Content-Type':'application/json',
-    Authorization:`Bearer ${token}`,
+    'X-Walkify-Employee':'1',
     ...options.headers
    }
   });
@@ -285,7 +285,7 @@ export default function EmployeePortal(){
 
   try{
 
-   const response=await fetch('/api/v1/auth/login',{
+   const response=await fetch('/api/employee-session',{
     method:'POST',
     cache:'no-store',
     headers:{'Content-Type':'application/json'},
@@ -299,39 +299,17 @@ export default function EmployeePortal(){
 
    if(
     !response.ok||
-    typeof result?.accessToken!=='string'||
-    !result.accessToken
+    !result?.authenticated||
+    !result.dashboard?.employee?.id
    ){
-    throw new Error('Unable to sign in with these credentials.');
-   }
-
-   const candidate=result.accessToken;
-
-   const identity=await fetch(
-    '/api/v1/hr/self-service/dashboard',
-    {
-     cache:'no-store',
-     headers:{
-      Authorization:`Bearer ${candidate}`
-     }
-    }
-   );
-
-   if(!identity.ok){
     throw new Error(
-     'This account is not authorized for the employee workspace.'
+     result?.message||'Employee sign-in unavailable'
     );
    }
 
-   const employeeDashboard=await identity.json();
-
-   if(!employeeDashboard?.employee?.id){
-    throw new Error('Employee profile unavailable.');
-   }
-
-   setDashboard(employeeDashboard);
+   setDashboard(result.dashboard);
    setSessionExpiresAt(Date.now()+55*60*1000);
-   setToken(candidate);
+   setToken('employee-session');
    setPassword('');
 
   }catch(error){
@@ -352,9 +330,25 @@ export default function EmployeePortal(){
 
  }
 
- function logout(){
+ async function logout(){
+
+  try{
+   const response=await fetch('/api/employee-session',{
+    method:'DELETE',
+    cache:'no-store'
+   });
+
+   if(!response.ok){
+    throw new Error('Sign-out failed. Retry.');
+   }
+
+  }catch(e){
+   setError(e instanceof Error?e.message:String(e));
+   return;
+  }
 
   setToken('');
+
   setPassword('');
   setEmail('');
   setSessionExpiresAt(0);

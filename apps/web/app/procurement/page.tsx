@@ -1,5 +1,6 @@
 'use client';
 
+import {readRegisterPages} from '../register-pages';
 import {WorkflowTabs,DeferredAction} from '../admin/WorkflowNavigation';
 /* R14D3_OPERATIONAL_CONTROLS */
 
@@ -267,7 +268,7 @@ export default function ProcurementPage(){
    if(commercial&&tab==='Scorecards')
     sources.push({key:'scorecards',apply:value=>setScorecards(value.rows)});
 
-   const values=await Promise.all(sources.map(source=>read(source.key)));
+   const values=await Promise.all(sources.map(source=>source.key==='requisitions'?readRegisterPages(read,source.key,200):read(source.key)));
    if(controller.signal.aborted||activeTab.current!==tab)return;
    sources.forEach((source,i)=>source.apply(values[i]));
    setLoadedTab(tab);
@@ -603,6 +604,44 @@ export default function ProcurementPage(){
            }),
            'Requisition submitted'
           )}>Submit</button>}
+
+        {!r.purchaseOrderId&&
+         (
+          session.roles.includes('SUPER_ADMIN')
+           ?['DRAFT','SUBMITTED','MANAGER_APPROVED','APPROVED']
+             .includes(r.status)
+           :r.requestedById===session.actorId&&
+            ['DRAFT','SUBMITTED'].includes(r.status)
+         )&&
+         <button style={button} disabled={busy}
+          onClick={()=>{
+
+           const reason=window.prompt(
+            'Cancellation / withdrawal reason (5-500 characters)'
+           );
+
+           if(reason===null)return;
+
+           if(
+            reason.trim().length<5||
+            reason.trim().length>500
+           ){
+            setError('Enter a reason of 5-500 characters');
+            return;
+           }
+
+           if(!window.confirm(
+            'Cancel this unconverted requisition?'
+           ))return;
+
+           void run(
+            ()=>api('requisitions/'+r.id+'/cancel',{
+             expectedVersion:r.version,
+             reason:reason.trim()
+            }),
+            'Requisition cancelled'
+           );
+          }}>Cancel / withdraw</button>}
 
         {session.canApprove&&
          ['SUBMITTED','MANAGER_APPROVED'].includes(r.status)&&

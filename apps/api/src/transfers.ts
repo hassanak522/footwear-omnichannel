@@ -1,3 +1,4 @@
+import { registerCursor } from './register-cursor';
 import {buildCartonPlan,parseCartonPlan} from './procurement-cartons';
 import {BranchRequestDto,BranchReviewDto,DraftPayload,Origin,DRAFT,DECISION,draftKey,decisionKey,transferKey,json,manager,branch,lockRequest,readDraft,readDecision,saveDecision,transferPayload,cashierTerminal} from './branch-request-model';
 import {inventoryPosition} from './retail-availability';
@@ -710,7 +711,7 @@ export class TransfersService {
    this.cartonTemplates()
   ]);
   if(variants.length>10000)throw new ConflictException('Branch request catalog exceeds supported size; contact HQ');
-  return {destination,sources,variants:variants.map(v=>({id:v.id,sku:v.sku,barcode:v.barcode,size:v.size,color:v.color,
+  return {actorId:u.id,destination,sources,variants:variants.map(v=>({id:v.id,sku:v.sku,barcode:v.barcode,size:v.size,color:v.color,
    productId:v.productId,productTitle:v.product.title,itemClass:v.product.enterpriseItemClass})),templates,canReview:manager(u)};
  }
  async submitBranchRequest(d:BranchRequestDto,u:Principal){
@@ -806,10 +807,10 @@ export class TransfersService {
   return rows.filter(row=>row.lines.length>0&&row.lines.length<=100&&row.lines.every(line=>line.variant.active&&Number.isSafeInteger(line.quantity)&&line.quantity>0))
    .map(row=>({id:row.id,productId:row.productId,name:row.name,code:row.code,version:row.version,lines:row.lines.map(line=>({variantId:line.variantId,quantity:line.quantity}))}));
  }
- async list(u:Principal,view?:string){
+ async list(u:Principal,view?:string,after?:string){
   const where:Prisma.StockTransferWhereInput=u.roles.includes('SUPER_ADMIN')?{}:{OR:[{sourceId:{in:u.locations}},{destinationId:{in:u.locations}}]};
   if(view==='OPEN')where.status={in:['REQUESTED','APPROVED','PICKING','DISPATCHED','PARTIALLY_RECEIVED']};
-  const rows=await this.db.stockTransfer.findMany({where,include:{items:true},orderBy:[{createdAt:'desc'},{id:'desc'}],take:200});
+  const rows=await this.db.stockTransfer.findMany({where,include:{items:true},orderBy:[{createdAt:'desc'},{id:'desc'}],...registerCursor(after),take:200});
   const evidence=await this.db.auditLog.findMany({where:{entityType:'StockTransfer',entityId:{in:rows.map(t=>t.id)},action:'TRANSFER_NON_TRADE_CREATED'},select:{entityId:true}});
   const operational=new Set(evidence.map(e=>e.entityId));
   return rows.map(t=>({...t,stockChannel:operational.has(t.id)?'NON_TRADE':'RETAIL'}));
@@ -833,7 +834,7 @@ return { ...t, audit, cartonPlan,stockChannel:audit.some(row=>row.action==='TRAN
 export class TransfersController {
  constructor(private svc:TransfersService){}
  @Post() @Roles('SUPER_ADMIN','BRANCH_MANAGER','WAREHOUSE_MANAGER') create(@Body() dto:CreateTransferDto,@CurrentUser() u:Principal){return this.svc.create(dto,u);}
- @Get() @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') list(@CurrentUser() u:Principal,@Query('view') view?:string){return this.svc.list(u,view);}
+ @Get() @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') list(@CurrentUser() u:Principal,@Query('view') view?:string,@Query('after') after?:string){return this.svc.list(u,view,after);}
  @Get('replenishment-planning')
  @Roles('SUPER_ADMIN')
  replenishmentPlanning(

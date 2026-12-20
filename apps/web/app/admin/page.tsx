@@ -1,4 +1,5 @@
 'use client';
+import {readRegisterPages} from '../register-pages';
 
 
 import type {RecordFocus} from './EnterpriseRecordFocus';
@@ -169,7 +170,16 @@ export default function Admin(){
   setWorkspaceLoading(true);setError('');
   try{
    const values=await Promise.all(activePaths.map(async p=>{
-    try{return verifyReadShape(p,await req(p,'GET',undefined,controller.signal));}
+    try{
+    return verifyReadShape(
+     p,
+     p==='/transfers'
+      ?await readRegisterPages(
+       q=>req(q,'GET',undefined,controller.signal),p,200
+      )
+      :await req(p,'GET',undefined,controller.signal)
+    );
+   }
     catch(e){return {error:e instanceof Error?e.message:String(e)};}
    }));
    if(controller.signal.aborted||activeRef.current.key!==workspaceKey)return;

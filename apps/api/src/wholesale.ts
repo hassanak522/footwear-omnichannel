@@ -1,3 +1,4 @@
+import { registerCursor } from './register-cursor';
 import {runtimeSetting} from './runtime-configuration';
 import {
  BadRequestException,
@@ -727,15 +728,24 @@ export class WholesaleController {
 
  @Get('orders')
  orders(
-  @CurrentUser() user:Principal
+  @CurrentUser() user:Principal,
+  @Query('warehouseId') warehouseId?:string,
+  @Query('after') after?:string
  ){
+
+  if(warehouseId!==undefined){
+   uuid(warehouseId);
+   assertLocation(user,warehouseId);
+  }
+
   return this.db.wholesaleOrder.findMany({
-   where:{warehouseId:this.scope(user)},
+   where:{warehouseId:warehouseId??this.scope(user)},
    include:{
     lines:true,
     warehouse:{select:{name:true,code:true}}
    },
-   orderBy:{createdAt:'desc'},
+   orderBy:[{createdAt:'desc'},{id:'desc'}],
+   ...registerCursor(after),
    take:200
   });
  }

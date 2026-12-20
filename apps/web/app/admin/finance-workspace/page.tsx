@@ -89,6 +89,7 @@ type Dialog = {
 };
 
 const money=(value:unknown)=>{
+ if(value===null||value===undefined||value==='')return 'Unavailable';
  const n=Number(value);
  return Number.isFinite(n)
   ?new Intl.NumberFormat('en-PK',{
@@ -597,6 +598,12 @@ export default function FinanceWorkspace(){
  const financeTab=useRef(tab);
  financeTab.current=tab;
 
+ const [recognized,setRecognized]=useState<{
+  documents:string;
+  invalid:string;
+  outstanding:string|null
+ }|null>(null);
+
  const [suppliers,setSuppliers]=
   useState<SupplierReport|null>(null);
 
@@ -702,6 +709,14 @@ export default function FinanceWorkspace(){
   setBusy(true);setErrors({});
 
   const sources:{key:string;url:string;apply:(value:any)=>void}[]=[];
+  if(tab==='overview'||tab==='suppliers'){
+   sources.push({
+    key:'recognized payables',
+    url:'/finance-reconciliation/recognized-payables-summary',
+    apply:setRecognized
+   });
+  }
+
   if(tab==='overview'||tab==='suppliers')sources.push({
    key:'suppliers',url:'/finance-reconciliation/supplier-balances',apply:setSuppliers
   });
@@ -1005,9 +1020,36 @@ export default function FinanceWorkspace(){
   )}
 
   {loadedTab!==tab&&<p role="status">Loading selected financial records...</p>}
+  {loadedTab===tab&&['overview','suppliers'].includes(tab)&&
+   <section className={styles.panel}>
+    <h2>Recognized supplier and landed-cost payables</h2>
+
+    <div className={styles.metrics}>
+     <Metric label="Recognized outstanding"
+      value={money(recognized?.outstanding)}/>
+     <Metric label="Recognized documents"
+      value={recognized?.documents??'Unavailable'}/>
+    </div>
+
+    {recognized&&Number(recognized.invalid)>0&&
+     <p role="alert">
+      Invalid payable evidence; outstanding suppressed.
+     </p>}
+
+    <p>
+     Posted commercial register only. Legacy reviewed
+     invoices below are a separate reporting basis;
+     do not combine balances without reconciliation.
+    </p>
+
+    <a href="/admin/commercial-settlements">
+     Open commercial settlements
+    </a>
+   </section>}
+
   {loadedTab===tab&&tab==='overview'&&<>
 
-   <h2>Supplier financial position</h2>
+   <h2>Legacy reviewed supplier invoices</h2>
 
    {suppliers&&!suppliers.integrityValid&&
     <div className={styles.error}>
@@ -1020,13 +1062,13 @@ export default function FinanceWorkspace(){
      value={money(suppliers?.summary.invoiced)}/>
     <Metric label="Recorded settlements"
      value={money(suppliers?.summary.recordedSettlements)}/>
-    <Metric label="Outstanding liabilities"
+    <Metric label="Legacy outstanding invoices"
      value={money(suppliers?.summary.outstanding)}/>
     <Metric label="Pending payment requests"
      value={money(suppliers?.summary.pendingRequests)}/>
     <Metric label="Approved, unsettled"
      value={money(suppliers?.summary.approvedUnsettled)}/>
-    <Metric label="Uncommitted payable balance"
+    <Metric label="Legacy uncommitted balance"
      value={money(suppliers?.summary.uncommitted)}/>
    </div>
 
@@ -1062,7 +1104,7 @@ export default function FinanceWorkspace(){
    />
 
    <div data-wf-u2-panel="true" className={styles.panel}>
-    <h2>Supplier balance summary</h2>
+    <h2>Legacy supplier balance summary</h2>
 
     <DataTable rows={
      (suppliers?.suppliers??[]).map(row=>({
@@ -1079,7 +1121,7 @@ export default function FinanceWorkspace(){
    </div>
 
    <div className={styles.toolbar}>
-    <h2>Invoice and payment register</h2>
+    <h2>Legacy invoice and payment register</h2>
     <input aria-label="Search supplier invoices"
      placeholder="Search supplier or invoice"
      value={search}

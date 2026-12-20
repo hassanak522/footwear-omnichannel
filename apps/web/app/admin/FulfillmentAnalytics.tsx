@@ -1,4 +1,5 @@
 'use client';
+import {readRegisterPages} from '../register-pages';
 
 import {useCallback,useEffect,useMemo,useState} from 'react';
 
@@ -103,7 +104,7 @@ export default function FulfillmentAnalytics() {
 
     try {
       const [ts,ls] = await Promise.all([
-        api('/transfers'),
+        readRegisterPages(api,'/transfers',200),
         api('/inventory/locations')
       ]);
 

@@ -14,6 +14,33 @@ export class FinanceReconciliationController {
 
   // R11_E4D_SUPPLIER_BALANCE_REGISTER
 
+  @Get('recognized-payables-summary')
+  @Roles('SUPER_ADMIN','FINANCE_OFFICER','FINANCE_MANAGER')
+  async recognizedPayablesSummary(){
+
+   const [row]=await this.db.$queryRaw<{
+    documents:string;
+    invalid:string;
+    outstanding:string
+   }[]>`
+    SELECT
+     COUNT(*)::text AS documents,
+     COUNT(*) FILTER (
+      WHERE "outstandingPayable"<0
+      OR "outstandingPayable" IS NULL
+     )::text AS invalid,
+     COALESCE(SUM("outstandingPayable"),0)::text AS outstanding
+    FROM "R12F5DPayableRegister"
+   `;
+
+   return {
+    documents:row.documents,
+    invalid:row.invalid,
+    outstanding:row.invalid==='0'?row.outstanding:null,
+    basis:'RECOGNIZED_SUPPLIER_AND_LANDED_COST_PAYABLES'
+   };
+  }
+
   @Get('supplier-balances')
   @Roles('SUPER_ADMIN','FINANCE_OFFICER','FINANCE_MANAGER')
   async supplierBalances(

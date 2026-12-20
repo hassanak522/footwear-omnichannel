@@ -1,5 +1,6 @@
 'use client';
 
+import {readRegisterPages} from '../register-pages';
 import {WorkflowTabs} from '../admin/WorkflowNavigation';
 /* R14D3_OPERATIONAL_CONTROLS */
 
@@ -161,7 +162,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
  const execution=order?.procurementExecution;
 
  async function loadOrders(){
-  const data=await request('orders');
+  const data=await readRegisterPages(request,'orders',500);
   setOrders(data);
  }
 

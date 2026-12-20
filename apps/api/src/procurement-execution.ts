@@ -1,3 +1,4 @@
+import { registerCursor } from './register-cursor';
 import {
  BadRequestException,
  ConflictException,
@@ -8,6 +9,7 @@ import {
  Post,
  Body,
  Param,
+ Query,
  UseGuards
 } from '@nestjs/common';
 
@@ -160,7 +162,7 @@ export class ProcurementExecutionController{
 
  @Get('orders')
  @Roles(...READ,'FINANCE_MANAGER','FINANCE_OFFICER')
- async orders(@CurrentUser() user:Principal){
+ async orders(@CurrentUser() user:Principal,@Query('after') after?:string){
 
   return this.db.purchaseOrder.findMany({
    where:{
@@ -180,7 +182,8 @@ export class ProcurementExecutionController{
     },
     procurementPacks:true
    },
-   orderBy:{createdAt:'desc'},
+   orderBy:[{createdAt:'desc'},{id:'desc'}],
+   ...registerCursor(after),
    take:500
   });
  }
