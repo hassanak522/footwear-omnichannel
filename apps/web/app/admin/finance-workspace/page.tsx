@@ -151,7 +151,7 @@ function Metric({label,value}:{
  label:string;
  value:string|number;
 }){
- return <div className={styles.metric}>
+ return <div className={styles.metric} data-wf30c-metric="true">
   <span>{label}</span>
   <strong>{value}</strong>
  </div>;
@@ -456,7 +456,10 @@ function FinanceWorkflowControls({
 </details>
 
   <section data-wf-u2-panel="true" className={styles.panel}>
-   <h2>Supplier invoice review register</h2>
+   <div className="wf30c-heading">
+     <span className="wf30c-label">Invoice review</span>
+     <h2>Supplier invoice register</h2>
+    </div>
 
    <div className={styles.actions}>
     <select value={warehouse}
@@ -519,7 +522,10 @@ function FinanceWorkflowControls({
 
   <details className="wf-r21b-action"><summary>Financial period controls</summary>
 <section data-wf-u2-panel="true" className={styles.panel}>
-   <h2>Financial period controls</h2>
+   <div className="wf30c-heading wf30c-control">
+     <span className="wf30c-label">Period governance</span>
+     <h2>Financial period controls</h2>
+    </div>
 
    <p className={styles.muted}>
     Period locks restrict covered financial operations.
@@ -959,8 +965,8 @@ export default function FinanceWorkspace(){
   <header data-wf-u2-heading="true" className={styles.header}>
    <div>
     <span className={styles.eyebrow}>WALKIFY</span>
-    <h1 data-wf-u2-title="true">Financial Operations</h1>
-    <p>Purchasing, supplier liabilities and cash controls</p>
+    <h1 data-wf-u2-title="true">Financial operations</h1>
+    <p>Supplier liabilities, purchasing and cash reconciliation</p>
    </div>
 
    <div className={styles.actions}>
@@ -1022,7 +1028,10 @@ export default function FinanceWorkspace(){
   {loadedTab!==tab&&<p role="status">Loading selected financial records...</p>}
   {loadedTab===tab&&['overview','suppliers'].includes(tab)&&
    <section className={styles.panel}>
-    <h2>Recognized supplier and landed-cost payables</h2>
+    <div className="wf30c-heading">
+     <span className="wf30c-label">Recognized liabilities</span>
+     <h2>Supplier and landed-cost payables</h2>
+    </div>
 
     <div className={styles.metrics}>
      <Metric label="Recognized outstanding"
@@ -1049,7 +1058,10 @@ export default function FinanceWorkspace(){
 
   {loadedTab===tab&&tab==='overview'&&<>
 
-   <h2>Legacy reviewed supplier invoices</h2>
+   <div className="wf30c-heading wf30c-legacy">
+     <span className="wf30c-label">Historical records</span>
+     <h2>Legacy reviewed supplier invoices</h2>
+    </div>
 
    {suppliers&&!suppliers.integrityValid&&
     <div className={styles.error}>
@@ -1072,7 +1084,10 @@ export default function FinanceWorkspace(){
      value={money(suppliers?.summary.uncommitted)}/>
    </div>
 
-   <h2>Cash reconciliation exposure</h2>
+   <div className="wf30c-heading">
+     <span className="wf30c-label">Cash controls</span>
+     <h2>Cash reconciliation exposure</h2>
+    </div>
 
    <div className={styles.metrics}>
     <Metric label="Unresolved shortages"

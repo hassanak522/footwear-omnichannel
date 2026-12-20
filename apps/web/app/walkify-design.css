@@ -1452,3 +1452,392 @@
   background:white !important;
  }
 }
+
+
+/* R30-C FINANCE AND PEOPLE */
+
+@media screen {
+
+:is(
+ [data-wf-u2-page="admin/finance-workspace"],
+ [data-wf-u2-page="admin/accounting-integration"],
+ [data-wf-u2-page="admin/financial-statements"],
+ [data-wf-u2-page="admin/hr"],
+ [data-wf-u2-page="admin/hr/workforce"],
+ [data-wf-u2-page="admin/hr/payroll"]
+) {
+ --wf30c-ink:#142e46;
+ --wf30c-text:#354f66;
+ --wf30c-accent:#086b68;
+ --wf30c-line:#dfe7ef;
+ --wf30c-surface:#fff;
+ --wf30c-muted:#52657a;
+ min-width:0;
+ font-family:Inter,"Segoe UI",Arial,sans-serif !important;
+ font-variant-numeric:tabular-nums;
+}
+
+:is(
+ [data-wf-u2-page="admin/finance-workspace"],
+ [data-wf-u2-page="admin/accounting-integration"],
+ [data-wf-u2-page="admin/financial-statements"],
+ [data-wf-u2-page="admin/hr"],
+ [data-wf-u2-page="admin/hr/workforce"],
+ [data-wf-u2-page="admin/hr/payroll"]
+) [data-wf-u2-panel="true"]:not(
+ [data-wf-u2-heading="true"]
+) {
+ min-width:0;
+ border-radius:16px !important;
+ border-color:#dfe7ef !important;
+ box-shadow:0 2px 5px rgb(20 46 70 / 4%);
+}
+
+:is(
+ [data-wf-u2-page="admin/finance-workspace"],
+ [data-wf-u2-page="admin/accounting-integration"],
+ [data-wf-u2-page="admin/financial-statements"],
+ [data-wf-u2-page="admin/hr"],
+ [data-wf-u2-page="admin/hr/workforce"],
+ [data-wf-u2-page="admin/hr/payroll"]
+) [data-wf-u2-title="true"] {
+ font-size:clamp(24px,2.2vw,32px);
+ font-weight:750;
+ letter-spacing:-.038em;
+ line-height:1.25;
+ overflow-wrap:anywhere;
+}
+
+.wf30c-heading {
+ display:flex;
+ flex-direction:column;
+ align-items:flex-start;
+ gap:5px;
+ margin:0 0 18px;
+ min-width:0;
+ scroll-margin-top:110px;
+}
+
+.wf30c-heading h2 {
+ color:#142e46 !important;
+ margin:0 !important;
+ font-size:clamp(18px,1.4vw,22px) !important;
+ line-height:1.35;
+ font-weight:720;
+ letter-spacing:-.025em;
+ overflow-wrap:anywhere;
+}
+
+.wf30c-label {
+ display:inline-flex;
+ align-items:center;
+ gap:7px;
+ color:#086b68;
+ font-size:11px;
+ font-weight:750;
+ letter-spacing:.105em;
+ text-transform:uppercase;
+ line-height:1.5;
+}
+
+.wf30c-label::before {
+ content:"";
+ display:block;
+ width:7px;
+ height:7px;
+ border-radius:2px;
+ background:currentColor;
+ flex-shrink:0;
+}
+
+.wf30c-legacy .wf30c-label {
+ color:#64748b;
+}
+
+.wf30c-control .wf30c-label {
+ color:#8d550a;
+}
+
+.wf30c-legacy,
+.wf30c-control {
+ border-left:3px solid #cbd5e1;
+ padding-left:14px;
+}
+
+.wf30c-control {
+ border-left-color:#e4a64c;
+}
+
+[data-wf30c-metric="true"] {
+ display:flex !important;
+ flex-direction:column;
+ align-items:flex-start;
+ justify-content:space-between;
+ gap:12px;
+ padding:18px !important;
+ border:1px solid #dfe7ef !important;
+ border-radius:14px !important;
+ background:#f7fafc !important;
+ min-width:0;
+}
+
+[data-wf30c-metric="true"] > span {
+ color:#52657a !important;
+ font-size:13px;
+ font-weight:600;
+ line-height:1.4;
+}
+
+[data-wf30c-metric="true"] > strong {
+ color:#143a52 !important;
+ font-size:clamp(19px,1.6vw,26px) !important;
+ font-weight:750;
+ line-height:1.3;
+ overflow-wrap:anywhere;
+ font-variant-numeric:tabular-nums;
+ letter-spacing:-.03em;
+}
+
+.wf30c-jumps {
+ display:flex;
+ flex-wrap:wrap;
+ align-items:center;
+ gap:8px;
+ margin:0 0 24px;
+ padding:12px;
+ border:1px solid #dfe7ef;
+ border-radius:14px;
+ background:#f5f8fb;
+}
+
+.wf30c-jumps a {
+ display:inline-flex;
+ align-items:center;
+ min-height:36px;
+ padding:7px 12px;
+ border:1px solid #dce5ee;
+ border-radius:9px;
+ background:#fff;
+ color:#24465f !important;
+ text-decoration:none;
+ font-size:13px;
+ line-height:1.35;
+ font-weight:600;
+}
+
+.wf30c-jumps a:hover {
+ border-color:#88beb9;
+ background:#e8f6f3;
+ color:#075b56 !important;
+}
+
+.wf30c-jumps a:focus-visible {
+ outline:3px solid #12807b;
+ outline-offset:3px;
+}
+
+.wf30c-heading:target {
+ border-left:3px solid #0b8077;
+ padding-left:14px;
+}
+
+.wf30c-financial-label {
+ display:block;
+ color:#52657a;
+ font-size:13px;
+ font-weight:650;
+ line-height:1.5;
+}
+
+.wf30c-financial-label + h2 {
+ margin:9px 0 0 !important;
+ color:#163b54;
+ font-size:clamp(20px,1.65vw,28px);
+ letter-spacing:-.035em;
+ font-weight:750;
+ font-variant-numeric:tabular-nums;
+ overflow-wrap:anywhere;
+}
+
+[data-wf-u2-page="admin/financial-statements"]
+ div:has(> .wf30c-financial-label) {
+ padding:18px;
+ min-width:0;
+ background:#f7fafc;
+ border:1px solid #dfe7ef;
+ border-radius:14px;
+}
+
+.wf30c-directory-heading {
+ display:flex;
+ flex-wrap:wrap;
+ justify-content:space-between;
+ align-items:center;
+ gap:14px;
+ margin-bottom:20px;
+}
+
+.wf30c-directory-heading .wf30c-heading {
+ margin:0;
+}
+
+.wf30c-count {
+ display:inline-flex;
+ align-items:center;
+ gap:10px;
+ border:1px solid #cae6e2;
+ background:#edf8f6;
+ padding:9px 14px;
+ border-radius:12px;
+ color:#145e58;
+}
+
+.wf30c-count strong {
+ font-size:22px;
+ font-weight:750;
+ line-height:1.2;
+}
+
+.wf30c-count span {
+ font-size:12px;
+ font-weight:600;
+}
+
+.wf30c-payroll-metric,
+.wf30c-workforce-metric {
+ display:flex;
+ flex-direction:column;
+ justify-content:space-between;
+ min-width:0;
+ gap:12px;
+}
+
+.wf30c-workforce-metric {
+ padding:15px;
+ background:#f7fafc;
+ border:1px solid #dfe7ef;
+ border-radius:13px;
+ height:100%;
+ box-sizing:border-box;
+}
+
+.wf30c-payroll-metric p,
+.wf30c-workforce-metric small {
+ display:block;
+ font-size:13px !important;
+ line-height:1.45;
+ font-weight:600;
+ color:#52657a !important;
+ margin:0 !important;
+}
+
+.wf30c-payroll-metric h2,
+.wf30c-workforce-metric h2 {
+ color:#153d55 !important;
+ margin:0 !important;
+ font-weight:750;
+ font-size:clamp(21px,1.65vw,28px) !important;
+ line-height:1.3;
+ letter-spacing:-.035em;
+ font-variant-numeric:tabular-nums;
+ overflow-wrap:anywhere;
+}
+
+.wf30c-draft {
+ display:inline-flex;
+ align-items:center;
+ border:1px solid #e9c48c;
+ background:#fff4dc;
+ color:#84490b;
+ border-radius:8px;
+ padding:7px 11px;
+ font-size:13px;
+ font-weight:700;
+}
+
+:is(
+ [data-wf-u2-page="admin/finance-workspace"],
+ [data-wf-u2-page="admin/accounting-integration"],
+ [data-wf-u2-page="admin/financial-statements"],
+ [data-wf-u2-page="admin/hr"],
+ [data-wf-u2-page="admin/hr/workforce"],
+ [data-wf-u2-page="admin/hr/payroll"]
+) table {
+ font-variant-numeric:tabular-nums;
+}
+
+:is(
+ [data-wf-u2-page="admin/finance-workspace"],
+ [data-wf-u2-page="admin/accounting-integration"],
+ [data-wf-u2-page="admin/financial-statements"],
+ [data-wf-u2-page="admin/hr"],
+ [data-wf-u2-page="admin/hr/workforce"],
+ [data-wf-u2-page="admin/hr/payroll"]
+) table thead th {
+ font-weight:650;
+ font-size:12px;
+ letter-spacing:.015em;
+ line-height:1.45;
+}
+
+:is(
+ [data-wf-u2-page="admin/hr"],
+ [data-wf-u2-page="admin/hr/workforce"],
+ [data-wf-u2-page="admin/hr/payroll"]
+) label {
+ font-size:13px;
+ font-weight:600;
+ line-height:1.5;
+}
+
+}
+
+@media screen and (max-width:760px) {
+
+ .wf30c-directory-heading {
+  align-items:flex-start;
+ }
+
+ .wf30c-jumps {
+  flex-wrap:nowrap;
+  overflow-x:auto;
+  scrollbar-width:thin;
+  padding:10px;
+ }
+
+ .wf30c-jumps a {
+  flex-shrink:0;
+ }
+
+ .wf30c-heading {
+  margin-bottom:14px;
+ }
+
+ [data-wf30c-metric="true"] {
+  padding:14px !important;
+ }
+
+ :is(
+  [data-wf-u2-page="admin/accounting-integration"],
+  [data-wf-u2-page="admin/financial-statements"],
+  [data-wf-u2-page="admin/hr"],
+  [data-wf-u2-page="admin/hr/workforce"],
+  [data-wf-u2-page="admin/hr/payroll"]
+ ) {
+  padding:12px !important;
+ }
+}
+
+@media print {
+ .wf30c-jumps {
+  display:none !important;
+ }
+
+ .wf30c-label {
+  color:#222;
+ }
+
+ .wf30c-label::before {
+  display:none;
+ }
+}

@@ -601,7 +601,7 @@ export default function AccountingIntegrationPage(){
 
     </div>
 
-    <h1 data-wf-u2-title="true">Enterprise Accounting Integration</h1>
+    <h1 data-wf-u2-title="true">Accounting integration</h1>
 
     <p>
      Consolidated operational evidence and proposed
@@ -715,7 +715,22 @@ export default function AccountingIntegrationPage(){
 
     <section data-wf-u2-panel="true" style={panel}>
 
-     <h2>Accounting readiness summary</h2>
+     <nav className="wf30c-jumps" aria-label="Accounting sections">
+<a href="#wf30c-readiness">Readiness</a>
+<a href="#wf30c-evidence">Journal evidence</a>
+<a href="#wf30c-trial">Trial balance</a>
+<a href="#wf30c-inventory">Inventory</a>
+<a href="#wf30c-procurement">Procurement</a>
+<a href="#wf30c-refunds">Returns and refunds</a>
+<a href="#wf30c-posted">Posted journals</a>
+<a href="#wf30c-exceptions">Exceptions</a>
+<a href="#wf30c-reviews">Review register</a>
+<a href="#wf30c-events">Economic events</a>
+</nav>
+<div id="wf30c-readiness" className="wf30c-heading">
+<span className="wf30c-label">Readiness</span>
+<h2>Accounting readiness summary</h2>
+</div>
 
      <div style={grid}>
 
@@ -768,7 +783,10 @@ export default function AccountingIntegrationPage(){
 
     <section data-wf-u2-panel="true" style={panel}>
 
-     <h2>Existing financial journal evidence</h2>
+     <div id="wf30c-evidence" className="wf30c-heading">
+<span className="wf30c-label">Journal evidence</span>
+<h2>Existing financial journal evidence</h2>
+</div>
 
      <p>
       These amounts come from the existing FinanceJournal
@@ -796,7 +814,10 @@ export default function AccountingIntegrationPage(){
 
     <section data-wf-u2-panel="true" style={panel}>
 
-     <h2>General ledger trial balance</h2>
+     <div id="wf30c-trial" className="wf30c-heading">
+<span className="wf30c-label">Trial balance</span>
+<h2>General ledger trial balance</h2>
+</div>
 
      <p style={{color:'#64748b'}}>
 
@@ -844,7 +865,10 @@ export default function AccountingIntegrationPage(){
 
     <section data-wf-u2-panel="true" style={panel}>
 
-     <h2>Inventory costing reconciliation</h2>
+     <div id="wf30c-inventory" className="wf30c-heading">
+<span className="wf30c-label">Inventory</span>
+<h2>Inventory costing reconciliation</h2>
+</div>
 
      <p style={{color:'#64748b'}}>
 
@@ -872,7 +896,10 @@ export default function AccountingIntegrationPage(){
 
     <section data-wf-u2-panel="true" style={panel}>
 
-     <h2>Procurement financial reconciliation</h2>
+     <div id="wf30c-procurement" className="wf30c-heading">
+<span className="wf30c-label">Procurement</span>
+<h2>Procurement financial reconciliation</h2>
+</div>
 
      <Table
 
@@ -918,7 +945,10 @@ export default function AccountingIntegrationPage(){
 
     <section data-wf-u2-panel="true" style={panel}>
 
-     <h2>Retail returns and refund liabilities</h2>
+     <div id="wf30c-refunds" className="wf30c-heading">
+<span className="wf30c-label">Returns and refunds</span>
+<h2>Retail returns and refund liabilities</h2>
+</div>
 
      <p style={{color:'#64748b'}}>
 
@@ -978,7 +1008,10 @@ export default function AccountingIntegrationPage(){
 
     <section data-wf-u2-panel="true" style={panel}>
 
-     <h2>Posted retail and inventory transfer journals</h2>
+     <div id="wf30c-posted" className="wf30c-heading">
+<span className="wf30c-label">Posted journals</span>
+<h2>Posted retail and inventory transfer journals</h2>
+</div>
 
      <Table
 
@@ -1007,7 +1040,10 @@ export default function AccountingIntegrationPage(){
 
     <section data-wf-u2-panel="true" style={panel}>
 
-     <h2>Unresolved procurement and valuation accounting</h2>
+     <div id="wf30c-exceptions" className="wf30c-heading wf30c-control">
+<span className="wf30c-label">Exceptions</span>
+<h2>Unresolved procurement and valuation accounting</h2>
+</div>
 
      <p style={{color:'#92400e'}}>
 
@@ -1037,7 +1073,10 @@ export default function AccountingIntegrationPage(){
 
     <section data-wf-u2-panel="true" style={panel}>
 
-     <h2>Accounting review and posting register</h2>
+     <div id="wf30c-reviews" className="wf30c-heading">
+<span className="wf30c-label">Review register</span>
+<h2>Accounting review and posting register</h2>
+</div>
 
      <Table
 
@@ -1058,7 +1097,10 @@ export default function AccountingIntegrationPage(){
 
     <section data-wf-u2-panel="true" style={panel}>
 
-     <h2>Economic event register</h2>
+     <div id="wf30c-events" className="wf30c-heading">
+<span className="wf30c-label">Economic events</span>
+<h2>Economic event register</h2>
+</div>
 
      <div style={grid}>
 
@@ -1129,7 +1171,10 @@ export default function AccountingIntegrationPage(){
 
     {selected&&<section data-wf-u2-panel="true" style={panel}>
 
+     <div className="wf30c-heading">
+     <span className="wf30c-label">Selected record</span>
      <h2>Accounting event inspection</h2>
+    </div>
 
      <p><strong>{label(selected.eventType)}</strong></p>
 

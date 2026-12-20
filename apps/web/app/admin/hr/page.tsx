@@ -406,16 +406,27 @@ export default function HrWorkspace(){
 
    {tab==='Employees'&&<section data-wf-u2-panel="true" style={panel}>
 
-    <h2>Employee directory</h2>
+    <div className="wf30c-directory-heading">
+     <div className="wf30c-heading">
+      <span className="wf30c-label">People</span>
+      <h2>Employee directory</h2>
+     </div>
+     <div className="wf30c-count">
+      <strong>{employees.length}</strong>
+      <span>Records loaded</span>
+     </div>
+    </div>
 
     <div style={grid}>
 
      <input style={input}
+      aria-label="Search employees"
       placeholder="Search employees"
       value={search}
       onChange={e=>setSearch(e.target.value)}/>
 
      <select style={input}
+      aria-label="Filter employees by location"
       value={locationFilter}
       onChange={e=>setLocationFilter(e.target.value)}>
       <option value="">All locations</option>
@@ -425,6 +436,7 @@ export default function HrWorkspace(){
      </select>
 
      <select style={input}
+      aria-label="Filter employees by status"
       value={statusFilter}
       onChange={e=>setStatusFilter(e.target.value)}>
       <option value="">All statuses</option>
@@ -705,7 +717,10 @@ export default function HrWorkspace(){
 
     <section data-wf-u2-panel="true" style={panel}>
 
+     <div className="wf30c-heading">
+     <span className="wf30c-label">Organization</span>
      <h2>Departments</h2>
+    </div>
 
      <form onSubmit={e=>{
       e.preventDefault();
@@ -754,7 +769,10 @@ export default function HrWorkspace(){
 
     <section data-wf-u2-panel="true" style={panel}>
 
+     <div className="wf30c-heading">
+     <span className="wf30c-label">Organization</span>
      <h2>Designations</h2>
+    </div>
 
      <form onSubmit={e=>{
       e.preventDefault();

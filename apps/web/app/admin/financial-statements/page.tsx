@@ -1730,7 +1730,7 @@ export default function FinancialStatementsPage(){
 
     </div>
 
-    <h1 data-wf-u2-title="true">Enterprise Financial Statements</h1>
+    <h1 data-wf-u2-title="true">Financial statements</h1>
 <p style={{marginBottom:16}}>
  <a href="/admin/financial-cutover"
     style={{color:'#2563eb',fontWeight:600}}>
@@ -1922,7 +1922,7 @@ export default function FinancialStatementsPage(){
 
       <div>
 
-       <strong>Net revenue</strong>
+       <strong className="wf30c-financial-label">Net revenue</strong>
 
        <h2>{
 
@@ -1934,7 +1934,7 @@ export default function FinancialStatementsPage(){
 
       <div>
 
-       <strong>Gross profit</strong>
+       <strong className="wf30c-financial-label">Gross profit</strong>
 
        <h2>{
 
@@ -1946,7 +1946,7 @@ export default function FinancialStatementsPage(){
 
       <div>
 
-       <strong>Net profit or loss</strong>
+       <strong className="wf30c-financial-label">Net profit or loss</strong>
 
        <h2>{
 
@@ -1958,7 +1958,7 @@ export default function FinancialStatementsPage(){
 
       <div>
 
-       <strong>Financial position</strong>
+       <strong className="wf30c-financial-label">Financial position</strong>
 
        <h2>{
 
@@ -2064,7 +2064,7 @@ export default function FinancialStatementsPage(){
 
     {tab==='Overview'&&<section data-wf-u2-panel="true" style={panel}>
 
-     <h2>Location accounting reconciliation</h2>
+     <div className="wf30c-heading"><span className="wf30c-label">Location reporting</span><h2>Location accounting reconciliation</h2></div>
 
      <Table
 
@@ -2112,7 +2112,7 @@ export default function FinancialStatementsPage(){
 
     {tab==='Trial balance'&&<section data-wf-u2-panel="true" style={panel}>
 
-     <h2>General ledger trial balance</h2>
+     <div className="wf30c-heading"><span className="wf30c-label">General ledger</span><h2>General ledger trial balance</h2></div>
 
      <button
 
@@ -2192,7 +2192,7 @@ export default function FinancialStatementsPage(){
 
     {tab==='Profit and loss'&&<section data-wf-u2-panel="true" style={panel}>
 
-     <h2>Provisional profit and loss statement</h2>
+     <div className="wf30c-heading"><span className="wf30c-label">Income statement</span><h2>Provisional profit and loss statement</h2></div>
 
      <Statement
 
@@ -2226,7 +2226,7 @@ export default function FinancialStatementsPage(){
 
     {tab==='Balance sheet'&&<section data-wf-u2-panel="true" style={panel}>
 
-     <h2>Provisional balance sheet</h2>
+     <div className="wf30c-heading"><span className="wf30c-label">Financial position</span><h2>Provisional balance sheet</h2></div>
 
      <Statement
 
@@ -2306,7 +2306,7 @@ export default function FinancialStatementsPage(){
 
      <section data-wf-u2-panel="true" style={panel}>
 
-      <h2>Financial completion summary</h2>
+      <div className="wf30c-heading"><span className="wf30c-label">Completion</span><h2>Financial completion summary</h2></div>
 
       <p>
 
@@ -2336,7 +2336,7 @@ export default function FinancialStatementsPage(){
 
      <section data-wf-u2-panel="true" style={panel}>
 
-      <h2>Financial period closing readiness</h2>
+      <div className="wf30c-heading"><span className="wf30c-label">Period close</span><h2>Financial period closing readiness</h2></div>
 
       <p>
 
@@ -2390,7 +2390,7 @@ export default function FinancialStatementsPage(){
 
      <section data-wf-u2-panel="true" style={panel}>
 
-      <h2>Unposted economic events</h2>
+      <div className="wf30c-heading wf30c-control"><span className="wf30c-label">Outstanding evidence</span><h2>Unposted economic events</h2></div>
 
       <p style={{color:'#64748b'}}>
 
@@ -2426,7 +2426,7 @@ export default function FinancialStatementsPage(){
 
      <section data-wf-u2-panel="true" style={panel}>
 
-      <h2>Unresolved accounting allocations</h2>
+      <div className="wf30c-heading wf30c-control"><span className="wf30c-label">Allocation review</span><h2>Unresolved accounting allocations</h2></div>
 
       <Table
 
@@ -2450,7 +2450,7 @@ export default function FinancialStatementsPage(){
 
      <section data-wf-u2-panel="true" style={panel}>
 
-      <h2>Invalid journals</h2>
+      <div className="wf30c-heading wf30c-control"><span className="wf30c-label">Journal integrity</span><h2>Invalid journals</h2></div>
 
       <Table
 
@@ -2514,7 +2514,7 @@ export default function FinancialStatementsPage(){
 
      <section data-wf-u2-panel="true" style={panel}>
 
-      <h2>Duplicate economic event identifiers</h2>
+      <div className="wf30c-heading wf30c-control"><span className="wf30c-label">Duplicate review</span><h2>Duplicate economic event identifiers</h2></div>
 
       <Table
 
@@ -2538,7 +2538,7 @@ export default function FinancialStatementsPage(){
 
      <section data-wf-u2-panel="true" style={panel}>
 
-      <h2>Financial posting batches</h2>
+      <div className="wf30c-heading"><span className="wf30c-label">Posting history</span><h2>Financial posting batches</h2></div>
 
       <Table
 
@@ -2592,7 +2592,7 @@ export default function FinancialStatementsPage(){
 
      <section data-wf-u2-panel="true" style={panel}>
 
-      <h2>Existing financial period locks</h2>
+      <div className="wf30c-heading"><span className="wf30c-label">Period governance</span><h2>Existing financial period locks</h2></div>
 
       <Table
 

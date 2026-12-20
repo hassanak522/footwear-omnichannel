@@ -197,7 +197,7 @@ export default function Workforce(){
    <a data-wf-u2-light-text="true" href="/admin/hr" style={{color:'#99f6e4'}}>
     HR management
    </a>
-   <h1 data-wf-u2-title="true">Workforce Management</h1>
+   <h1 data-wf-u2-title="true">Workforce management</h1>
 <div style={{marginBottom:12}}>
  <a data-wf-u2-light-text="true" href="/admin/hr/workforce/amendments"
   style={{color:'#99f6e4'}}>
@@ -235,8 +235,10 @@ export default function Workforce(){
      )]
     ].map(([label,value])=>
      <div key={String(label)}>
-      <small>{label}</small>
-      <h2>{value}</h2>
+      <div className="wf30c-workforce-metric">
+       <small>{label}</small>
+       <h2>{value}</h2>
+      </div>
      </div>
     )}
    </div>
@@ -263,7 +265,7 @@ export default function Workforce(){
   </section>
 
   {tab==='Shifts'&&<section data-wf-u2-panel="true" style={panel}>
-   <h2>Shift templates</h2>
+   <div className="wf30c-heading"><span className="wf30c-label">Scheduling</span><h2>Shift templates</h2></div>
    {data.canManage&&<div style={grid}>
     <Field label="Workplace">{locationSelect}</Field>
     <Field label="Shift name">
@@ -301,7 +303,7 @@ export default function Workforce(){
   </section>}
 
   {tab==='Scheduling'&&<section data-wf-u2-panel="true" style={panel}>
-   <h2>Assign employee roster</h2>
+   <div className="wf30c-heading"><span className="wf30c-label">Roster planning</span><h2>Assign employee roster</h2></div>
    <div style={grid}>
     <Field label="Workplace">{locationSelect}</Field>
     <Field label="Employee">
@@ -330,7 +332,7 @@ export default function Workforce(){
   </section>}
 
   {tab==='Attendance'&&<section data-wf-u2-panel="true" style={panel}>
-   <h2>Daily attendance</h2>
+   <div className="wf30c-heading"><span className="wf30c-label">Attendance</span><h2>Daily attendance</h2></div>
 
    {data.canManage&&<div style={grid}>
     <Field label="Approval reason">
@@ -398,7 +400,7 @@ export default function Workforce(){
   </section>}
 
   {tab==='Holidays'&&<section data-wf-u2-panel="true" style={panel}>
-   <h2>Workplace holidays</h2>
+   <div className="wf30c-heading"><span className="wf30c-label">Calendar</span><h2>Workplace holidays</h2></div>
    {data.canManage&&<div style={grid}>
     <Field label="Workplace">{locationSelect}</Field>
     <Field label="Holiday name">
@@ -416,7 +418,7 @@ export default function Workforce(){
   </section>}
 
   {tab==='Day closure'&&<section data-wf-u2-panel="true" style={panel}>
-   <h2>Attendance day closure</h2>
+   <div className="wf30c-heading"><span className="wf30c-label">Daily controls</span><h2>Attendance day closure</h2></div>
    <p>Closure is permanent and requires all scheduled attendance to be reviewed.</p>
    {data.canManage&&<div style={grid}>
     <Field label="Workplace">{locationSelect}</Field>

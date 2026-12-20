@@ -228,14 +228,16 @@ function PayrollWorkspaceContent(){
    HR administration
   </a>
 
-  <h1 data-wf-u2-title="true">Salary & Payroll Management</h1>
+  <h1 data-wf-u2-title="true">Salary and payroll</h1>
 
   <div style={{
    ...panel,
    background:'#fff7ed',
    borderColor:'#fdba74'
   }}>
-   <strong>Draft calculation only</strong>
+   <strong className="wf30c-draft">
+    Draft calculation only
+   </strong>
    <p>
     Salary payments, statutory compliance certification
     and accounting posting are not authorized.
@@ -272,15 +274,17 @@ function PayrollWorkspaceContent(){
     key={label}
     style={panel}
    >
-    <p>{label}</p>
-    <h2>{value}</h2>
+    <div className="wf30c-payroll-metric">
+     <p>{label}</p>
+     <h2>{value}</h2>
+    </div>
    </article>)}
   </section>}
 
   {tab==='Salary structures'&&<>
 
    <section data-wf-u2-panel="true" style={panel}>
-    <h2>Create compensation revision</h2>
+    <div className="wf30c-heading"><span className="wf30c-label">Compensation</span><h2>Create compensation revision</h2></div>
 
     <div style={grid}>
      <label>Employee{employeeSelect}</label>
@@ -357,7 +361,7 @@ function PayrollWorkspaceContent(){
    </section>
 
    <section data-wf-u2-panel="true" style={panel}>
-    <h2>Compensation history</h2>
+    <div className="wf30c-heading"><span className="wf30c-label">Employee records</span><h2>Compensation history</h2></div>
 
     {structures.map(s=><article
      key={s.id}
@@ -380,7 +384,7 @@ function PayrollWorkspaceContent(){
   </>}
 
   {tab==='Payroll periods'&&<section data-wf-u2-panel="true" style={panel}>
-   <h2>Monthly payroll periods</h2>
+   <div className="wf30c-heading"><span className="wf30c-label">Payroll calendar</span><h2>Monthly payroll periods</h2></div>
 
    <input
     type="month"
@@ -408,7 +412,7 @@ function PayrollWorkspaceContent(){
   {tab==='Adjustments'&&<>
 
    <section data-wf-u2-panel="true" style={panel}>
-    <h2>Request additional earning or deduction</h2>
+    <div className="wf30c-heading"><span className="wf30c-label">Adjustments</span><h2>Request additional earning or deduction</h2></div>
 
     <div style={grid}>
      <label>Employee{employeeSelect}</label>
@@ -466,7 +470,7 @@ function PayrollWorkspaceContent(){
    </section>
 
    <section data-wf-u2-panel="true" style={panel}>
-    <h2>Independent adjustment review</h2>
+    <div className="wf30c-heading"><span className="wf30c-label">Independent review</span><h2>Independent adjustment review</h2></div>
 
     {requests.map(r=>{
 
@@ -513,7 +517,7 @@ function PayrollWorkspaceContent(){
   </>}
 
   {tab==='Calculate payroll'&&<section data-wf-u2-panel="true" style={panel}>
-   <h2>Generate draft payroll</h2>
+   <div className="wf30c-heading"><span className="wf30c-label">Calculation</span><h2>Generate draft payroll</h2></div>
 
    {periodSelect}
 
@@ -541,7 +545,7 @@ function PayrollWorkspaceContent(){
   {tab==='Payroll register'&&<>
 
    <section data-wf-u2-panel="true" style={panel}>
-    <h2>Versioned payroll register</h2>
+    <div className="wf30c-heading"><span className="wf30c-label">Payroll history</span><h2>Versioned payroll register</h2></div>
 
     <select
      style={field}
