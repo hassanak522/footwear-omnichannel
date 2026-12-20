@@ -48,6 +48,7 @@ const summaryLabels:Record<string,string>={
 };
 export default function RetailOperations(){
  const [token,setToken]=useState('');
+ const [receiptSearch,setReceiptSearch]=useState('');
  const [locations,setLocations]=useState<Row[]>([]),[location,setLocation]=useState('');
  const [sales,setSales]=useState<Row[]>([]),[returns,setReturns]=useState<Row[]>([]);
  const [summary,setSummary]=useState<Row|null>(null),[date,setDate]=useState(new Date().toISOString().slice(0,10));
@@ -87,6 +88,14 @@ export default function RetailOperations(){
   const [s,r,d]=await Promise.all([req('/retail-ops/sales'+q),req('/retail-ops/returns'+q),req('/retail-ops/daily-summary'+q+'&date='+date)]);
   setSales(s);setReturns(r);setSummary(d);setMessage('Refreshed');
  }catch(e){setMessage(String(e))}finally{setBusy(false)}}
+ const wf30dSales=sales.filter(s=>
+  [s.localSaleId,s.id,shortId(s.id),s.status]
+   .filter(Boolean)
+   .join(' ')
+   .toLowerCase()
+   .includes(receiptSearch.trim().toLowerCase())
+ );
+
  const selected=sales.find(s=>s.id===saleId);
  const eligible=(selected?.lines||[]).filter((l:Row)=>l.quantity>l.returnedQty);
  async function processReturn(){
@@ -170,9 +179,7 @@ export default function RetailOperations(){
    ):(
     <>
      <section data-wf-u2-panel="true" style={panel}>
-      <h2 style={{color:"#104c72"}}>
-       Branch and Reporting Date
-      </h2>
+      <div className="wf30d-heading"><span>Reporting scope</span><h2>Branch and Reporting Date</h2></div>
 
       <div style={{
        display:"flex",
@@ -224,9 +231,7 @@ export default function RetailOperations(){
 
      {summary&&(
       <section data-wf-u2-panel="true" style={panel}>
-       <h2 style={{color:"#104c72"}}>
-        Daily Reconciliation
-       </h2>
+       <div className="wf30d-heading"><span>Daily controls</span><h2>Daily Reconciliation</h2></div>
 
        <p style={{color:"#64748b"}}>
         Financial summary for the selected
@@ -285,9 +290,36 @@ export default function RetailOperations(){
      )}
 
      <section data-wf-u2-panel="true" style={panel}>
-      <h2 style={{color:"#104c72"}}>
-       Recent Sales
-      </h2>
+      <div className="wf30d-toolbar">
+        <div className="wf30d-heading">
+         <span>Transaction register</span>
+         <h2>Recent sales</h2>
+        </div>
+        <span className="wf30d-count" role="status">
+         {wf30dSales.length} of {sales.length} sales
+        </span>
+       </div>
+
+       <div className="wf30d-receipt-search">
+        <input
+         type="search"
+         aria-label="Search loaded sales by receipt or status"
+         placeholder="Search receipt number, sale ID or status"
+         value={receiptSearch}
+         onChange={e=>setReceiptSearch(e.target.value)}
+        />
+        {receiptSearch&&
+         <button type="button"
+          className="secondary"
+          onClick={()=>setReceiptSearch('')}>
+          Clear
+         </button>}
+       </div>
+
+       {sales.length>0&&!wf30dSales.length&&
+        <div className="wf30d-empty" role="status">
+         No matching receipt in the loaded sales.
+        </div>}
 
       <p style={{color:"#64748b"}}>
        Latest 100 sales returned by the
@@ -320,7 +352,7 @@ export default function RetailOperations(){
         </thead>
 
         <tbody>
-         {sales.map(s=>(
+         {wf30dSales.map(s=>(
           <tr key={s.id}>
            <td style={{padding:12}}>
             {s.localSaleId||shortId(s.id)}
@@ -514,9 +546,7 @@ export default function RetailOperations(){
 </details>
 
      <section data-wf-u2-panel="true" style={panel}>
-      <h2 style={{color:"#104c72"}}>
-       Recent Approved Returns
-      </h2>
+      <div className="wf30d-heading"><span>Return register</span><h2>Recent Approved Returns</h2></div>
 
       <div data-wf-u2-tablewrap="true" style={{overflowX:"auto"}}>
        <table data-wf-u2-table="true" style={{

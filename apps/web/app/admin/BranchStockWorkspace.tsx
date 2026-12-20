@@ -35,6 +35,9 @@ export default function BranchStockWorkspace(){
   const [stock,setStock]=useState<Row[]>([]);
   const [requests,setRequests]=useState<Row[]>([]);
   const [search,setSearch]=useState('');
+  const [stockView,setStockView]=useState<
+   'all'|'available'|'unavailable'|'quarantine'
+  >('all');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
 
@@ -86,18 +89,35 @@ export default function BranchStockWorkspace(){
     if(location)void load(location);
   },[location]);
 
-  const visible=stock.filter(item=>
-    [item.sku,item.productTitle,item.size,item.color]
-      .join(' ').toLowerCase().includes(search.toLowerCase())
-  );
+  const visible=stock.filter(item=>{
+    const available=Number(item.sellable);
+    const quarantined=Number(item.quarantined);
+
+    if(stockView==='available'&&
+       !(available>0))return false;
+
+    if(stockView==='unavailable'&&
+       !(available<=0))return false;
+
+    if(stockView==='quarantine'&&
+       !(quarantined>0))return false;
+
+    return [item.sku,item.productTitle,item.size,item.color]
+      .join(' ').toLowerCase().includes(
+       search.trim().toLowerCase()
+      );
+  });
 
   const total=(key:string)=>stock.reduce(
     (sum,item)=>sum+Number(item[key]||0),0
   );
 
-  return <div className="stack">
+  return <div className="stack wf30d-branch">
     <section className="card stack">
-      <h2>My branch merchandise inventory</h2>
+      <div className="wf30d-heading">
+       <span>Branch inventory</span>
+       <h2>Merchandise stock</h2>
+      </div>
       <a href="/admin/operational-supplies">View operational supplies and equipment</a>
 
       <div className="row">
@@ -125,7 +145,7 @@ export default function BranchStockWorkspace(){
 
     {location&&<>
       <StockCountControlSummary locationId={location}/>
-      <div className="grid">
+      <div className="grid wf30d-stock-metrics">
         {[
           ['Physical stock',total('onHand')],
           ['Sellable stock',total('sellable')],
@@ -140,9 +160,52 @@ export default function BranchStockWorkspace(){
       </div>
 
       <section className="card stack">
-        <h2>Stock availability</h2>
+        <div className="wf30d-toolbar">
+         <div className="wf30d-heading">
+          <span>Stock register</span>
+          <h2>Stock availability</h2>
+         </div>
 
-        <input placeholder="Search SKU, product, size or color"
+         <div className="wf30d-count" role="status">
+          {visible.length} of {stock.length} SKUs
+         </div>
+        </div>
+
+        <div className="wf30d-filters"
+         role="group" aria-label="Stock availability">
+
+         {([
+          ['all','All stock'],
+          ['available','Available'],
+          ['unavailable','No sellable stock'],
+          ['quarantine','Quarantined']
+         ] as const).map(([key,label])=>
+          <button
+           key={key}
+           type="button"
+           className="secondary"
+           aria-pressed={stockView===key}
+           onClick={()=>setStockView(key)}
+          >
+           {label}
+          </button>
+         )}
+
+         {(search||stockView!=='all')&&
+          <button
+           type="button"
+           className="secondary"
+           onClick={()=>{
+            setSearch('');
+            setStockView('all');
+           }}
+          >
+           Clear filters
+          </button>}
+        </div>
+
+        <input aria-label="Search branch inventory"
+          placeholder="Search SKU, product, size or color"
           value={search}
           onChange={e=>setSearch(e.target.value)}/>
 
@@ -161,7 +224,15 @@ export default function BranchStockWorkspace(){
                   <td>{item.sku}</td>
                   <td>{item.onHand}</td>
                   <td>{item.quarantined}</td>
-                  <td><strong>{item.sellable}</strong></td>
+                  <td>
+                   <strong className={
+                    Number(item.sellable)>0
+                     ?'wf30d-available'
+                     :'wf30d-unavailable'
+                   }>
+                    {item.sellable}
+                   </strong>
+                  </td>
                 </tr>
               )}
             </tbody>
@@ -174,12 +245,18 @@ export default function BranchStockWorkspace(){
       </section>
 
       <section className="card stack">
-        <h2>Request stock</h2>
+        <div className="wf30d-heading">
+         <span>Replenishment</span>
+         <h2>Request stock</h2>
+        </div>
         <a href="/admin?workspaceTab=Stock%20requests">Create, review or track multi-SKU and carton requests</a>
       </section>
 
       <section className="card">
-        <h2>Legacy single-SKU request history</h2>
+        <div className="wf30d-heading wf30d-history">
+         <span>Historical records</span>
+         <h2>Legacy single-SKU requests</h2>
+        </div>
         <p className="muted">Previously submitted legacy requests remain under the existing approval and transfer workflow.</p>
 
         <div className="tablewrap">

@@ -86,7 +86,7 @@ function Metric({
  title,value
 }:{title:string;value:unknown}){
  return (
-  <div className={styles.metric}>
+  <div className={styles.metric} data-wf30d-employee-metric="true">
    <span>{title}</span>
    <strong>{String(value??'-')}</strong>
   </div>
@@ -536,9 +536,9 @@ export default function EmployeePortal(){
 
  return (
 
-  <main className={styles.layout}>
+  <main className={styles.layout} data-wf30d-employee="true">
 
-   <aside className={styles.sidebar}>
+   <aside className={styles.sidebar} data-wf30d-sidebar="true">
     <div className={styles.brand}>WALKIFY</div>
     <div className={styles.subtitle}>Employee workspace</div>
 
@@ -551,6 +551,7 @@ export default function EmployeePortal(){
          ?styles.activeNav
          :styles.nav
        }
+       aria-current={section===item.key?'page':undefined}
        onClick={()=>navigate(item.key)}
       >
        {item.label}
@@ -565,7 +566,7 @@ export default function EmployeePortal(){
 
    <section className={styles.content}>
 
-    <header className={styles.header}>
+    <header className={styles.header} data-wf30d-header="true">
      <div>
       <div className={styles.eyebrow}>
        EMPLOYEE SELF-SERVICE
@@ -588,7 +589,7 @@ export default function EmployeePortal(){
     </header>
 
     {['payslips','attendance','leave'].includes(section)&&(
-     <div className={styles.filters}>
+     <div className={styles.filters} data-wf30d-period="true">
       <label>
        Year
        <select
@@ -646,7 +647,7 @@ export default function EmployeePortal(){
       </div>
 
       <div className={styles.panel}>
-       <h2>Next scheduled shift</h2>
+       <div className="wf30d-heading"><span>Schedule</span><h2>Next scheduled shift</h2></div>
 
        {data.nextShift?(
         <div className={styles.metrics}>
@@ -677,7 +678,7 @@ export default function EmployeePortal(){
 
     {!loading&&data&&section==='profile'&&(
      <div className={styles.panel}>
-      <h2>Personal and employment information</h2>
+      <div className="wf30d-heading"><span>My profile</span><h2>Personal and employment information</h2></div>
 
       <dl className={styles.details}>
        {[
@@ -709,7 +710,7 @@ export default function EmployeePortal(){
     {!loading&&data&&section==='payslips'&&(
      <>
       <div className={styles.panel}>
-       <h2>Authorized payslips</h2>
+       <div className="wf30d-heading"><span>Payroll</span><h2>Authorized payslips</h2></div>
 
        {!slips.length?
         <Empty message="No authorized payslips for this year."/>
@@ -893,7 +894,7 @@ export default function EmployeePortal(){
     {!loading&&data&&section==='leave'&&(
      <>
       <div className={styles.panel}>
-       <h2>Leave allocations</h2>
+       <div className="wf30d-heading"><span>Entitlement</span><h2>Leave allocations</h2></div>
 
        {!allocations.length?
         <Empty message="No leave allocations available."/>
@@ -929,7 +930,7 @@ export default function EmployeePortal(){
 
       {dashboard?.canRequestLeave&&(
        <form className={styles.panel} onSubmit={submitLeave}>
-        <h2>Request leave</h2>
+        <div className="wf30d-heading"><span>Leave application</span><h2>Request leave</h2></div>
 
         <div className={styles.formGrid}>
          <label>
@@ -990,7 +991,7 @@ export default function EmployeePortal(){
       )}
 
       <div className={styles.panel}>
-       <h2>Leave application history</h2>
+       <div className="wf30d-heading"><span>Previous applications</span><h2>Leave application history</h2></div>
 
        {!applications.length?
         <Empty message="No leave applications for this year."/>
@@ -1032,7 +1033,7 @@ export default function EmployeePortal(){
 
     {!loading&&data&&section==='documents'&&(
      <div className={styles.panel}>
-      <h2>Employment documents</h2>
+      <div className="wf30d-heading"><span>Documents</span><h2>Employment documents</h2></div>
        {data.contentDownloadEnabled?(
         <div className={styles.metrics}>
          {(data.documents??[]).map((item:Row)=>(

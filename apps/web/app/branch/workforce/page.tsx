@@ -57,6 +57,7 @@ export default function BranchWorkforce(){
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState('');
  const [revision,setRevision]=useState(0);
+ const [workspaceSearch,setWorkspaceSearch]=useState('');
 
  useEffect(()=>{
 
@@ -140,7 +141,16 @@ export default function BranchWorkforce(){
 
  },[revision]);
 
- return <main className="wf-u4-workforce">
+ const wf30dPermitted=modules.filter(item=>allowed.includes(item.href));
+
+ const wf30dMatches=wf30dPermitted.filter(item=>
+  [item.title,item.description]
+   .join(' ')
+   .toLowerCase()
+   .includes(workspaceSearch.trim().toLowerCase())
+ );
+
+ return <main className="wf-u4-workforce wf30d-directory">
 
   <div className="wf-u4-heading">
    <div>
@@ -173,10 +183,39 @@ export default function BranchWorkforce(){
    <>
 
     {allowed.length?
-     <div className="wf-u4-workspace-grid">
+     <div className="wf30d-directory-content">
 
-      {modules.filter(item=>allowed.includes(item.href))
-       .map(item=>
+      <div className="wf30d-directory-search">
+       <label>
+        <span>Find a workspace</span>
+        <input
+         type="search"
+         value={workspaceSearch}
+         placeholder="Search available workspaces"
+         onChange={e=>setWorkspaceSearch(e.target.value)}
+        />
+       </label>
+
+       <span className="wf30d-count" role="status">
+        {wf30dMatches.length} of {wf30dPermitted.length}
+       </span>
+
+       {workspaceSearch&&
+        <button type="button" className="secondary"
+         onClick={()=>setWorkspaceSearch('')}>
+         Clear
+        </button>}
+      </div>
+
+      {!wf30dMatches.length&&
+       <div className="wf30d-empty">
+        <strong>No matching workspace</strong>
+        <p>Try a different search term.</p>
+       </div>}
+
+      <div className="wf-u4-workspace-grid">
+
+      {wf30dMatches.map(item=>
 
         <Link
          key={item.href}
@@ -187,11 +226,15 @@ export default function BranchWorkforce(){
          <div>
           <strong>{item.title}</strong>
           <p>{item.description}</p>
+          <span className="wf30d-open">
+           Open workspace <span aria-hidden="true">&rarr;</span>
+          </span>
          </div>
         </Link>
 
       )}
 
+     </div>
      </div>
     :
      <section className="wf-u4-role-home">

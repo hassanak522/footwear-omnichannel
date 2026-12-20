@@ -228,8 +228,11 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
  }
  const pending=(history?.drafts||[]).filter(d=>!d.decision);
  const sourceLabel=(id:string)=>context?.sources.find(s=>s.id===id)?.name||id;
- return <section className="panel card stack" style={{minWidth:0}}>
-  <div style={flex}><div style={{flex:1}}><h2>Stock requests</h2><p>{context?.destination?.name||'Assigned branch'} · {context?.canReview?'Branch manager':'POS cashier'}</p></div>
+ return <section className="panel card stack wf30d-requests" style={{minWidth:0}}>
+  <div style={flex}><div style={{flex:1}}><div className="wf30d-heading">
+     <span>Branch replenishment</span>
+     <h2>Stock requests</h2>
+    </div><p>{context?.destination?.name||'Assigned branch'} · {context?.canReview?'Branch manager':'POS cashier'}</p></div>
    <button className="secondary" disabled={busy||!online} onClick={()=>void refresh(offset)}>Refresh</button></div>
   {!online&&<p role="alert">Internet connection required. No offline stock request is queued.</p>}
   {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
@@ -253,11 +256,19 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
       <div style={flex}><label style={{flex:1,minWidth:180}}>SKU<select value={variant} onChange={e=>setVariant(e.target.value)}><option value="">Choose SKU ({visible.length} matches)</option>{(variant&&!visible.slice(0,150).some(v=>v.id===variant)&&map.get(variant)?[map.get(variant)!,...visible.slice(0,150)]:visible.slice(0,150)).map(v=><option value={v.id} key={v.id}>{caption(v)}</option>)}</select></label>
        <label>Units<input type="number" min={1} max={1000000} step={1} value={qty||''} onChange={e=>setQty(Number(e.target.value))}/></label><button type="button" onClick={addLoose}>Add individual units</button></div>
       {visible.length>150&&<small>Showing first 150 matches; narrow the search.</small>}
-      {channel==='RETAIL'&&<details style={box}><summary>Predefined or custom cartons</summary>
-       <h3>Predefined carton</h3>
+      {channel==='RETAIL'&&<details style={box}><summary className="wf30d-carton-toggle">
+     Predefined and custom cartons
+    </summary>
+       <div className="wf30d-heading">
+     <span>Saved assortments</span>
+     <h3>Predefined carton</h3>
+    </div>
        <div style={flex}><label>Template<select value={templateId} onChange={e=>setTemplateId(e.target.value)}><option value="">Choose carton template</option>{context.templates.map(t=><option key={t.id} value={t.id}>{t.code} · {t.name} · {t.lines.reduce((n,l)=>n+l.quantity,0)} units · v{t.version}</option>)}</select></label>
         <label>Carton count<input type="number" min={1} max={100000} value={packs||''} onChange={e=>setPacks(Number(e.target.value))}/></label><button type="button" onClick={addTemplate}>Add predefined cartons</button></div>
-       <h3>Custom carton</h3><p>Choose a product and define its size/color composition.</p>
+       <div className="wf30d-heading">
+     <span>Size and color selection</span>
+     <h3>Custom carton</h3>
+    </div><p>Choose a product and define its size/color composition.</p>
        <div style={flex}><label>Product<select value={customProduct} onChange={e=>{if(customLines.length&&!window.confirm('Clear the unfinished carton composition?'))return;setCustomProduct(e.target.value);setCustomLines([]);setCustomVariant('');}}><option value="">Choose product</option>{products.map(([id,title])=><option key={id} value={id}>{title}</option>)}</select></label><label>Carton name<input maxLength={160} value={customName} onChange={e=>setCustomName(e.target.value)}/></label>
         <label>Size / color<select value={customVariant} onChange={e=>setCustomVariant(e.target.value)}><option value="">Choose size / color</option>{context.variants.filter(v=>v.productId===customProduct).map(v=><option key={v.id} value={v.id}>{v.sku} · {v.size} / {v.color}</option>)}</select></label><label>Units per carton<input type="number" min={1} max={10000} value={customQty||''} onChange={e=>setCustomQty(Number(e.target.value))}/></label><button type="button" onClick={addCustomLine}>Add composition line</button></div>
        {customLines.map(l=><div key={l.variantId} style={flex}><span>{caption(map.get(l.variantId))} × {l.quantityPerCarton}</span><button type="button" className="secondary" onClick={()=>setCustomLines(customLines.filter(x=>x.variantId!==l.variantId))}>Remove</button></div>)}
@@ -268,7 +279,29 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
       {!!loose.length&&<div><h3>Individual units</h3>{loose.map(l=><div key={l.variantId} style={flex}><span>{caption(map.get(l.variantId))} × {l.quantity}</span><button className="secondary" onClick={()=>setLoose(loose.filter(x=>x.variantId!==l.variantId))}>Remove</button></div>)}</div>}
       <label>Request note (optional)<textarea value={note} maxLength={500} onChange={e=>setNote(e.target.value)}/></label>
      </fieldset>
-     <h3>Request summary</h3>{expanded.length>0&&!valid&&<p role="alert">Reduce quantities: up to 500 SKUs, 1,000,000 total units per SKU, and 100,000 loose units per SKU in carton plans.</p>}<p>{groups.reduce((n,g)=>n+g.packQuantity,0)} cartons · {qtyText(loose,'quantity')} individual units · <strong>{total} total units / {expanded.length} SKUs</strong></p>
+     <div className="wf30d-heading">
+      <span>Review quantities</span>
+      <h3>Request summary</h3>
+     </div>{expanded.length>0&&!valid&&<p role="alert">Reduce quantities: up to 500 SKUs, 1,000,000 total units per SKU, and 100,000 loose units per SKU in carton plans.</p>}<div className="wf30d-request-summary">
+      <div>
+       <span>Cartons</span>
+       <strong>{
+        groups.reduce((n,g)=>n+g.packQuantity,0)
+       }</strong>
+      </div>
+      <div>
+       <span>Individual units</span>
+       <strong>{qtyText(loose,'quantity')}</strong>
+      </div>
+      <div>
+       <span>Unique SKUs</span>
+       <strong>{expanded.length}</strong>
+      </div>
+      <div className="wf30d-total">
+       <span>Total units</span>
+       <strong>{total}</strong>
+      </div>
+     </div>
      <div style={scroll}><table><thead><tr><th>SKU</th><th>Requested units</th></tr></thead><tbody>{expanded.map(l=><tr key={l.variantId}><td>{caption(map.get(l.variantId))}</td><td>{l.quantity}</td></tr>)}</tbody></table></div>
      {attempt&&<p>Attempt reference: {attempt.requestId}. Original request payload saved on this device. Retry uses the original reference and quantities.</p>}
      <div style={flex}><button disabled={busy||!online||(!attempt&&(!valid||customLines.length>0||!source||(!context.canReview&&(!deviceId||!shiftId))))} onClick={()=>void submit()}>{attempt?'Retry same request':context.canReview?'Submit stock request':'Send to branch manager'}</button>
@@ -290,7 +323,10 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
     </div>
    </>}
    {task==='REVIEW'&&context.canReview&&<div style={box}>
-    <h3>Pending branch-manager review</h3>
+    <div className="wf30d-heading">
+     <span>Approval queue</span>
+     <h3>Pending branch-manager review</h3>
+    </div>
     {!pending.length&&<p>No pending drafts on this page.</p>}
     {pending.map(d=><article key={d.request.requestId} style={box}><strong>{sourceLabel(d.request.transfer.sourceId)} · {d.request.transfer.stockChannel==='NON_TRADE'?'Operational':'Merchandise'}</strong>
      <p>{d.request.requestedBy} · {new Date(d.createdAt).toLocaleString()} · {d.request.note||'No note'}</p>
@@ -312,7 +348,10 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
     {!history?.drafts.length&&<p>No POS requests on this page.</p>}
     {history?.drafts.map(d=><details key={d.request.requestId} style={box}><summary>{new Date(d.createdAt).toLocaleDateString()} · {sourceLabel(d.request.transfer.sourceId)} · {qtyText(d.items,'quantity')} units · {d.transfer?.status||d.decision?.decision||'PENDING_REVIEW'}</summary>
      <p>{d.request.requestId} · {d.request.note||'No note'}</p>{d.items.map((i:any)=><div key={i.variantId}>{itemCaption(i.variant,i.variantId)} × {i.quantity}</div>)}{d.decision&&<p>Decision: {d.decision.decision} · {d.decision.reason}</p>}{d.transfer&&<p>Transfer: {d.transfer.transferNumber}</p>}</details>)}
-    {context.canReview&&<><h3>Incoming transfer register</h3><p>Source approval, dispatch and receipt are managed in Stock transfers.</p>
+    {context.canReview&&<><div className="wf30d-heading">
+     <span>Fulfillment</span>
+     <h3>Incoming transfer register</h3>
+    </div><p>Source approval, dispatch and receipt are managed in Stock transfers.</p>
      {!history?.transfers.length&&<p>No incoming transfers on this page.</p>}
      {history?.transfers.map(t=><details key={t.id} style={box}><summary>{t.transferNumber} · {t.source.name} · {t.status} · {t.stockChannel==='NON_TRADE'?'Operational':'Merchandise'}</summary><p>Requested {qtyText(t.items,'requestedQty')} / received {qtyText(t.items,'receivedQty')} / damaged {qtyText(t.items,'damagedQty')} / shortage {qtyText(t.items,'shortageQty')}</p>
       {t.items.map((i:any,j:number)=><div key={j}>{itemCaption(i.variant,'')} · {i.requestedQty} requested / {i.receivedQty} received</div>)}</details>)}</>}
