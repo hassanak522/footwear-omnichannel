@@ -952,7 +952,10 @@ export default function OperationalTable({
    </p>
   }
 
-  <div className="wf-op-overflow">
+  <div className="wf-op-overflow"
+   role="region"
+   aria-label="Scrollable records"
+   tabIndex={0}>
 
    <table>
 
@@ -1019,7 +1022,11 @@ export default function OperationalTable({
 
      {visible.map(record=>
 
-      <tr key={record.index}>
+      <tr key={record.index}
+       data-wf30f-selected={
+        full&&activeSelection.has(record.index)
+         ?'true':undefined
+       }>
 
        {full&&<td>
 
@@ -1063,6 +1070,7 @@ export default function OperationalTable({
        <td>
         <button type="button"
          disabled={!recordsCurrent}
+         aria-label={'View details for record '+(record.index+1)}
          onClick={()=>setDetail(record.index)}>
          View
         </button>
@@ -1077,7 +1085,7 @@ export default function OperationalTable({
    </table>
 
    {!visible.length&&
-    <div className="wf-op-empty">
+    <div className="wf-op-empty" role="status">
      <strong>No matching records</strong>
      <span>
       {rows.length
@@ -1089,7 +1097,20 @@ export default function OperationalTable({
 
   </div>
 
-  <div className="wf-op-pagination">
+  <div className="wf-op-pagination"
+   role="group"
+   aria-label="Record pagination">
+
+   <span className="wf30f-range"
+    role="status" aria-live="polite">
+    {filtered.length
+     ?(activePage*filters.size+1)+' - '+
+      Math.min(
+       (activePage+1)*filters.size,
+       filtered.length
+      )+' of '+filtered.length
+     :'0 records'}
+   </span>
 
    <label>
     Rows per page
@@ -1103,16 +1124,30 @@ export default function OperationalTable({
 
    <button type="button"
     disabled={activePage===0}
+    onClick={()=>setPage(0)}>
+    First
+   </button>
+
+   <button type="button"
+    disabled={activePage===0}
     onClick={()=>setPage(activePage-1)}>
     Previous
    </button>
 
-   <span>Page {activePage+1} of {pageCount}</span>
+   <span className="wf30f-page">
+    Page {activePage+1} of {pageCount}
+   </span>
 
    <button type="button"
     disabled={activePage+1>=pageCount}
     onClick={()=>setPage(activePage+1)}>
     Next
+   </button>
+
+   <button type="button"
+    disabled={activePage+1>=pageCount}
+    onClick={()=>setPage(pageCount-1)}>
+    Last
    </button>
 
   </div>

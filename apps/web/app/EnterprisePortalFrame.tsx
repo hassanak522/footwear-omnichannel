@@ -163,6 +163,19 @@ export default function EnterprisePortalFrame({
   'wf-portal-frame wf-portal-refined'+(isLogin?' wf-portal-login':'')
  }>
 
+  {!isLogin&&<button
+   type="button"
+   className="wf30f-skip"
+   onClick={()=>{
+    const content=document.getElementById(
+     'wf30f-portal-content'
+    );
+    content?.focus();
+    content?.scrollIntoView({block:'start'});
+   }}>
+   Skip to workspace content
+  </button>}
+
   <div className="wf-portal-topbar">
 
    <div className="wf-portal-brand">
@@ -225,7 +238,9 @@ export default function EnterprisePortalFrame({
     />
    )}
 
-   <div className="wf-portal-content">
+   <div className="wf-portal-content"
+    id="wf30f-portal-content"
+    tabIndex={-1}>
     {!isLogin&&<div id="wf-r21b-context-slot"/>}
     {children}
    </div>

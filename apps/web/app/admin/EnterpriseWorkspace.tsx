@@ -646,6 +646,19 @@ export default function EnterpriseWorkspace({
   'wf-shell'+(collapsed?' wf-collapsed':'')
  }>
 
+  <button
+   type="button"
+   className="wf30f-skip"
+   onClick={()=>{
+    const content=document.getElementById(
+     'wf30f-hq-content'
+    );
+    content?.focus();
+    content?.scrollIntoView({block:'start'});
+   }}>
+   Skip to workspace content
+  </button>
+
   {mobileOpen&&<button
    type="button"
    className="wf-mobile-overlay"
@@ -1085,7 +1098,9 @@ export default function EnterpriseWorkspace({
 
    </div>
 
-   <div className="wf-content">
+   <div className="wf-content"
+    id="wf30f-hq-content"
+    tabIndex={-1}>
 
 
     {remoteAllowed&&remoteSelected&&
