@@ -660,7 +660,8 @@ export function CartonRequisitionBuilder({
   }
  }
 
- return <fieldset disabled={busy||loading}
+ return <fieldset className="wf30b-packing"
+  disabled={busy||loading}
   style={{border:0,padding:0,margin:0}}>
 
   {error&&<p role="alert" style={{color:'#b91c1c'}}>
@@ -669,8 +670,46 @@ export function CartonRequisitionBuilder({
 
   {notice&&<p role="status">{notice}</p>}
 
+  <div className="wf30b-order-summary">
+   <div className="wf30b-order-title">
+    <span className="wf30b-eyebrow">Procurement</span>
+    <strong>Purchase draft</strong>
+   </div>
+
+   <div>
+    <span>Cartons</span>
+    <strong>{groups.reduce(
+     (sum,g)=>sum+(Number(g.packQuantity)||0),0
+    )}</strong>
+   </div>
+
+   <div>
+    <span>Loose pairs</span>
+    <strong>{loose.reduce(
+     (sum,line)=>sum+line.quantity,0
+    )}</strong>
+   </div>
+
+   <div>
+    <span>Unique SKUs</span>
+    <strong>{skuRows.length}</strong>
+   </div>
+
+   <div>
+    <span>Total pairs</span>
+    <strong>{skuRows.reduce(
+     (sum,row)=>sum+row.quantity,0
+    )}</strong>
+   </div>
+
+   <div className="wf30b-order-total">
+    <span>Estimated value</span>
+    <strong>{skuRows.length?'PKR '+money(total):'--'}</strong>
+   </div>
+  </div>
+
   <section style={panel}>
-   <h3>Add predefined cartons</h3>
+   <h3>Predefined cartons</h3>
 
    <div style={grid}>
     <label>Carton template
@@ -715,7 +754,7 @@ export function CartonRequisitionBuilder({
   </section>
 
   <section style={panel}>
-   <h3>Custom carton and loose pairs</h3>
+   <h3>Custom cartons and individual pairs</h3>
 
    <div style={grid}>
     <label>Search article
@@ -937,7 +976,13 @@ export function CartonRequisitionBuilder({
 
   {skuRows.length>0&&
    <section style={panel}>
-    <h3>Consolidated SKU requirements and estimates</h3>
+    <div className="wf30b-section-heading">
+     <div>
+      <span className="wf30b-eyebrow">Review</span>
+      <h3>SKU quantities and estimated costs</h3>
+     </div>
+     <span className="wf30b-badge">{skuRows.length} SKUs</span>
+    </div>
 
     <p style={muted}>
      Overlapping carton contents and loose pairs are combined.

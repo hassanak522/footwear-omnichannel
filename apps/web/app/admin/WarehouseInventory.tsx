@@ -184,7 +184,13 @@ export default function WarehouseInventory() {
 
   return (
     <section className="card stack">
-      <h2>Warehouse inventory control</h2>
+      <div className="wf30b-section-heading">
+     <div>
+      <span className="wf30b-eyebrow">Inventory</span>
+      <h2>Warehouse inventory</h2>
+     </div>
+     <span className="wf30b-badge">Read only</span>
+    </div>
       <p className="muted">
         Read-only warehouse stock visibility. Low-stock alerts use
         a configurable sellable-unit threshold. Discrepancy indicators
@@ -270,7 +276,7 @@ export default function WarehouseInventory() {
 
       {!loading && !error && warehouseId && (
         <>
-          <div className="grid">
+          <div className="grid wf30b-stock-grid">
             {[
               ['Stocked SKUs',summary.skus],
               ['On-hand units',summary.onHand],
@@ -280,7 +286,16 @@ export default function WarehouseInventory() {
               ['Low-stock SKUs',summary.low],
               ['Balance issues',summary.issues],
             ].map(([label,value])=>(
-              <div className="card" key={String(label)}>
+              <div
+                className={'card wf30b-stock-card'+(
+                 Number(value)>0&&label==='Balance issues'
+                  ?' wf30b-stock-danger'
+                  :Number(value)>0&&label==='Low-stock SKUs'
+                   ?' wf30b-stock-warning'
+                   :label==='Sellable units'
+                    ?' wf30b-stock-positive':''
+                )}
+                key={String(label)}>
                 <span className="muted">{label}</span>
                 <div className="metric">{value}</div>
               </div>
@@ -292,7 +307,48 @@ export default function WarehouseInventory() {
             Variants with no stock-balance record are not included.
           </p>
 
-          <div className="tablewrap">
+          <div className="wf30b-filter-actions">
+            <button
+             type="button"
+             className="secondary"
+             onClick={()=>{
+              setOnlyLow(false);
+              setOnlyIssues(false);
+              setSearch('');
+             }}>
+             All stock
+            </button>
+
+            <button
+             type="button"
+             className="secondary"
+             aria-pressed={onlyLow&&!onlyIssues}
+             onClick={()=>{
+              setOnlyLow(true);
+              setOnlyIssues(false);
+             }}>
+             Low stock ({summary.low})
+            </button>
+
+            <button
+             type="button"
+             className="secondary"
+             aria-pressed={onlyIssues&&!onlyLow}
+             onClick={()=>{
+              setOnlyLow(false);
+              setOnlyIssues(true);
+             }}>
+             Balance issues ({summary.issues})
+            </button>
+           </div>
+
+           {filtered.length===0&&
+            <div className="wf30b-empty" role="status">
+             <strong>No matching stock records</strong>
+             <p>Adjust your search or stock filters.</p>
+            </div>}
+
+           <div className="tablewrap wf30b-stock-table">
             <table>
               <thead>
                 <tr>
@@ -316,7 +372,9 @@ export default function WarehouseInventory() {
                   const low=sellable<=threshold;
 
                   return (
-                    <tr key={b.id}>
+                    <tr key={b.id}
+                       className={issue?'wf30b-row-danger':
+                        low?'wf30b-row-warning':''}>
                       <td title={b.variantId}>{b.variant.sku}<div className="muted">{b.variant.barcode||'No barcode'}</div></td>
                       <td>
                         {[b.variant.size,b.variant.color]
@@ -329,7 +387,9 @@ export default function WarehouseInventory() {
                       <td>{b.protectedUnits??'—'}</td>
                       <td>{b.quarantined}</td>
                       <td>{b.safetyBuffer}</td>
-                      <td>{sellable}</td>
+                      <td><strong className="wf30b-quantity">
+                       {sellable}
+                      </strong></td>
                       <td>
                         {issue ? 'Review balance' :
                           b.tradeEligible!==true?'Not retail eligible':low ? 'Low stock' : 'Healthy'}

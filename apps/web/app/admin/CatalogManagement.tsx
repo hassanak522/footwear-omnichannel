@@ -32,6 +32,94 @@ type Product = {
  variants:Variant[];
 };
 
+function WalkifyVariantMatrix({
+ product
+}:{
+ product:Product
+}){
+ const [visible,setVisible]=useState(false);
+
+ const matrix=useMemo(()=>{
+  const sizes=Array.from(new Set(
+   product.variants.map(v=>v.size||'Unspecified')
+  )).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+
+  const colors=Array.from(new Set(
+   product.variants.map(v=>v.color||'Unspecified')
+  )).sort((a,b)=>a.localeCompare(b));
+
+  const values=new Map<string,Variant[]>();
+
+  for(const variant of product.variants){
+   const key=JSON.stringify([
+    variant.color||'Unspecified',
+    variant.size||'Unspecified'
+   ]);
+   values.set(key,[...(values.get(key)||[]),variant]);
+  }
+
+  return {sizes,colors,values};
+ },[product.variants]);
+
+ if(!product.variants.length)return null;
+
+ return <div className="wf30b-matrix">
+  <button
+   type="button"
+   className="secondary wf30b-matrix-toggle"
+   aria-expanded={visible}
+   onClick={()=>setVisible(v=>!v)}
+  >
+   {visible?'Hide size and color matrix':'View size and color matrix'}
+   {' ('+matrix.sizes.length+' sizes, '+matrix.colors.length+' colors)'}
+  </button>
+
+  {visible&&<>
+   <div className="wf30b-scroll" tabIndex={0}
+    role="region" aria-label={product.title+' variant matrix'}>
+    <table className="wf30b-matrix-table">
+     <caption>Configured SKU combinations for {product.title}</caption>
+     <thead>
+      <tr>
+       <th scope="col">Color / Size</th>
+       {matrix.sizes.map(size=>
+        <th scope="col" key={size}>{size}</th>
+       )}
+      </tr>
+     </thead>
+     <tbody>
+      {matrix.colors.map(color=>
+       <tr key={color}>
+        <th scope="row">{color}</th>
+        {matrix.sizes.map(size=>{
+         const items=matrix.values.get(
+          JSON.stringify([color,size])
+         )||[];
+
+         return <td key={size}>
+          {items.length?items.map(v=>
+           <div key={v.id}
+            className={'wf30b-sku '+(
+             v.active&&product.active?'is-active':'is-inactive'
+            )}>
+            <strong>{v.sku}</strong>
+            <small>{v.active&&product.active?'Active':'Inactive'}</small>
+           </div>
+          ):<span className="wf30b-missing">No SKU</span>}
+         </td>;
+        })}
+       </tr>
+      )}
+     </tbody>
+    </table>
+   </div>
+   <p className="wf30b-caption">
+    This matrix shows catalog combinations. Stock quantities are available in inventory.
+   </p>
+  </>}
+ </div>;
+}
+
 type Option = {id:string;name:string};
 
 async function api(path:string,method='GET',body?:unknown){
@@ -577,7 +665,7 @@ export default function CatalogManagement({
    onClose={()=>setPrintLabels(null)}
   />}
 
-  {pageProducts.map(p=><article className="card" key={p.id}>
+  {pageProducts.map(p=><article className="card wf30b-product" key={p.id}>
    <div className="row">
     <strong>{p.title}</strong>
     <span>{p.category?.name||'Uncategorized'}</span>
@@ -617,7 +705,19 @@ export default function CatalogManagement({
      {p.active?'Deactivate':'Activate'}
     </button>
    </div>
-   <p className="muted">{p.slug}</p>
+   <div className="wf30b-product-meta">
+     <span>{p.slug}</span>
+     <span className="wf30b-badge">
+      {p.variants.length} SKUs
+     </span>
+     <span className="wf30b-badge wf30b-positive">
+      {p.variants.filter(v=>v.active).length} active variants
+     </span>
+    </div>
+
+    {tradeItem(p.enterpriseItemClass)&&
+     <WalkifyVariantMatrix product={p}/>}
+
 
    <details
     className="wf-r21b-variants"
@@ -625,7 +725,7 @@ export default function CatalogManagement({
      p.variants.some(v=>v.id===recordFocus.id)?true:undefined}
    >
     <summary>
-     {p.variants.length} SKU variants - view sizes, colors and barcodes
+     Manage SKUs, prices and barcodes ({p.variants.length})
     </summary>
 
    <div style={{overflowX:'auto'}}>

@@ -678,7 +678,15 @@ export default function ExecutiveDashboard({
 
 
   <Section expanded title="Business at a glance">
-   <div className="wf-r21-kpi-grid">
+   <div className="wf30b-section-heading">
+     <div>
+      <span className="wf30b-eyebrow">Performance</span>
+      <h3>Sales and profitability</h3>
+     </div>
+     <span className="wf30b-caption">Selected reporting period</span>
+    </div>
+
+    <div className="wf-r21-kpi-grid wf30b-kpis wf30b-performance">
 
     <Tile label="Retail POS gross sales"
      value={money(retail?.gross)}
@@ -695,6 +703,18 @@ export default function ExecutiveDashboard({
     <Tile label="Posted net profit"
      value={money(pnl?.netProfit)}
      note="Selected UTC journal period"/>
+
+    </div>
+
+    <div className="wf30b-section-heading">
+     <div>
+      <span className="wf30b-eyebrow">Financial position</span>
+      <h3>Current balances</h3>
+     </div>
+     <span className="wf30b-caption">Latest available records</span>
+    </div>
+
+    <div className="wf-r21-kpi-grid wf30b-kpis wf30b-balances">
 
     <Tile label="Recorded inventory value"
      value={money(valuation?.recordedValue)}

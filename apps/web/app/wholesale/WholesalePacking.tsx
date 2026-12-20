@@ -362,9 +362,41 @@ export default function WholesalePacking({
   setDraft(next);
  }
 
- return <div style={box}>
+ return <div style={box} className="wf30b-packing">
 
-  <h3>Wholesale order composition</h3>
+  <div className="wf30b-section-heading">
+   <div>
+    <span className="wf30b-eyebrow">Wholesale</span>
+    <h3>Build your order</h3>
+   </div>
+  </div>
+
+  <div className="wf30b-order-summary">
+   <div className="wf30b-order-title">
+    <span className="wf30b-eyebrow">Packing</span>
+    <strong>Order draft</strong>
+   </div>
+   <div>
+    <span>Cartons</span>
+    <strong>{cartonCount}</strong>
+   </div>
+   <div>
+    <span>Pairs in cartons</span>
+    <strong>{cartonPairs}</strong>
+   </div>
+   <div>
+    <span>Loose pairs</span>
+    <strong>{loosePairs}</strong>
+   </div>
+   <div>
+    <span>Unique SKUs</span>
+    <strong>{rows.length}</strong>
+   </div>
+   <div className="wf30b-order-total">
+    <span>Total pairs</span>
+    <strong>{cartonPairs+loosePairs}</strong>
+   </div>
+  </div>
 
   <p>
    Choose a product from the warehouse catalog.
@@ -603,7 +635,13 @@ export default function WholesalePacking({
     </div>
    )}
 
-   <h4>Combined SKU quantities</h4>
+   <div className="wf30b-section-heading">
+     <div>
+      <span className="wf30b-eyebrow">Review</span>
+      <h4>Consolidated SKU quantities</h4>
+     </div>
+     <span className="wf30b-badge">{rows.length} SKUs</span>
+    </div>
 
    <div style={{overflowX:'auto'}}>
     <table style={{width:'100%',textAlign:'left'}}>
