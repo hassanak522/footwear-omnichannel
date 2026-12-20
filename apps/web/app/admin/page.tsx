@@ -271,7 +271,10 @@ export default function Admin(){
   return ()=>readController.current?.abort();
  },[workspaceKey]);
  useEffect(()=>()=>{readController.current?.abort();searchController.current?.abort();},[]);
- async function login(e:React.FormEvent){e.preventDefault();setError('');try{const r=await fetch('/api/admin-session/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});const x=await r.json();if(!r.ok)throw Error(x.message||'Login failed');await restoreIdentity();setPassword('')}catch(e:any){setError(e.message)}}
+ const [r30ShowPassword,setR30ShowPassword]=useState(false);
+ const [r30SigningIn,setR30SigningIn]=useState(false);
+
+ async function login(e:React.FormEvent){e.preventDefault();if(r30SigningIn)return;setR30SigningIn(true);setError('');try{const r=await fetch('/api/admin-session/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});const x=await r.json();if(!r.ok)throw Error(x.message||'Login failed');await restoreIdentity();setPassword('');setR30ShowPassword(false)}catch(e:any){setError(e.message)}finally{setR30SigningIn(false)}}
  async function mutate(path:string,body:unknown){setBusy(true);setError('');try{await req(path,'POST',body);if(path==='/retail/customers')setData(old=>({...old,customersSearch:[]}));await refresh()}catch(e:any){setError(e.message)}finally{setBusy(false)}}
  /* R14D4_WAREHOUSE_BARCODE */
 
@@ -592,13 +595,104 @@ export default function Admin(){
  const list=(path:string):Any[]=>Array.isArray(data[path])?data[path]:[];
  const attention=data['/hq/attention']||{};
  return <>
- {!token&&
-  <header className="wf-login-header">
-   <strong>WALKIFY</strong>
-   <span>Enterprise Management</span>
-  </header>
- }
- <main className={token?'wf-host-main':undefined}>{!token?<div className="card" style={{maxWidth:460,margin:'50px auto'}}><h1>Staff login</h1><form onSubmit={login} className="stack"><label>Email<input type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label><button>Sign in</button></form><p className="muted">Sign in with your assigned Walkify staff account.</p></div>:
+
+ <main className={token?'wf-host-main':'wf-r30-login'}>
+
+ {!token?<>
+
+  <div className="wf-r30-identity">
+
+   <div className="wf-r30-wordmark">
+    <span aria-hidden="true">W</span>
+    Walkify
+   </div>
+
+   <div>
+    <div className="wf-r30-identity-title">
+     Retail operations
+     <br/>
+     in one place.
+    </div>
+
+    <p>
+     Manage your stores, inventory, purchasing,
+     people and finances from your central workspace.
+    </p>
+   </div>
+
+   <small>Walkify Enterprise Management</small>
+
+  </div>
+
+  <div className="wf-r30-auth">
+
+   <div className="wf-r30-auth-inner">
+
+    <h1>Welcome back</h1>
+
+    <p>Sign in to your staff workspace.</p>
+
+    <form onSubmit={login}>
+
+     <label>
+      Email address
+
+      <input
+       type="email"
+       autoComplete="username"
+       placeholder="Enter your email address"
+       required
+       value={email}
+       disabled={r30SigningIn}
+       onChange={e=>setEmail(e.target.value)}
+      />
+
+     </label>
+
+     <label>
+      Password
+
+      <input
+       type={r30ShowPassword?'text':'password'}
+       autoComplete="current-password"
+       placeholder="Enter your password"
+       required
+       value={password}
+       disabled={r30SigningIn}
+       onChange={e=>setPassword(e.target.value)}
+      />
+
+     </label>
+
+     <button
+      type="button"
+      className="wf-r30-show"
+      aria-pressed={r30ShowPassword}
+      onClick={()=>setR30ShowPassword(v=>!v)}
+     >
+      {r30ShowPassword?'Hide password':'Show password'}
+     </button>
+
+     {error&&
+      <div role="alert" className="wf-r30-auth-error">
+       {error}
+      </div>
+     }
+
+     <button
+      type="submit"
+      disabled={r30SigningIn}
+     >
+      {r30SigningIn?'Signing in...':'Sign in'}
+     </button>
+
+    </form>
+
+   </div>
+
+  </div>
+
+ </>:
 <EnterpriseWorkspace
  tabs={tabs}
  tab={tab}
@@ -1016,7 +1110,7 @@ export default function Admin(){
  Existing inventory protections and valuation authorization requirements
  are enforced by the server. Use physical stock counts for reconciliation.
 </p>
-<button disabled={busy}>Review and record adjustment</button></form></section>}</EnterpriseWorkspace>}{error&&<Feedback tone="danger">{error}</Feedback>}{token&&Object.entries(data).filter(([k,v])=>activePaths.includes(k)&&v?.error).map(([k,v])=><p className="error" key={k}>{k}: {(v as Any).error}</p>)}</main></>
+<button disabled={busy}>Review and record adjustment</button></form></section>}</EnterpriseWorkspace>}{token&&error&&<Feedback tone="danger">{error}</Feedback>}{token&&Object.entries(data).filter(([k,v])=>activePaths.includes(k)&&v?.error).map(([k,v])=><p className="error" key={k}>{k}: {(v as Any).error}</p>)}</main></>
 }
 function Table({rows}:{rows:Any[]}){
  const scope=useId();

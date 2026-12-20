@@ -267,6 +267,50 @@ export default function OperationalTable({
 
  const full=mode==='full';
 
+ const [r30Compact,setR30Compact]=useState(false);
+
+ useEffect(()=>{
+
+  function syncDensity(){
+   try{
+    setR30Compact(
+     localStorage.getItem('walkify:r30:density')==='compact'
+    );
+   }catch{}
+  }
+
+  syncDensity();
+
+  window.addEventListener(
+   'walkify-r30-density',
+   syncDensity
+  );
+
+  return ()=>window.removeEventListener(
+   'walkify-r30-density',
+   syncDensity
+  );
+
+ },[]);
+
+ function r30ChangeDensity(){
+
+  const next=!r30Compact;
+
+  setR30Compact(next);
+
+  try{
+   localStorage.setItem(
+    'walkify:r30:density',
+    next?'compact':'comfortable'
+   );
+
+   window.dispatchEvent(
+    new Event('walkify-r30-density')
+   );
+  }catch{}
+ }
+
  const [filters,setFilters]=useState<Filters>(defaults);
  const [page,setPage]=useState(0);
  const [sort,setSort]=useState<Sort|null>(null);
@@ -705,9 +749,23 @@ export default function OperationalTable({
 
  },[inspected]);
 
- return <section className="wf-operational-table">
+ return <section className={
+  'wf-operational-table'+
+  (r30Compact?' wf-r30-compact':'')
+ }>
 
   <div className="wf-op-toolbar">
+
+   <button
+    type="button"
+    className="wf-r30-density"
+    aria-pressed={r30Compact}
+    aria-label="Compact table rows"
+    title="Change table row spacing"
+    onClick={r30ChangeDensity}
+   >
+    {r30Compact?'Compact':'Comfortable'}
+   </button>
 
    {full&&<>
 

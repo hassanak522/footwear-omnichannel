@@ -339,6 +339,128 @@ export default function EnterpriseWorkspace({
 
  },[ready,tabs.join('|'),isHQ,isStaff,scoped.groups]);
 
+
+ const [r30Pinned,setR30Pinned]=useState<string[]>([]);
+ const [r30Recent,setR30Recent]=useState<string[]>([]);
+ const [r30Owner,setR30Owner]=useState('');
+
+ const r30Key='walkify:r30:quick:'+preferenceKey;
+
+ const r30Entries=groups.flatMap(group=>
+  group.entries.filter(entry=>
+   Boolean(entry.tab&&tabs.includes(entry.tab))
+  )
+ );
+
+ useEffect(()=>{
+
+  if(!ready)return;
+
+  function stored(key:string):string[]{
+
+   try{
+
+    const found=JSON.parse(
+     sessionStorage.getItem(key)||'[]'
+    );
+
+    if(!Array.isArray(found))return [];
+
+    return found.filter(
+     (value:unknown)=>typeof value==='string'
+    );
+
+   }catch{
+    return [];
+   }
+  }
+
+  setR30Pinned(stored(r30Key+':pins').slice(0,6));
+  setR30Recent(stored(r30Key+':recent').slice(0,5));
+  setR30Owner(r30Key);
+
+ },[ready,r30Key]);
+
+ useEffect(()=>{
+
+  if(
+   !ready||
+   r30Owner!==r30Key||
+   !tab||
+   !tabs.includes(tab)
+  )return;
+
+  setR30Recent(previous=>{
+
+   const next=[
+    tab,
+    ...previous.filter(value=>value!==tab)
+   ].slice(0,5);
+
+   try{
+    sessionStorage.setItem(
+     r30Key+':recent',
+     JSON.stringify(next)
+    );
+   }catch{}
+
+   return next;
+
+  });
+
+ },[ready,r30Owner,r30Key,tab,tabs.join('|')]);
+
+ function r30TogglePin(){
+
+  if(!tab||!tabs.includes(tab)||r30Owner!==r30Key){
+   return;
+  }
+
+  const next=r30Pinned.includes(tab)
+   ?r30Pinned.filter(value=>value!==tab)
+   :[tab,...r30Pinned].slice(0,6);
+
+  setR30Pinned(next);
+
+  try{
+   sessionStorage.setItem(
+    r30Key+':pins',
+    JSON.stringify(next)
+   );
+  }catch{}
+ }
+
+ function r30Shortcut(key:string,pinned:boolean){
+
+  const entry=r30Entries.find(item=>item.tab===key);
+
+  if(!entry)return null;
+
+  return <button
+   key={key}
+   type="button"
+   className="wf-r30-shortcut"
+   onClick={()=>navigate(entry)}
+  >
+   <span className="wf-r30-shortcut-mark"
+    aria-hidden="true">
+    {pinned?'★':'↗'}
+   </span>
+
+   {entry.label}
+  </button>;
+ }
+
+ const r30VisiblePins=r30Pinned.filter(
+  key=>r30Entries.some(item=>item.tab===key)
+ );
+
+ const r30VisibleRecent=r30Recent.filter(
+  key=>key!==tab&&
+   !r30Pinned.includes(key)&&
+   r30Entries.some(item=>item.tab===key)
+ ).slice(0,3);
+
  const activeGroup=groups.find(group=>
   group.entries.some(entry=>entry.tab===tab)
  );
@@ -552,6 +674,39 @@ export default function EnterpriseWorkspace({
    </div>
 
    <nav className="wf-navigation">
+
+    {!collapsed&&ready&&r30Owner===r30Key&&
+     (r30VisiblePins.length>0||
+      r30VisibleRecent.length>0)&&
+
+     <div className="wf-r30-quick">
+
+      {r30VisiblePins.length>0&&<>
+
+       <div className="wf-r30-quick-heading">
+        Favourites
+       </div>
+
+       {r30VisiblePins.map(
+        key=>r30Shortcut(key,true)
+       )}
+
+      </>}
+
+      {r30VisibleRecent.length>0&&<>
+
+       <div className="wf-r30-quick-heading">
+        Recently opened
+       </div>
+
+       {r30VisibleRecent.map(
+        key=>r30Shortcut(key,false)
+       )}
+
+      </>}
+
+     </div>
+    }
 
     {groups.map(group=>{
 
@@ -910,7 +1065,18 @@ export default function EnterpriseWorkspace({
       className="wf-icon-button"
       title="Sign out"
       aria-label="Sign out"
-      onClick={()=>void onLogout()}
+      onClick={()=>{
+
+       try{
+        sessionStorage.removeItem(r30Key+':pins');
+        sessionStorage.removeItem(r30Key+':recent');
+       }catch{}
+
+       setR30Pinned([]);
+       setR30Recent([]);
+       void onLogout();
+
+      }}
      >
       <Icon name="logout"/>
      </button>
@@ -1019,6 +1185,30 @@ export default function EnterpriseWorkspace({
 
      </div>
 
+     <div className="wf-r30-heading-actions">
+
+      {ready&&activeEntry?.tab&&
+       tabs.includes(tab)&&
+       r30Owner===r30Key&&
+       <button
+        type="button"
+        className="wf-r30-pin"
+        aria-pressed={r30Pinned.includes(tab)}
+        title={r30Pinned.includes(tab)
+         ?'Remove from favourites'
+         :'Pin workspace (up to six)'}
+        onClick={r30TogglePin}
+       >
+        <span aria-hidden="true">
+         {r30Pinned.includes(tab)?'★':'☆'}
+        </span>
+
+        {r30Pinned.includes(tab)
+         ?'Pinned'
+         :'Pin workspace'}
+       </button>
+      }
+
      {!isHQ&&<button
       type="button"
       className="wf-refresh-button"
@@ -1038,6 +1228,8 @@ export default function EnterpriseWorkspace({
         ?'Refresh data'
         :'Refresh access'}
      </button>}
+
+     </div>
 
     </div>
 

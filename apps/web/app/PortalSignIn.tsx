@@ -132,7 +132,7 @@ export default function PortalSignIn({
 
  return (
 
-  <section style={{
+  <section className="wf-r30-portal-login" style={{
    maxWidth:460,
    margin:'24px auto',
    background:'#fff',

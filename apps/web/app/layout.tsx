@@ -1,4 +1,5 @@
 import './style.css';
+import './walkify-design.css';
 import EnterprisePortalFrame from './EnterprisePortalFrame';
 
 // R15D1_CROSS_WORKSPACE_DESIGN
