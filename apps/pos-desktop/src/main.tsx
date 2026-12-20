@@ -2750,9 +2750,67 @@ const unresolvedExchanges=exchangeRecords.filter(
  }
 }
 async function saveSettings(){await Promise.all([window.pos.setConfig('apiUrl',api),window.pos.setConfig('deviceId',device),window.pos.setConfig('locationId',location)]);setStatus('Device settings saved locally');}
-return <div className="app"><aside className="sidebar"><div className="brand"><div className="brandicon">F</div><div><strong>WALKIFY</strong><small>{POS_DEPLOYMENT_LABEL} POS</small></div></div><div className="sidehead">WORKSPACE</div><button className={tab==='sale'?'nav active':'nav'} onClick={()=>setTab('sale')}><ShoppingCart size={19}/> New sale</button><button className={tab==='history'?'nav active':'nav'} onClick={async()=>{await refreshHistory();setTab('history');}}><Receipt size={19}/> Sales & sync <span className="count">{pending}</span></button><button className={tab==='requests'?'nav active':'nav'} onClick={()=>setTab('requests')}><Package size={19}/> Stock requests</button><button className={tab==='settings'?'nav active':'nav'} onClick={()=>setTab('settings')}><Settings size={19}/> Setup & shift</button><div className="sidebarbottom"><label className="hint"><input type="checkbox" checked={autoSync} onChange={e=>setAutoSync(e.target.checked)}/> Auto-sync every 30s</label><div className="connection">{online?<Wifi size={17}/>:<WifiOff size={17}/>} {online?'Network available':'Offline mode'}</div><div className="subtle">Local-first desktop · v0.1</div></div></aside><main className="main"><header><div><div className="eyebrow">BRANCH OPERATIONS</div><h1>{tab==='sale'?'New sale':tab==='history'?'Sales & synchronization':tab==='requests'?'Stock requests':'Device setup & cashier shift'}</h1><p>{tab==='requests'?'Branch stock requests · Manager review':'Barcode-first checkout · Locally saved transactions'}</p></div><button className="secondary" onClick={()=>void sync(false)} disabled={busy||!token}><RefreshCw size={16}/> Sync now {pending>0?`(${pending})`:''}</button></header>{tab==='requests'&&(!token||!location?<section className="panel"><h2>Sign in and configure your branch</h2><p>Stock requests require a central API session and configured branch.</p><button onClick={()=>setTab('settings')}>Setup & shift</button></section>:<BranchRequestWorkspace key={location+':'+token.slice(-12)} request={request} locationId={location} deviceId={device} shiftId={shift} online={online}/>)}{tab==='sale'&&(
+return <div className="app wf30e-app"><aside className="sidebar"><div className="brand"><div className="brandicon" aria-hidden="true">W</div><div><strong>WALKIFY</strong><small>{POS_DEPLOYMENT_LABEL} POS</small></div></div><div className="sidehead">WORKSPACE</div><button aria-current={tab==='sale'?'page':undefined} className={tab==='sale'?'nav active':'nav'} onClick={()=>setTab('sale')}><ShoppingCart size={19}/> New sale</button><button aria-current={tab==='history'?'page':undefined} className={tab==='history'?'nav active':'nav'} onClick={async()=>{await refreshHistory();setTab('history');}}><Receipt size={19}/> Sales & sync <span className="count">{pending}</span></button><button aria-current={tab==='requests'?'page':undefined} className={tab==='requests'?'nav active':'nav'} onClick={()=>setTab('requests')}><Package size={19}/> Stock requests</button><button aria-current={tab==='settings'?'page':undefined} className={tab==='settings'?'nav active':'nav'} onClick={()=>setTab('settings')}><Settings size={19}/> Setup & shift</button>{tab==='sale'&&
+   <nav className="wf30e-shortcuts"
+    aria-label="Sale shortcuts">
+
+    <div className="sidehead">SALE SHORTCUTS</div>
+
+    <button type="button" className="nav"
+     disabled={busy}
+     onClick={()=>{
+      searchRef.current?.scrollIntoView({
+       block:'center'
+      });
+      searchRef.current?.focus();
+     }}>
+     <Search size={16}/> Scan product
+    </button>
+
+    {([
+     ['wf30e-discounts','Discounts'],
+     ['wf30e-customer','Customer'],
+     ['wf30e-cart','Current cart'],
+     ['wf30e-payment','Payment']
+    ] as const).map(([id,label])=>
+     <button key={id}
+      type="button"
+      className="nav"
+      onClick={()=>{
+       const target=document.getElementById(id);
+       target?.scrollIntoView({block:'start'});
+       target?.focus({preventScroll:true});
+      }}>
+      <span aria-hidden="true">&rarr;</span>
+      {label}
+     </button>
+    )}
+   </nav>
+  }
+
+  <div className="sidebarbottom"><label className="hint"><input type="checkbox" checked={autoSync} onChange={e=>setAutoSync(e.target.checked)}/> Auto-sync every 30s</label><div className={
+   'connection '+(online?'wf30e-online':'wf30e-offline')
+  } role="status">{online?<Wifi size={17}/>:<WifiOff size={17}/>} {online?'Network available':'Offline mode'}</div><div className="subtle">
+   Walkify POS · v{__WALKIFY_DEPLOYMENT__.version}
+  </div></div></aside><main className="main"><header><div><div className="eyebrow">BRANCH OPERATIONS</div><h1>{tab==='sale'?'New sale':tab==='history'?'Sales & synchronization':tab==='requests'?'Stock requests':'Device setup & cashier shift'}</h1><p>{tab==='requests'?'Branch stock requests · Manager review':'Barcode-first checkout · Locally saved transactions'}</p></div><button className="secondary" onClick={()=>void sync(false)} disabled={busy||!token}><RefreshCw size={16}/> Sync now {pending>0?`(${pending})`:''}</button></header>{tab==='requests'&&(!token||!location?<section className="panel"><h2>Sign in and configure your branch</h2><p>Stock requests require a central API session and configured branch.</p><button onClick={()=>setTab('settings')}>Setup & shift</button></section>:<BranchRequestWorkspace key={location+':'+token.slice(-12)} request={request} locationId={location} deviceId={device} shiftId={shift} online={online}/>)}{tab==='sale'&&(
  <section className="panel">
-  <h3>Checkout connectivity</h3>
+  <div className="wf30e-connectivity">
+   <div>
+    <span className="wf30e-kicker">Checkout mode</span>
+    <h3>Checkout connectivity</h3>
+   </div>
+
+   <div className={
+    'wf30e-mode '+(
+     offlineCheckoutMode?'wf30e-mode-offline':
+     online?'wf30e-mode-online':'wf30e-mode-warning'
+    )
+   }>
+    {offlineCheckoutMode
+     ?'Offline mode selected'
+     :online?'Network available':'Network unavailable'}
+   </div>
+  </div>
 
   <label>
    <input
@@ -2945,7 +3003,9 @@ return <div className="app"><aside className="sidebar"><div className="brand"><d
   {financialSyncMessage}
   <button onClick={()=>setFinancialSyncMessage('')}>Dismiss</button>
  </div>
-)}{status&&<div className="notice" role="status">{status}<button onClick={()=>setStatus('')}>×</button></div>}
+)}{status&&<div className="notice" role="status">{status}<button
+   type="button" aria-label="Dismiss notification"
+   onClick={()=>setStatus('')}>×</button></div>}
 {tab==='settings'&&<div className="settingsgrid"><section className="panel"><h2>1. API login</h2><p className="hint">{POS_DEPLOYMENT_LABEL} · v{__WALKIFY_DEPLOYMENT__.version} · {__WALKIFY_DEPLOYMENT__.datasetId}</p><label>Backend API URL<input value={api} readOnly title="API endpoint is locked to this installer deployment"/></label><label>Email<input value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button onClick={login} disabled={busy||!email||!password}>Sign in to central API</button><div className="hint">{token?'Authenticated for this session':'Not signed in'}. Login again after restarting.</div></section><section className="panel"><h2>2. Register branch device</h2><button className="secondary" onClick={()=>void loadBranches()} disabled={!token||busy}>Load available branches</button><label>Assigned branch<select value={location} disabled={!!device||!!shift} onChange={e=>setLocation(e.target.value)}><option value="">Select a branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}{location&&!branches.some(b=>b.id===location)&&<option value={location}>Previously configured branch ({location})</option>}</select></label><label>Device registration code<input value={deviceCode} disabled={!!device} onChange={e=>setDeviceCode(e.target.value.toUpperCase())} placeholder="BRANCH1-POS01"/></label><button onClick={()=>void registerDevice()} disabled={!token||!location||!!device||busy}>Register this terminal</button><label>Registered POS device UUID<input value={device} readOnly/></label><button className="secondary" onClick={()=>void saveSettings()} disabled={!device||!location||!!shift}>Save connection settings</button><div className="hint">Register once per physical terminal. The registered device is bound to its branch; changing branch requires administrator-assisted reprovisioning. Do not delete local sales data.</div></section><section className="panel"><h2>3. Cashier shift</h2><label>Opening cash (PKR)<input type="number" min="0" value={opening} onChange={e=>setOpening(e.target.value)}/></label><label>Current shift UUID<input value={shift} readOnly/></label><button onClick={openShift} disabled={busy||!token||!device||!!shift}>Open shift</button><div className="hint">Close requires all local shift sales accepted centrally. Stock conflicts must be reconciled first.</div><button className="secondary" onClick={refreshHistory}>Refresh reconciliation</button><button className="secondary" onClick={()=>void loadShiftSummary()} disabled={!shift||!token||busy}>Fetch central shift summary</button>{centralSummary&&(
  <div className="panel">
   <h3>Central cash reconciliation</h3>
@@ -3000,7 +3060,12 @@ return <div className="app"><aside className="sidebar"><div className="brand"><d
 </button>
 <button onClick={closeShift} disabled={busy||!token||!shift||!!offlineState||queued.length>0||(conflicted.length>0&&!reviewAcknowledged)}>Close shift on central server</button></section><section className="panel"><h2>4. Offline product catalog</h2><p>Download the active product variants while connected. Barcodes and prices will remain available offline.</p><div className="bigstat">{items.length}</div><div className="hint">Cached product variants</div><button onClick={()=>void cacheCatalog()} disabled={busy||!token}><Package size={16}/> Refresh product catalog</button></section></div>}
 {tab==='sale'&&<div className="salegrid"><section className="panel" style={{gridColumn:'1 / -1'}}>
-<h2>Checkout preflight (online, advisory)</h2>
+<div className="wf30e-heading"
+   id="wf30e-discounts" tabIndex={-1}>
+   <span className="wf30e-kicker">Price and stock checks</span>
+   <h2>Checkout preflight</h2>
+   <p className="hint">Online advisory check</p>
+  </div>
 <button className="secondary" disabled={busy||!token||!cart.length} onClick={()=>void checkCheckout()}>Check HQ prices and branch stock</button>
 <p className="hint">This check does not authorize discounts or reserve stock. Offline sales still require reconciliation.</p>
 <section
@@ -3282,13 +3347,28 @@ or change the normal checkout total.
 <h2>Promotion quote (preview only)</h2>
 <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input placeholder="Promotion code" value={promoCode} onChange={e=>{setPromoCode(e.target.value.toUpperCase());setPromoQuote(null)}}/><button className="secondary" disabled={busy||!token||!cart.length} onClick={()=>void quotePromotion()}>Get HQ promotion quote</button></div>
 {promoQuote&&<p className="hint">Catalog subtotal: {money(Number(promoQuote.subtotal))} · Preview discount: {money(Number(promoQuote.discount))} · Preview total: {money(Number(promoQuote.total))} · {promoQuote.promotion.reason}. This is NOT the amount charged; checkout still uses the normal total.</p>}
-<h2>Customer (optional)</h2>
+<div className="wf30e-heading"
+   id="wf30e-customer" tabIndex={-1}>
+   <span className="wf30e-kicker">Customer details</span>
+   <h2>Customer (optional)</h2>
+  </div>
 {selectedCustomer?<div><strong>{selectedCustomer.name}</strong> — {selectedCustomer.phone} <button className="secondary" onClick={()=>setSelectedCustomer(null)}>Remove customer</button></div>:<div>
 <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input placeholder="Search customer by phone (online)" value={customerQuery} onChange={e=>setCustomerQuery(e.target.value)}/><button className="secondary" disabled={!token||busy||customerQuery.trim().length<5} onClick={()=>void findCustomers()}>Search</button></div>
 {customerMatches.map(c=><div key={c.id} style={{marginTop:6}}><button className="secondary" onClick={()=>{setSelectedCustomer(c);setCustomerMatches([])}}>{c.name} — {c.phone}</button></div>)}
 </div>}
 <p className="hint">Customer search needs an internet connection. Once selected, the customer ID is saved with the offline sale and synchronized later. No loyalty points or discounts are applied yet.</p>
-</section><section className="panel searchpanel"><h2>Find footwear</h2><div className="search"><Search size={21}/><input autoFocus placeholder="Scan barcode or search product, SKU, size..." ref={searchRef}
+</section><section className="panel searchpanel"><div className="wf30e-searchhead">
+   <div className="wf30e-heading">
+    <span className="wf30e-kicker">Product catalog</span>
+    <h2>Scan or find products</h2>
+   </div>
+   {query.trim()&&
+    <span className="wf30e-count">
+     {results.length} displayed
+    </span>}
+  </div><div className="search"><Search size={21}/><input autoFocus
+   aria-label="Scan barcode or search products"
+   placeholder="Barcode, product, SKU or size" ref={searchRef}
 disabled={busy}
 value={query}
 onChange={e=>setQuery(e.target.value)}
@@ -3399,7 +3479,35 @@ onKeyDown={e=>{
   <Plus size={18}/>
 
  </button>;
-})}{!query&&<div className="empty"><Search size={34}/><h3>Ready to scan</h3><p>Search a product or scan a barcode to add it to the sale.</p></div>}</div></section><section className="panel cartpanel"><div className="carthead"><h2>Current sale</h2><span>{cart.reduce((s,l)=>s+l.qty,0)} pairs</span></div><div className="cartitems">{cart.length===0?<div className="empty">Your cart is empty</div>:cart.map(l=><div className="cartline" key={l.item.id}><div className="productinfo"><strong>{l.item.title}</strong><small>{l.item.sku} · {l.item.size} · {l.item.color}</small><small>{money(l.item.price)} each</small></div><div className="qty"><button onClick={()=>change(l.item.id,-1)}><Minus size={14}/></button>{l.qty}<button onClick={()=>change(l.item.id,1)}><Plus size={14}/></button></div><strong>{money(l.item.price*l.qty)}</strong><button className="iconbutton" disabled={busy} onClick={()=>removeLine(l.item.id)}><Trash2 size={16}/></button></div>)}</div><div className="summary"><button className="secondary" disabled={busy||!cart.length} onClick={clearCart}>Clear cart</button><div><span>Subtotal</span><strong>{money(total)}</strong></div><div><span>Discount / Tax</span><span>Not configured</span></div><div className="grand"><span>Total due</span><strong>{money(total)}</strong></div><div className="tenders"><button className={tender==='CASH'?'selected':''} onClick={()=>setTender('CASH')}>Cash</button><button className={tender==='CARD'?'selected':''} onClick={()=>setTender('CARD')}>Card</button><button className={tender==='SPLIT'?'selected':''} onClick={()=>setTender('SPLIT')}>Split</button></div>{tender==='CASH'&&(
+})}{!query&&<div className="empty"><Search size={34}/><h3>Ready to scan</h3><p>Search a product or scan a barcode to add it to the sale.</p></div>}</div></section><section className="panel cartpanel"><div className="carthead"
+    id="wf30e-cart" tabIndex={-1}>
+    <div className="wf30e-heading">
+     <span className="wf30e-kicker">Checkout</span>
+     <h2>Current sale</h2>
+    </div><span>{cart.reduce((s,l)=>s+l.qty,0)} pairs</span></div><div className="cartitems">{cart.length===0?<div className="empty wf30e-empty-cart">
+   <ShoppingCart size={32} aria-hidden="true"/>
+   <strong>Your cart is empty</strong>
+   <span>Scan a barcode or select a product to begin.</span>
+  </div>:cart.map(l=><div className="cartline" key={l.item.id}><div className="productinfo"><strong>{l.item.title}</strong><small>{l.item.sku} · {l.item.size} · {l.item.color}</small><small>{money(l.item.price)} each</small></div><div className="qty"><button type="button"
+   aria-label={'Decrease quantity for '+l.item.sku}
+   onClick={()=>change(l.item.id,-1)}><Minus size={14}/></button>{l.qty}<button type="button"
+   aria-label={'Increase quantity for '+l.item.sku}
+   onClick={()=>change(l.item.id,1)}><Plus size={14}/></button></div><strong>{money(l.item.price*l.qty)}</strong><button type="button" className="iconbutton"
+   aria-label={'Remove '+l.item.sku+' from cart'}
+   disabled={busy}
+   onClick={()=>removeLine(l.item.id)}><Trash2 size={16}/></button></div>)}</div><div className="summary"><button className="secondary" disabled={busy||!cart.length} onClick={clearCart}>Clear cart</button><div><span>Subtotal</span><strong>{money(total)}</strong></div><div className="wf30e-standard-note">
+   <span>Standard checkout</span>
+   <span>Discount quotes are separate</span>
+  </div><div className="grand">
+   <span>Standard total</span>
+   <strong>{money(total)}</strong>
+  </div><div className="wf30e-payment-heading"
+   id="wf30e-payment" tabIndex={-1}>
+   <span className="wf30e-kicker">Payment method</span>
+  </div>
+
+  <div className="tenders"
+   role="group" aria-label="Payment method"><button type="button" aria-pressed={tender==='CASH'} className={tender==='CASH'?'selected':''} onClick={()=>setTender('CASH')}>Cash</button><button type="button" aria-pressed={tender==='CARD'} className={tender==='CARD'?'selected':''} onClick={()=>setTender('CARD')}>Card</button><button type="button" aria-pressed={tender==='SPLIT'} className={tender==='SPLIT'?'selected':''} onClick={()=>setTender('SPLIT')}>Split</button></div>{tender==='CASH'&&(
  <div style={{
   padding:12,
   margin:'12px 0',
