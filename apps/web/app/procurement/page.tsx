@@ -10,6 +10,7 @@ import OperationalTable from '../admin/OperationalTable';
 import ExecutionWorkspace from './ExecutionWorkspace';
 import PurchaseConversion from './PurchaseConversion';
 import {CartonRequisitionBuilder,CartonPlanSummary} from './CartonPurchase';
+import CommercialRateBuilder,{CartonRateDraft,ContractRateLine} from './CommercialRateBuilder';
 
 const navy='#172b3a';
 const teal='#0f766e';
@@ -81,7 +82,7 @@ function Field({
 }){
  return <label style={{display:'grid',gap:5,fontSize:13}}>
   <span>{label}</span>
-  <input style={input} type={type}
+  <input style={input} type={type} step={type==='number'?'any':undefined}
    value={value??''}
    onChange={e=>onChange(e.target.value)}/>
  </label>;
@@ -123,13 +124,49 @@ function DataTable({
 }
 
 
+
+const supplierFields=[
+ ['name','Supplier name'],['legalName','Legal name'],['registrationNumber','Registration number'],
+ ['ntn','NTN'],['strn','STRN'],['phone','Phone'],['email','Email'],
+ ['address','Address'],['city','City'],['contactPerson','Contact person'],
+ ['paymentDays','Payment days'],['leadTimeDays','Lead time (days)'],
+ ['minimumOrderValue','Minimum order value (PKR)'],['advancePercentage','Advance payment (%)']
+];
 const blankSupplier={
- code:'',
- name:'',
- category:'UNCLASSIFIED',
- phone:'',
- email:''
+ code:'',name:'',category:'UNCLASSIFIED',phone:'',email:'',
+ legalName:'',registrationNumber:'',ntn:'',strn:'',address:'',city:'',contactPerson:'',
+ paymentDays:'0',leadTimeDays:'0',minimumOrderValue:'0',advancePercentage:'0'
 };
+function supplierPayload(value:any,editing=false){
+ const text=(key:string)=>String(value[key]??'').trim();
+ if(text('name').length<2)throw new Error('Enter a supplier name (at least 2 characters).');
+ const days=(key:string,label:string)=>{
+  const raw=text(key),n=Number(raw);
+  if(!/^\d+$/.test(raw)||!Number.isInteger(n)||n<0||n>365)throw new Error(label+' must be a whole number from 0 to 365.');
+  return n;
+ };
+ const amount=(key:string,label:string,max?:number)=>{
+  const raw=text(key)||'0';
+  if(!/^\d{1,10}(\.\d{1,2})?$/.test(raw)||(max!==undefined&&Number(raw)>max))throw new Error('Enter a valid '+label+'.');
+  return raw;
+ };
+ const payload={
+  ...Object.fromEntries(supplierFields.map(([key])=>[key,text(key)])),
+  category:value.category,paymentDays:days('paymentDays','Payment days'),
+  leadTimeDays:days('leadTimeDays','Lead time'),
+  minimumOrderValue:amount('minimumOrderValue','minimum order value'),
+  advancePercentage:amount('advancePercentage','advance percentage (0-100)',100)
+ };
+ if(!editing){
+  if(!/^[A-Z0-9_-]{3,80}$/.test(text('code').toUpperCase()))throw new Error('Supplier code must contain 3-80 letters, numbers, hyphens or underscores.');
+  return {...payload,code:text('code')};
+ }
+ if(text('reason').length<5||text('reason').length>500)throw new Error('Enter a profile change reason (5-500 characters).');
+ if(value.procurementBlocked&&(text('blockReason').length<5||text('blockReason').length>500))throw new Error('Enter a blocking reason (5-500 characters).');
+ return {...payload,expectedVersion:value.expectedVersion,reason:text('reason'),
+  procurementBlocked:!!value.procurementBlocked,blockReason:text('blockReason')};
+}
+const validId=(id:unknown)=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
 const blankLine={
  variantId:'',
@@ -193,13 +230,9 @@ export default function ProcurementPage(){
   notes:''
  });
 
- const [contractLines,setContractLines]=useState<any[]>([{
-  variantId:'',
-  unitCost:'0',
-  minimumQuantity:'1',
-  orderMultiple:'1',
-  leadTimeDays:'0'
- }]);
+ const [contractLines,setContractLines]=useState<ContractRateLine[]>([]);
+ const [cartonRates,setCartonRates]=useState<CartonRateDraft[]>([]);
+ const [rateEditorKey,setRateEditorKey]=useState(0);
 
  const [decision,setDecision]=useState<any>(null);
  const [decisionReason,setDecisionReason]=useState('');
@@ -270,8 +303,21 @@ export default function ProcurementPage(){
 
    const values=await Promise.all(sources.map(source=>source.key==='requisitions'?readRegisterPages(read,source.key,200):read(source.key)));
    if(controller.signal.aborted||activeTab.current!==tab)return;
-   sources.forEach((source,i)=>source.apply(values[i]));
-   setLoadedTab(tab);
+    sources.forEach((source,i)=>source.apply(values[i]));
+    if(tab==='Requisitions'){
+     const places:any[]=values[sources.findIndex(source=>source.key==='locations')]??[];
+     const warehouses:any[]=values[sources.findIndex(source=>source.key==='receiving-warehouses')]??[];
+     setRequest(previous=>{
+      const warehouseChoices=places.filter(l=>l.type==='WAREHOUSE');
+      const requesting=places.some(l=>l.id===previous.requestingLocationId)?previous.requestingLocationId:
+       places.length===1?places[0].id:commercial&&warehouseChoices.length===1?warehouseChoices[0].id:'';
+      const destinations=previous.purpose==='SERVICES'?places.filter(l=>l.type==='WAREHOUSE'||l.id===requesting):warehouses;
+      const destination=destinations.some(l=>l.id===previous.destinationLocationId)?previous.destinationLocationId:
+       destinations.some(l=>l.id===requesting)?requesting:destinations.length===1?destinations[0].id:'';
+      return {...previous,requestingLocationId:requesting,destinationLocationId:destination};
+     });
+    }
+    setLoadedTab(tab);
   }catch(e){
    if(!controller.signal.aborted&&activeTab.current===tab){
     setLoadedTab('');
@@ -314,6 +360,21 @@ export default function ProcurementPage(){
   value:v.id,
   label:v.sku+' - '+v.product.title+' / '+v.size+' / '+v.color
  }));
+
+ function requisitionHeader(){
+  if(!validId(request.requestingLocationId)||!locations.some(l=>l.id===request.requestingLocationId))
+   throw new Error('Select the requesting location.');
+  const destinations=request.purpose==='SERVICES'?locations.filter(l=>l.type==='WAREHOUSE'||l.id===request.requestingLocationId):receivingWarehouses;
+  if(!validId(request.destinationLocationId)||!destinations.some(l=>l.id===request.destinationLocationId))
+   throw new Error(request.purpose==='SERVICES'?'Select the service destination.':'Select the receiving warehouse.');
+  if(request.reason.trim().length<5||request.reason.trim().length>1000)
+   throw new Error('Enter a business justification (5-1000 characters).');
+  if(request.supplierId&&(!validId(request.supplierId)||!supplierOptions.some(s=>s.value===request.supplierId)))
+   throw new Error('Select an eligible supplier or leave supplier blank.');
+  const id=validId(requestId)?requestId:crypto.randomUUID();
+  if(id!==requestId)setRequestId(id);
+  return {...request,reason:request.reason.trim(),requestId:id};
+ }
 
  const total=lines.reduce(
   (sum,line)=>sum+
@@ -446,9 +507,9 @@ export default function ProcurementPage(){
         options={locationOptions}
         onChange={v=>setRequest({...request,requestingLocationId:v})}/>
 
-       <Select label="Destination location"
+       <Select label={request.purpose==='SERVICES'?'Service destination':'Receiving warehouse'}
         value={request.destinationLocationId}
-        options={request.purpose==='SERVICES'?locationOptions:receivingWarehouses.map(l=>({value:l.id,label:l.code+' - '+l.name}))}
+        options={(request.purpose==='SERVICES'?locations.filter(l=>l.type==='WAREHOUSE'||l.id===request.requestingLocationId):receivingWarehouses).map(l=>({value:l.id,label:l.code+' - '+l.name}))}
         onChange={v=>setRequest({...request,destinationLocationId:v})}/>
 
        <Select label="Procurement purpose"
@@ -456,7 +517,7 @@ export default function ProcurementPage(){
         options={session.purposes.filter((p:string)=>commercialAccess||['OPERATIONAL_SUPPLIES','CAPITAL_EQUIPMENT','SERVICES'].includes(p)).map((p:string)=>({
          value:p,label:p.replaceAll('_',' ')
         }))}
-        onChange={v=>{if(busy)return;setLoadedTab('');setCatalog([]);setLines([{...blankLine}]);setCartonEditorKey(n=>n+1);setRequest({...request,purpose:v,destinationLocationId:''});}}/>
+        onChange={v=>{if(busy)return;setLoadedTab('');setCatalog([]);setLines([{...blankLine}]);setCartonEditorKey(n=>n+1);setRequest(previous=>({...previous,purpose:v}));}}/>
        {request.purpose==='SERVICES'&&<p className="muted">Service requisitions require non-stock acceptance and cannot be converted into stock purchase orders. For ordinary authorized expenses use <a href="/admin/expenses">Expenses & petty cash</a>.</p>}
 
        {commercialAccess&&<Select label="Supplier (optional)"
@@ -468,7 +529,7 @@ export default function ProcurementPage(){
         value={request.requiredBy}
         onChange={v=>setRequest({...request,requiredBy:v})}/>
 
-       <Field label="Business justification"
+       <Field label="Business justification (required)"
         value={request.reason}
         onChange={v=>setRequest({...request,reason:v})}/>
       </div>
@@ -508,11 +569,10 @@ export default function ProcurementPage(){
          onSave={async payload=>{
           await run(async()=>{
 
-           await api('requisitions',{
-            ...request,
-            requestId,
-            ...payload
-           });
+            await api('requisitions',{
+             ...payload,
+             ...requisitionHeader()
+            });
 
            setRequestId(crypto.randomUUID());
            setActionAfterCartonSave();
@@ -558,16 +618,18 @@ export default function ProcurementPage(){
        minimumFractionDigits:2,maximumFractionDigits:2
       })}</h3>
 
-      <button style={button} disabled={busy||!requestId}
-       onClick={()=>run(async()=>{
-        await api('requisitions',{
-         ...request,
-         requestId,
-         lines:lines.map(line=>({
-          ...line,
-          quantity:Number(line.quantity)
-         }))
-        });
+       <button style={button} disabled={busy}
+        onClick={()=>run(async()=>{
+         const header=requisitionHeader();
+         const prepared=lines.map((line,index)=>{
+          if(!validId(line.variantId))throw new Error('Choose a SKU on line '+(index+1)+'.');
+          const quantity=Number(line.quantity);
+          if(!Number.isInteger(quantity)||quantity<1||quantity>100000)throw new Error('Enter a positive whole quantity on line '+(index+1)+'.');
+          const rate=String(line.estimatedUnitCost).trim();
+          if(!/^\d{1,10}(\.\d{1,2})?$/.test(rate)||Number(rate)<=0)throw new Error('Enter a positive unit cost on line '+(index+1)+'.');
+          return {variantId:line.variantId,quantity,estimatedUnitCost:rate};
+         });
+         await api('requisitions',{...header,lines:prepared});
 
         setRequestId(crypto.randomUUID());
         setLines([{...blankLine}]);
@@ -699,11 +761,14 @@ export default function ProcurementPage(){
 <section data-wf-u2-panel="true" style={panel}>
       <h2>Register supplier</h2>
       <div style={fieldGrid}>
-       {['code','name','phone','email'].map(key=>
-        <Field key={key} label={key}
-         value={supplier[key]}
-         onChange={v=>setSupplier({...supplier,[key]:v})}/>
-       )}
+        <Field label="Supplier code" value={supplier.code}
+         onChange={v=>setSupplier({...supplier,code:v})}/>
+        {supplierFields.map(([key,label])=>
+         <Field key={key} label={label}
+          type={['paymentDays','leadTimeDays','minimumOrderValue','advancePercentage'].includes(key)?'number':'text'}
+          value={supplier[key]}
+          onChange={v=>setSupplier({...supplier,[key]:v})}/>
+        )}
 
        <Select label="Supplier category"
         value={supplier.category}
@@ -714,7 +779,7 @@ export default function ProcurementPage(){
       </div>
       <button style={{...button,marginTop:12}} disabled={busy}
        onClick={()=>run(async()=>{
-        await api('suppliers',supplier);
+        await api('suppliers',supplierPayload(supplier));
         setSupplier(blankSupplier);
        },'Supplier registered')}>
        Create supplier
@@ -747,16 +812,16 @@ export default function ProcurementPage(){
       <h2>Commercial profile: {profile.name}</h2>
 
       <div style={fieldGrid}>
-       {[
-        'name','legalName','registrationNumber','ntn','strn',
-        'phone','email','address','city','contactPerson',
-        'paymentDays','leadTimeDays','minimumOrderValue',
-        'advancePercentage','reason','blockReason'
-       ].map(key=>
-        <Field key={key} label={key}
-         value={profile[key]}
-         onChange={v=>setProfile({...profile,[key]:v})}/>
-       )}
+        {supplierFields.map(([key,label])=>
+         <Field key={key} label={label}
+          type={['paymentDays','leadTimeDays','minimumOrderValue','advancePercentage'].includes(key)?'number':'text'}
+          value={profile[key]}
+          onChange={v=>setProfile({...profile,[key]:v})}/>
+        )}
+        <Field label="Profile change reason (required, 5-500 characters)"
+         value={profile.reason} onChange={v=>setProfile({...profile,reason:v})}/>
+        {profile.procurementBlocked&&<Field label="Blocking reason (required)"
+         value={profile.blockReason} onChange={v=>setProfile({...profile,blockReason:v})}/>}
 
        <Select label="Category"
         value={profile.category}
@@ -778,13 +843,7 @@ export default function ProcurementPage(){
       <div style={{display:'flex',gap:8,marginTop:16}}>
        <button style={button} disabled={busy}
         onClick={()=>run(async()=>{
-         await api('suppliers/'+profile.id+'/profile',{
-          ...profile,
-          paymentDays:Number(profile.paymentDays),
-          leadTimeDays:Number(profile.leadTimeDays),
-          minimumOrderValue:String(profile.minimumOrderValue),
-          advancePercentage:String(profile.advancePercentage)
-         });
+          await api('suppliers/'+profile.id+'/profile',supplierPayload(profile,true));
          setProfile(null);
         },'Commercial profile updated')}>Save profile</button>
 
@@ -803,7 +862,12 @@ export default function ProcurementPage(){
        <Select label="Supplier"
         value={contract.supplierId}
         options={supplierOptions}
-        onChange={v=>setContract({...contract,supplierId:v})}/>
+         onChange={v=>{
+          const selected=suppliers.find(s=>s.id===v);
+          setContract(previous=>({...previous,supplierId:v,
+           ...(selected?{paymentDays:String(selected.paymentDays??0),minimumOrderValue:String(selected.minimumOrderValue??0),advancePercentage:String(selected.advancePercentage??0)}:{})
+          }));
+         }}/>
 
        {[
         'code','title','startsAt','endsAt','paymentDays',
@@ -817,26 +881,42 @@ export default function ProcurementPage(){
        )}
       </div>
 
-      <h3>Contract rates and quantity tiers</h3>
+       <CommercialRateBuilder key={rateEditorKey}
+        busy={busy} leadTime={String(suppliers.find(s=>s.id===contract.supplierId)?.leadTimeDays??0)}
+        cartons={cartonRates}
+        addLines={rows=>{
+         const keys=new Set(contractLines.map(l=>l.variantId+':'+Number(l.minimumQuantity)));
+         if(rows.some(l=>keys.has(l.variantId+':'+Number(l.minimumQuantity))))throw new Error('A selected SKU already has this minimum quantity tier.');
+         if(contractLines.length+rows.length>500)throw new Error('Maximum 500 SKU tiers.');
+         setContractLines(previous=>[...previous,...rows]);
+        }}
+        addCarton={row=>{
+         if(cartonRates.some(c=>c.assortmentId===row.assortmentId&&c.minimumCartons===row.minimumCartons))throw new Error('This carton tier is already added.');
+         setCartonRates(previous=>[...previous,row]);
+        }}
+        removeCarton={index=>setCartonRates(previous=>previous.filter((_,i)=>i!==index))}
+       />
+       <h3>Individual SKU rates and quantity tiers</h3>
 
       {contractLines.map((line,index)=>
        <div key={index} style={{
         ...fieldGrid,marginBottom:12
        }}>
-        <Select label="Variant" value={line.variantId}
-         options={variantOptions}
+         <Select label="Variant" value={line.variantId}
+          options={line.variantId&&!variantOptions.some(v=>v.value===line.variantId)
+           ?[{value:line.variantId,label:line.label||line.variantId},...variantOptions]:variantOptions}
          onChange={v=>changeContractLine(index,'variantId',v)}/>
 
-        {[
+        {([
          'unitCost','minimumQuantity','orderMultiple','leadTimeDays'
-        ].map(key=>
+        ] as const).map(key=>
          <Field key={key} label={key}
           value={line[key]}
           onChange={v=>changeContractLine(index,key,v)}/>
         )}
 
         <button style={button}
-         disabled={busy||contractLines.length===1}
+         disabled={busy}
          onClick={()=>setContractLines(
           contractLines.filter((_,i)=>i!==index)
          )}>Remove</button>
@@ -854,16 +934,22 @@ export default function ProcurementPage(){
 
        <button style={button} disabled={busy}
         onClick={()=>run(async()=>{
-         await api('contracts',{
-          ...contract,
-          paymentDays:Number(contract.paymentDays),
-          lines:contractLines.map(line=>({
-           ...line,
-           minimumQuantity:Number(line.minimumQuantity),
-           orderMultiple:Number(line.orderMultiple),
-           leadTimeDays:Number(line.leadTimeDays)
-          }))
-         });
+          if(!validId(contract.supplierId))throw new Error('Select a supplier for the rate contract.');
+          if(!contractLines.length&&!cartonRates.length)throw new Error('Add at least one SKU or carton rate.');
+          const tiers=contractLines.map((line,index)=>{
+           if(!validId(line.variantId))throw new Error('Select a SKU on rate tier '+(index+1)+'.');
+           return {variantId:line.variantId,unitCost:line.unitCost.trim(),
+            minimumQuantity:Number(line.minimumQuantity),orderMultiple:Number(line.orderMultiple),leadTimeDays:Number(line.leadTimeDays)};
+          });
+          await api('contracts',{
+           ...contract,paymentDays:Number(contract.paymentDays),lines:tiers,
+           cartonRates:cartonRates.map(({assortmentId,version,cartonRate,minimumCartons,orderMultipleCartons,leadTimeDays})=>({
+            assortmentId,version,cartonRate,minimumCartons,orderMultipleCartons,leadTimeDays
+           }))
+          });
+          setContractLines([]);
+          setCartonRates([]);
+          setRateEditorKey(n=>n+1);
 
          setContract(previous=>({
           ...previous,code:'',title:''
@@ -882,7 +968,10 @@ export default function ProcurementPage(){
       ]} rows={contracts.map(c=>[
        c.code,c.supplier?.name,c.version,
        c.startsAt.slice(0,10)+' to '+c.endsAt.slice(0,10),
-       c.lines.length,
+        <div key={c.id}>{c.lines.length} SKU tiers{c.cartonRates?.length>0&&
+         <details><summary>{c.cartonRates.length} carton tiers</summary>
+          {c.cartonRates.map((r:any,i:number)=><div key={i}>{r.code} v{r.version}: PKR {r.cartonRate} / {r.pairs} pairs; minimum {r.minimumCartons} cartons</div>)}
+         </details>}</div>,
        c.status==='ACTIVE'&&new Date(c.endsAt)<=new Date()
         ?'EXPIRED':c.status,
        c.status==='DRAFT'&&session.canManageCommercial?
@@ -970,8 +1059,9 @@ export default function ProcurementPage(){
         estimatedUnitCost:String(r.estimatedUnitCost)
        })));
 
-       setCreateRequestOpen(true);
-       setTab('Requisitions');
+        setCartonMode(false);
+        setCreateRequestOpen(true);
+        setTab('Requisitions');
       }}>
       Prepare requisition from recommendations
      </button>

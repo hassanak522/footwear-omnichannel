@@ -87,12 +87,12 @@ function requireRole(user:Principal,roles:string[]){
  }
 }
 
-function uuid(value:unknown):string{
+function uuid(value:unknown,label='Identifier'):string{
  if(
   typeof value!=='string'||
   !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
  ){
-  throw new BadRequestException('Valid UUID required');
+  throw new BadRequestException(label+': select a valid record');
  }
  return value.toLowerCase();
 }
@@ -112,7 +112,7 @@ function str(value:unknown,min=1,max=500):string{
 }
 
 function optionalText(value:unknown,max=500):string|null{
- if(value===undefined||value===null||value===''){
+ if(value===undefined||value===null||(typeof value==='string'&&!value.trim())){
   return null;
  }
  return str(value,1,max);
@@ -147,6 +147,33 @@ function money(value:unknown,positive=false){
  }
 
  return result;
+}
+
+
+function named<T>(label:string,parse:()=>T):T{
+ try{return parse();}catch(e){
+  if(e instanceof BadRequestException)throw new BadRequestException(label+': '+e.message);
+  throw e;
+ }
+}
+
+function supplierProfile(body:any,creating=false){
+ const opt=(key:string,label:string,max:number)=>named(label,()=>optionalText(body[key],max));
+ const defaultValue=(value:any,fallback:any)=>creating&&value===undefined?fallback:value;
+ return {
+  name:named('Supplier name',()=>str(body.name,2,160)),
+  procurementCategory:choice(body.category,CATEGORIES),
+  legalName:opt('legalName','Legal name',200),
+  registrationNumber:opt('registrationNumber','Registration number',100),
+  ntn:opt('ntn','NTN',100),strn:opt('strn','STRN',100),
+  phone:opt('phone','Phone',80),email:opt('email','Email',160),
+  address:opt('address','Address',500),city:opt('city','City',100),
+  contactPerson:opt('contactPerson','Contact person',160),
+  paymentDays:named('Payment days (0-365)',()=>integer(defaultValue(body.paymentDays,0),0,365)),
+  leadTimeDays:named('Lead time days (0-365)',()=>integer(defaultValue(body.leadTimeDays,0),0,365)),
+  minimumOrderValue:named('Minimum order value',()=>money(defaultValue(body.minimumOrderValue,'0'))),
+  advancePercentage:named('Advance percentage (0-100)',()=>percentage(defaultValue(body.advancePercentage,'0')))
+ };
 }
 
 function percentage(value:unknown){
@@ -371,16 +398,23 @@ export class ProcurementController {
  @Get('carton-products')
  @Roles(...PROCUREMENT_ROLES)
  async cartonProducts(@Query('q') q?:string){
+  return this.discoverContractProducts(q,true);
+ }
 
+ @Get('contract-products')
+ @Roles(...PROCUREMENT_ROLES)
+ async contractProducts(@Query('q') q?:string){
+  return this.discoverContractProducts(q,false);
+ }
+
+ private async discoverContractProducts(q:string|undefined,tradeOnly:boolean){
   const search=typeof q==='string'
    ?q.trim().slice(0,100):'';
 
   const rows=await this.db.product.findMany({
    where:{
     active:true,
-    enterpriseItemClass:{
-     in:['FOOTWEAR','ACCESSORY']
-    },
+    ...(tradeOnly?{enterpriseItemClass:{in:['FOOTWEAR','ACCESSORY'] as ('FOOTWEAR'|'ACCESSORY')[]}}:{}),
     ...(search?{
      OR:[
       {title:{contains:search,mode:'insensitive'}},
@@ -455,11 +489,8 @@ export class ProcurementController {
    const supplier=await tx.supplier.create({
     data:{
      code,
-     name:str(body.name,2,160),
-     procurementCategory:choice(body.category,CATEGORIES),
-     phone:optionalText(body.phone,80),
-     email:optionalText(body.email,160),
-     active:true
+      ...supplierProfile(body,true),
+      active:true
     }
    });
 
@@ -481,9 +512,9 @@ export class ProcurementController {
  ){
   const id=uuid(rawId);
   const version=integer(body.expectedVersion,0,2147483646);
-  const reason=str(body.reason,5,500);
+   const reason=named('Profile change reason (5-500 characters)',()=>str(body.reason,5,500));
 
-  if(typeof body.procurementBlocked!=='boolean'){
+   if(typeof body.procurementBlocked!=='boolean'){
    throw new BadRequestException('Blocking status required');
   }
 
@@ -499,24 +530,10 @@ export class ProcurementController {
    const result=await tx.supplier.updateMany({
     where:{id,procurementVersion:version},
     data:{
-     name:str(body.name,2,160),
-     procurementCategory:choice(body.category,CATEGORIES),
-     legalName:optionalText(body.legalName,200),
-     registrationNumber:optionalText(body.registrationNumber,100),
-     ntn:optionalText(body.ntn,100),
-     strn:optionalText(body.strn,100),
-     phone:optionalText(body.phone,80),
-     email:optionalText(body.email,160),
-     address:optionalText(body.address,500),
-     city:optionalText(body.city,100),
-     contactPerson:optionalText(body.contactPerson,160),
-     paymentDays:integer(body.paymentDays,0,365),
-     leadTimeDays:integer(body.leadTimeDays,0,365),
-     minimumOrderValue:money(body.minimumOrderValue),
-     advancePercentage:percentage(body.advancePercentage),
+      ...supplierProfile(body),
      procurementBlocked:body.procurementBlocked,
      procurementBlockReason:body.procurementBlocked
-      ?str(body.blockReason,5,500):null,
+      ?named('Blocking reason (5-500 characters)',()=>str(body.blockReason,5,500)):null,
      procurementVersion:{increment:1}
     }
    });
@@ -546,8 +563,8 @@ export class ProcurementController {
 
  @Get('contracts')
  @Roles(...PROCUREMENT_ROLES)
- contracts(@Query('supplierId') supplierId?:string){
-  return this.db.procurementRateContract.findMany({
+ async contracts(@Query('supplierId') supplierId?:string){
+  const contracts=await this.db.procurementRateContract.findMany({
    where:supplierId?{supplierId:uuid(supplierId)}:{},
    include:{
     supplier:{select:{id:true,name:true,code:true}},
@@ -562,6 +579,18 @@ export class ProcurementController {
    orderBy:{createdAt:'desc'},
    take:100
   });
+  const evidence=await this.db.auditLog.findMany({
+   where:{action:'PROCUREMENT_CONTRACT_CREATED',entityType:'ProcurementRateContract',
+    entityId:{in:contracts.map(c=>c.id)}},
+   select:{entityId:true,after:true},orderBy:{createdAt:'desc'}
+  });
+  const byId=new Map<string,unknown[]>();
+  for(const row of evidence){
+   const snapshot=row.after as {cartonRates?:unknown[]}|null;
+   if(row.entityId&&!byId.has(row.entityId)&&Array.isArray(snapshot?.cartonRates))
+    byId.set(row.entityId,snapshot.cartonRates);
+  }
+  return contracts.map(c=>({...c,cartonRates:byId.get(c.id)??[]}));
  }
 
  @Post('contracts')
@@ -570,7 +599,7 @@ export class ProcurementController {
   @Body() body:any,
   @CurrentUser() user:Principal
  ){
-  const supplierId=uuid(body.supplierId);
+  const supplierId=uuid(body.supplierId,'Contract supplier');
   const code=str(body.code,2,80).toUpperCase();
   const startsAt=date(body.startsAt);
   const endsAt=date(body.endsAt);
@@ -579,21 +608,29 @@ export class ProcurementController {
    throw new BadRequestException('Invalid contract validity');
   }
 
-  const lines=list(body.lines).map(line=>({
-   variantId:uuid(line.variantId),
-   unitCost:money(line.unitCost,true),
+  const rawLines=body.lines??[];
+  const rawCartons=body.cartonRates??[];
+  if(!Array.isArray(rawLines)||rawLines.length>500||!Array.isArray(rawCartons)||rawCartons.length>100||
+     (!rawLines.length&&!rawCartons.length)){
+   throw new BadRequestException('Add SKU rates or carton rates (maximum 500 SKU tiers and 100 carton tiers)');
+  }
+
+  const lines=rawLines.map((line:any)=>({
+   variantId:uuid(line.variantId,'Contract SKU'),
+   unitCost:named('Unit cost',()=>money(line.unitCost,true)),
    minimumQuantity:integer(line.minimumQuantity,1,100000),
    orderMultiple:integer(line.orderMultiple,1,100000),
    leadTimeDays:integer(line.leadTimeDays,0,365)
   }));
 
-  const keys=lines.map(
-   line=>line.variantId+':'+line.minimumQuantity
-  );
-
-  if(new Set(keys).size!==keys.length){
-   throw new BadRequestException('Duplicate contract price tier');
-  }
+  const cartonRates=rawCartons.map((row:any)=>({
+   assortmentId:uuid(row.assortmentId,'Carton template'),
+   version:integer(row.version,1,2147483647),
+   cartonRate:named('Carton rate',()=>money(row.cartonRate,true)),
+   minimumCartons:integer(row.minimumCartons,1,100000),
+   orderMultipleCartons:integer(row.orderMultipleCartons,1,100000),
+   leadTimeDays:integer(row.leadTimeDays,0,365)
+  }));
 
   return this.transact(async tx=>{
    await lock(tx,'procurement-supplier:'+supplierId);
@@ -606,6 +643,43 @@ export class ProcurementController {
    if(!supplier?.active||supplier.procurementBlocked){
     throw new ConflictException('Supplier unavailable');
    }
+
+    const savedCartons:Record<string,unknown>[]=[];
+    for(const row of cartonRates){
+     const template=await tx.enterpriseAssortment.findUnique({
+      where:{id:row.assortmentId},include:{product:true,lines:{include:{variant:true}}}
+     });
+     if(!template?.active||!template.product.active||template.version!==row.version||
+        !['FULL_ASSORTMENT','FULL_CARTON'].includes(template.policy)||
+        !['FOOTWEAR','ACCESSORY'].includes(template.product.enterpriseItemClass)||
+        !template.lines.length||template.lines.length>100||template.lines.some(l=>!l.variant.active||l.variant.productId!==template.productId||l.quantity<1)){
+      throw new ConflictException('Carton template is inactive or has changed; refresh contract selection');
+     }
+     if(row.minimumCartons<template.minimumPacks)
+      throw new BadRequestException('Minimum cartons below template requirement: '+template.code);
+     const pairs=template.lines.reduce((sum,l)=>sum+l.quantity,0);
+     const unitCost=row.cartonRate.div(pairs).toDecimalPlaces(2);
+     if(unitCost.lte(0)||!unitCost.mul(pairs).eq(row.cartonRate))
+      throw new BadRequestException('Carton amount must equal a positive two-decimal pair rate times '+pairs+' pairs: '+template.code);
+     for(const l of template.lines){
+      const minimumQuantity=l.quantity*row.minimumCartons;
+      const orderMultiple=l.quantity*row.orderMultipleCartons;
+      if(minimumQuantity>100000||orderMultiple>100000)
+       throw new BadRequestException('Derived SKU quantity exceeds contract limit: '+l.variant.sku);
+      lines.push({variantId:l.variantId,unitCost,minimumQuantity,orderMultiple,leadTimeDays:row.leadTimeDays});
+     }
+     savedCartons.push({
+      assortmentId:template.id,version:template.version,code:template.code,name:template.name,
+      product:template.product.title,pairs,cartonRate:row.cartonRate.toFixed(2),
+      unitCost:unitCost.toFixed(2),minimumCartons:row.minimumCartons,
+      orderMultipleCartons:row.orderMultipleCartons,leadTimeDays:row.leadTimeDays,
+      composition:template.lines.map(l=>({variantId:l.variantId,sku:l.variant.sku,quantity:l.quantity}))
+     });
+    }
+    if(!lines.length||lines.length>500)throw new BadRequestException('Contract exceeds 500 expanded SKU tiers');
+    const keys=lines.map(line=>line.variantId+':'+line.minimumQuantity);
+    if(new Set(keys).size!==keys.length)
+     throw new BadRequestException('Duplicate SKU and minimum quantity tier; remove overlapping bulk/carton rates');
 
    const ids=[...new Set(lines.map(line=>line.variantId))];
 
@@ -647,7 +721,7 @@ export class ProcurementController {
 
    await audit(
     tx,user,'PROCUREMENT_CONTRACT_CREATED',
-    'ProcurementRateContract',contract.id,contract
+    'ProcurementRateContract',contract.id,{...contract,cartonRates:savedCartons}
    );
 
    return contract;
@@ -766,14 +840,14 @@ export class ProcurementController {
   @Body() body:any,
   @CurrentUser() user:Principal
  ){
-  const requestId=uuid(body.requestId);
-  const requestingLocationId=uuid(body.requestingLocationId);
-  const destinationLocationId=uuid(body.destinationLocationId);
+  const requestId=uuid(body.requestId,'Requisition request reference');
+  const requestingLocationId=uuid(body.requestingLocationId,'Requesting location');
+  const destinationLocationId=uuid(body.destinationLocationId,'Receiving location');
 
   this.access(user,requestingLocationId);
 
   const purpose=choice(body.purpose,PURPOSES);
-  const reason=str(body.reason,5,1000);
+  const reason=named('Business justification (5-1000 characters)',()=>str(body.reason,5,1000));
 
   if(
    user.roles.includes('BRANCH_MANAGER')&&
@@ -787,7 +861,7 @@ export class ProcurementController {
   }
 
   const supplierId=body.supplierId
-   ?uuid(body.supplierId):null;
+   ?uuid(body.supplierId,'Supplier'):null;
 
   if(supplierId&&!has(user,PROCUREMENT_ROLES)){
    throw new ForbiddenException(
@@ -812,9 +886,9 @@ export class ProcurementController {
   }
 
   const lines=list(body.lines).map(line=>({
-   variantId:uuid(line.variantId),
-   quantity:integer(line.quantity,1,100000),
-   estimatedUnitCost:money(line.estimatedUnitCost,true)
+    variantId:uuid(line.variantId,'Requisition SKU'),
+    quantity:named('SKU quantity (1-100000)',()=>integer(line.quantity,1,100000)),
+    estimatedUnitCost:named('Estimated SKU unit cost',()=>money(line.estimatedUnitCost,true))
   }));
 
   if(
