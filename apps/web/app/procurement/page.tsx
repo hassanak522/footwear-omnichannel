@@ -442,7 +442,22 @@ export default function ProcurementPage(){
 
    {error&&<div role="alert" style={{
     ...panel,color:'#b91c1c',borderColor:'#fecaca'
-   }}>{error}</div>}
+   }}>
+    {error}
+    {error.includes('Initialize a valid procurement approval policy')&&
+     <div style={{marginTop:12}}>
+      <strong>Procurement configuration required</strong>
+      <p>Ask the Super Admin to initialize the procurement approval limit in HQ. Your current requisition remains on this page.</p>
+      <a href="/admin/procurement-settings"
+       target="_blank"
+       rel="noopener noreferrer"
+       style={{color:'#0f766e',fontWeight:700,textDecoration:'underline'}}>
+       Open HQ Procurement Settings (Super Admin)
+      </a>
+      <p>After the policy is saved, return here and retry submission.</p>
+     </div>
+    }
+   </div>}
 
    {notice&&<div role="status" style={{
     ...panel,color:'#15803d'

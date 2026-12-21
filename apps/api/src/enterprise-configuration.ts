@@ -1128,6 +1128,163 @@ export class EnterpriseConfigurationController {
  // CONFIGURABLE NUMERIC BUSINESS POLICIES
  // =========================================================
 
+
+ // R32-B: PROCUREMENT APPROVAL POLICY
+
+ @Get('procurement-settings')
+ async procurementSettings(){
+  const code='PROCUREMENT_MANAGER_APPROVAL_LIMIT';
+
+  const policy=await this.db.enterprisePolicy.findUnique({
+   where:{code}
+  });
+
+  const valid=!!policy&&
+   typeof policy.value==='number'&&
+   Number.isSafeInteger(policy.value)&&
+   policy.value>=0&&policy.value<=10000000;
+
+  const history=policy?await this.db.auditLog.findMany({
+   where:{
+    entityType:'EnterprisePolicy',
+    entityId:policy.id,
+    action:{in:[
+     'PROCUREMENT_APPROVAL_POLICY_INITIALIZED',
+     'PROCUREMENT_APPROVAL_POLICY_UPDATED',
+     'ENTERPRISE_POLICY_UPDATED'
+    ]}
+   },
+   select:{
+    id:true,action:true,createdAt:true,
+    actorId:true,after:true
+   },
+   orderBy:{createdAt:'desc'},
+   take:50
+  }):[];
+
+  return {
+   code,
+   ready:valid,
+   initialized:!!policy,
+   value:valid?policy!.value:null,
+   version:policy?.version??0,
+   defaultValue:50000,
+   minimum:0,
+   maximum:10000000,
+   currency:'PKR',
+   history
+  };
+ }
+
+ @Post('procurement-settings')
+ async saveProcurementSettings(
+  @Body() body:any,
+  @CurrentUser() user:Principal
+ ){
+  if(!user.roles.includes('SUPER_ADMIN')){
+   throw new BadRequestException('Super Admin authorization required');
+  }
+
+  const value=body?.value;
+  const expectedVersion=body?.expectedVersion;
+  const reason=typeof body?.reason==='string'?body.reason.trim():'';
+
+  if(typeof value!=='number'||!Number.isSafeInteger(value)||
+     value<0||value>10000000){
+   throw new BadRequestException(
+    'Approval limit must be a whole PKR amount from 0 to 10000000'
+   );
+  }
+
+  if(!Number.isSafeInteger(expectedVersion)||expectedVersion<0){
+   throw new BadRequestException('Invalid policy version');
+  }
+
+  if(reason.length<5||reason.length>500){
+   throw new BadRequestException(
+    'Enter a change reason of 5-500 characters'
+   );
+  }
+
+  return this.db.$transaction(async tx=>{
+   await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(
+     hashtext('enterprise-configuration-initialize')
+    )
+   `;
+
+   const code='PROCUREMENT_MANAGER_APPROVAL_LIMIT';
+   const previous=await tx.enterprisePolicy.findUnique({
+    where:{code}
+   });
+
+   if((previous?.version??0)!==expectedVersion){
+    throw new ConflictException(
+     'Policy changed; reload settings before saving'
+    );
+   }
+
+   if(previous&&previous.value===value){
+    return {changed:false,policy:previous};
+   }
+
+   let policy;
+
+   if(!previous){
+    policy=await tx.enterprisePolicy.create({
+     data:{
+      code,
+      description:'Procurement manager approval limit in PKR',
+      value,
+      updatedById:user.id
+     }
+    });
+   }else{
+    const updated=await tx.enterprisePolicy.updateMany({
+     where:{code,version:expectedVersion},
+     data:{
+      value,
+      version:{increment:1},
+      updatedById:user.id
+     }
+    });
+
+    if(updated.count!==1){
+     throw new ConflictException(
+      'Policy changed; reload settings before saving'
+     );
+    }
+
+    policy=await tx.enterprisePolicy.findUniqueOrThrow({
+     where:{code}
+    });
+   }
+
+   await tx.auditLog.create({
+    data:{
+     actorId:user.id,
+     action:previous
+      ?'PROCUREMENT_APPROVAL_POLICY_UPDATED'
+      :'PROCUREMENT_APPROVAL_POLICY_INITIALIZED',
+     entityType:'EnterprisePolicy',
+     entityId:policy.id,
+     after:{
+      code,
+      previousValue:previous?.value??null,
+      value,
+      version:policy.version,
+      reason
+     }
+    }
+   });
+
+   return {changed:true,policy};
+  },{
+   isolationLevel:Prisma.TransactionIsolationLevel.Serializable,
+   timeout:60000
+  });
+ }
+
  @Post('policies/:code')
  async updatePolicy(
   @Param('code') rawCode:string,
