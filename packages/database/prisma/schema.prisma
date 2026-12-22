@@ -5168,3 +5168,89 @@ model HrPerformanceCorrectionAcknowledgement {
   rel_decisionId HrPerformanceCorrectionDecision @relation("HrPerformanceCorrectionAcknowledgement_decisionId", fields: [decisionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   rel_employeeUserId User @relation("HrPerformanceCorrectionAcknowledgement_employeeUserId", fields: [employeeUserId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
+
+enum EcomMemberRole {
+  FOOTWEAR_PARTNER
+  OPERATING_PARTNER
+}
+
+model EcomBusiness {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  name        String
+  currency    String   @default("PKR")
+  active      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members     EcomMember[]
+  policies    EcomProfitPolicy[]
+  audits      EcomAuditEvent[]
+}
+
+model EcomMember {
+  id           String         @id @default(uuid()) @db.Uuid
+  businessId   String         @db.Uuid
+  business     EcomBusiness   @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  email        String         @unique
+  displayName  String
+  passwordHash String
+  role         EcomMemberRole
+  active       Boolean        @default(false)
+  authVersion  Int            @default(1)
+  failedLogins Int            @default(0)
+  lockedUntil  DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  sessions     EcomSession[]
+  audits       EcomAuditEvent[]
+
+  @@unique([businessId, role])
+  @@unique([businessId, id])
+  @@index([businessId, active])
+}
+
+model EcomProfitPolicy {
+  id                  String       @id @default(uuid()) @db.Uuid
+  businessId          String       @db.Uuid
+  business            EcomBusiness @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  footwearPartnerBps   Int          @default(6000)
+  operatingPartnerBps  Int          @default(4000)
+  effectiveFrom        DateTime
+  effectiveTo          DateTime?
+  version              Int
+  createdAt            DateTime     @default(now())
+
+  @@unique([businessId, version])
+  @@unique([businessId, effectiveFrom])
+}
+
+model EcomSession {
+  id          String     @id @default(uuid()) @db.Uuid
+  memberId    String     @db.Uuid
+  member      EcomMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  tokenHash   String     @unique
+  authVersion Int
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@index([memberId, expiresAt])
+}
+
+model EcomAuditEvent {
+  id          String       @id @default(uuid()) @db.Uuid
+  businessId  String       @db.Uuid
+  business    EcomBusiness @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  actorId     String?      @db.Uuid
+  actor       EcomMember?  @relation(fields: [businessId, actorId], references: [businessId, id], onDelete: Restrict)
+  action      String
+  entityType  String
+  entityId    String
+  details     Json?
+  createdAt   DateTime     @default(now())
+
+  @@index([businessId, createdAt])
+  @@index([businessId, entityType, entityId])
+}
