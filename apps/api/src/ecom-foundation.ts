@@ -1,3 +1,4 @@
+import { EcomLoginThrottle } from './ecom-login-throttle';
 import {
   Body,
   CanActivate,
@@ -367,12 +368,15 @@ export class EcomFoundationService {
 
 @Controller('ecom/auth')
 export class EcomAuthController {
-  constructor(private readonly service: EcomFoundationService) {}
+  constructor(
+    private readonly service: EcomFoundationService,
+    private readonly throttle: EcomLoginThrottle
+  ) {}
 
   @Post('login')
   @Header('Cache-Control', 'no-store')
   login(@Body() dto: EcomLoginDto) {
-    return this.service.login(dto);
+    enabled(); return this.throttle.run(dto.email, () => this.service.login(dto));
   }
 
   @Post('logout')
