@@ -1,3 +1,4 @@
+import {checkPayment} from './ecom-closing-flow';
 import {Body,Controller,Get,Post,Header,Req,UseGuards,NotFoundException,Query} from '@nestjs/common';
 import {IsString,IsUUID,Matches,MaxLength,IsIn,isUUID} from 'class-validator';
 import {EcomSessionGuard,EcomPrincipal} from './ecom-foundation';
@@ -54,6 +55,10 @@ export class EcomFinanceController {
         include:{entries:{orderBy:{position:'asc'}},maker:{select:{role:true}}}});
       ensure(v&&v.makerId!==p.memberId&&v.maker.role!==p.role&&v.entries.length,'Other partner must review an open voucher');
       const approve=d.action==='APPROVE';
+      if(approve&&v.kind==='PARTNER_SETTLEMENT'){
+        ensure(v.entries.length===1&&v.entries[0].credit==='BANK','Invalid settlement voucher');
+        await checkPayment(tx,businessId,v.entries[0].debit,v.entries[0].amount,v.source);
+      }
       if(approve&&sources.includes(v.kind)){
         const expected=await sourceDraft(tx,businessId,v.kind,v.source.split(':')[1]);
         const pairs=expected.pairs.filter(x=>x.amount.gt(0));

@@ -5178,6 +5178,7 @@ enum EcomMemberRole {
 }
 
 model EcomBusiness {
+  closes EcomClose[]
   vouchers EcomVoucher[]
   returnPolicy EcomReturnPolicy?
   carriers EcomCarrier[]
@@ -5199,6 +5200,8 @@ model EcomBusiness {
 }
 
 model EcomMember {
+  submittedCloses EcomClose[] @relation("CloseMaker")
+  reviewedCloses EcomClose[] @relation("CloseReviewer")
   submittedVouchers EcomVoucher[] @relation("EcomMaker")
   reviewedVouchers EcomVoucher[] @relation("EcomReviewer")
   id           String         @id @default(uuid()) @db.Uuid
@@ -5536,4 +5539,26 @@ model EcomJournalPair {
   credit String
   amount Decimal @db.Decimal(26,6)
   @@id([voucherId,position])
+}
+
+model EcomClose {
+  id String @id @db.Uuid
+  businessId String @db.Uuid
+  business EcomBusiness @relation(fields:[businessId],references:[id],onDelete:Restrict)
+  startAt DateTime
+  endAt DateTime
+  cadence String
+  reserveBps Int
+  snapshot Json
+  state String
+  slot String?
+  makerId String @db.Uuid
+  maker EcomMember @relation("CloseMaker",fields:[businessId,makerId],references:[businessId,id],onDelete:Restrict)
+  reviewerId String? @db.Uuid
+  reviewer EcomMember? @relation("CloseReviewer",fields:[businessId,reviewerId],references:[businessId,id],onDelete:Restrict)
+  reason String?
+  createdAt DateTime @default(now())
+  reviewedAt DateTime?
+  @@unique([businessId,slot])
+  @@index([businessId,state,endAt])
 }
