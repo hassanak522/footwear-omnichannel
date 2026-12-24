@@ -5178,6 +5178,7 @@ enum EcomMemberRole {
 }
 
 model EcomBusiness {
+  onlinePurchases EcomOrder[]
   ecomListingRecords EcomListing[]
   ecomCommandRecords EcomCommand[]
   id          String   @id @default(uuid()) @db.Uuid
@@ -5296,6 +5297,7 @@ model EcomRestock {
 }
 
 model EcomHold {
+  orderLine EcomOrderLine?
   id String @id @db.Uuid
   listingId String @db.Uuid
   listing EcomListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
@@ -5318,4 +5320,43 @@ model EcomCommand {
   fingerprint String
   result Json
   createdAt DateTime @default(now())
+}
+
+model EcomOrder {
+  id String @id @db.Uuid
+  businessId String @db.Uuid
+  business EcomBusiness @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  requestId String @db.Uuid
+  requestHash String
+  number String @unique
+  customerName String
+  phone String
+  address String
+  city String
+  method String
+  paymentStatus String @default("PENDING")
+  currency String @default("PKR")
+  subtotal Decimal @db.Decimal(16,2)
+  shipping Decimal @db.Decimal(12,2)
+  total Decimal @db.Decimal(16,2)
+  status String @default("PLACED")
+  version Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  lines EcomOrderLine[]
+  @@unique([businessId,requestId])
+  @@index([businessId,createdAt,id])
+}
+
+model EcomOrderLine {
+  id String @id @db.Uuid
+  orderId String @db.Uuid
+  order EcomOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  holdId String @unique @db.Uuid
+  hold EcomHold @relation(fields: [holdId], references: [id], onDelete: Restrict)
+  title String
+  sku String
+  size String
+  color String
+  @@index([orderId])
 }

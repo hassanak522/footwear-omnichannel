@@ -108,6 +108,9 @@ export async function bridge(tx:Tx,t:Transfer,step:'REQUEST'|'APPROVE'|'CANCEL',
   requireStock(t.items.length===1 && l.warehouseId===t.sourceId &&
     t.items[0].variantId===l.variantId && t.items[0].requestedQty===h.quantity);
   if(step!=='CANCEL'){
+    const linked=await tx.ecomOrderLine.findFirst({where:{holdId:h.id,orderId:h.orderId,
+      order:{businessId:l.businessId,status:'CONFIRMED'}}});
+    requireStock(linked);
     requireStock(await tx.location.count({where:{id:t.destinationId,type:'ONLINE',active:true}}));
     requireStock(await tx.ecomBusiness.count({where:{id:l.businessId,active:true}}));
   }

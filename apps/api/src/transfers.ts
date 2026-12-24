@@ -573,7 +573,9 @@ export class TransfersService {
     if(quantity===0)continue;
     const balance=await this.lockBalance(tx,t.destinationId,line.variantId);
     if(operational&&line.receivedQty>0)await changeOperationalChannel(tx,u,balance,line.variantId,line.receivedQty,0,'RECEIPT_ALLOCATION',id,'receipt:'+dto.idempotencyKey);
-    await tx.stockBalance.update({where:{id:balance.id},data:{onHand:{increment:quantity},quarantined:{increment:line.damagedQty},version:{increment:1}}});
+    await tx.stockBalance.update({where:{id:balance.id},data:{onHand:{increment:quantity},
+      ...(t.transferNumber.startsWith('EC2-')?{reservedOnline:{increment:line.receivedQty}}:{}),
+      quarantined:{increment:line.damagedQty},version:{increment:1}}});
     await tx.stockTransferItem.update({where:{id:item.id},data:{receivedQty:{increment:line.receivedQty},damagedQty:{increment:line.damagedQty}}});
     await tx.stockTransferReceipt.create({data:{transferId:id,variantId:line.variantId,receivedQty:line.receivedQty,damagedQty:line.damagedQty,idempotencyKey:dto.idempotencyKey,actorId:u.id}});
     await tx.stockMovement.create({data:{locationId:t.destinationId,variantId:line.variantId,type:'TRANSFER_RECEIPT',quantityDelta:quantity,referenceType:'STOCK_TRANSFER',referenceId:id,idempotencyKey:`transfer:${id}:receive:${dto.idempotencyKey}:${line.variantId}`,actorId:u.id,metadata:{damagedQty:line.damagedQty,receiptKey:dto.idempotencyKey}}});
