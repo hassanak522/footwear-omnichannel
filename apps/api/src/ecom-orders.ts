@@ -203,7 +203,7 @@ export class EcomOrderController {
       const o=await tx.ecomOrder.findFirst({where:{businessId,id},select:{id:true,number:true,status:true,
         customerName:true,phone:true,address:true,city:true,currency:true,subtotal:true,shipping:true,
         total:true,method:true,paymentStatus:true,version:true,createdAt:true,shipment:{select:{status:true,tracking:true,packedAt:true,version:true,due:true,dispatchedAt:true,deliveredAt:true,carrier:{select:{code:true,name:true}}}},cod:{select:{state:true,requested:true,credited:true,rule:true,policyVersion:true}},lines:{select:{
-          title:true,sku:true,size:true,color:true,hold:{select:{quantity:true,unitCost:true,unitPrice:true,
+          title:true,sku:true,size:true,color:true,returnCases:{select:{id:true,reference:true,kind:true,status:true,quantity:true,received:true,authorized:true,refundLimit:true,postedAt:true}},hold:{select:{quantity:true,unitCost:true,unitPrice:true,
             status:true,transfer:{select:{status:true}}}}}}}});
       if(!o)throw new NotFoundException();
       const history=await tx.ecomAuditEvent.findMany({where:{businessId,entityType:'EcomOrder',entityId:id},

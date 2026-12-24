@@ -5178,6 +5178,7 @@ enum EcomMemberRole {
 }
 
 model EcomBusiness {
+  returnPolicy EcomReturnPolicy?
   carriers EcomCarrier[]
   deliveryPolicy EcomDeliveryPolicy?
   onlinePurchases EcomOrder[]
@@ -5353,6 +5354,7 @@ model EcomOrder {
 }
 
 model EcomOrderLine {
+  returnCases EcomReturnCase[]
   id String @id @db.Uuid
   orderId String @db.Uuid
   order EcomOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
@@ -5415,4 +5417,47 @@ model EcomShipment {
   updatedAt DateTime @updatedAt
   @@unique([carrierId,tracking])
   @@index([status,updatedAt])
+}
+
+model EcomReturnPolicy {
+  businessId String @id @db.Uuid
+  business EcomBusiness @relation(fields:[businessId],references:[id],onDelete:Restrict)
+  version Int
+  refundDays Int
+  exchangeDays Int
+  sendDays Int
+  branch Boolean
+  courier Boolean
+  updatedAt DateTime @updatedAt
+}
+
+model EcomReturnCase {
+  id String @id @db.Uuid
+  reference String @unique
+  lineId String @db.Uuid
+  line EcomOrderLine @relation(fields:[lineId],references:[id],onDelete:Restrict)
+  kind String
+  quantity Int
+  replacementSku String?
+  reason String
+  policy Json
+  status String
+  version Int
+  deadline DateTime?
+  route String?
+  branchCode String?
+  tracking String?
+  declaredAt DateTime?
+  receivedAt DateTime?
+  received Int @default(0)
+  sellable Int @default(0)
+  damaged Int @default(0)
+  quarantine Int @default(0)
+  authorized Int @default(0)
+  refundLimit Decimal @default(0) @db.Decimal(16,2)
+  postedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([lineId,status])
+  @@index([status,createdAt])
 }
