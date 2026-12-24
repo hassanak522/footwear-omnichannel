@@ -1,3 +1,4 @@
+import {delivery,outstanding} from './ecom-delivery';
 import {Body,Controller,Get,Post,Header,Headers,Req,Param,Query,ParseUUIDPipe,
   Injectable,UseGuards,ConflictException,ForbiddenException,NotFoundException,BadRequestException} from '@nestjs/common';
 import {IsUUID,IsString,IsInt,Min,Max,Matches,IsIn,MaxLength,IsArray,ArrayMinSize,
@@ -29,6 +30,10 @@ class Checkout {
   @IsDefined({each:true}) @IsObject({each:true}) @ValidateNested({each:true}) @Type(()=>Item)
   items!:Item[];
 }
+class Quote {
+  @IsString() @MaxLength(100) @Matches(/\S/) city!:string;
+  @IsString() @Matches(/^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/) subtotal!:string;
+}
 class Decision {
   @IsUUID('4') requestId!:string;
   @IsUUID() orderId!:string;
@@ -36,8 +41,8 @@ class Decision {
   @IsIn(['CONFIRM','CANCEL','READY']) action!:'CONFIRM'|'CANCEL'|'READY';
   @IsString() @MaxLength(300) @Matches(/\S/) reason!:string;
 }
-function digest(v:unknown){return createHash('sha256').update(JSON.stringify(v)).digest('hex');}
-function ensure(ok:unknown,message:string):asserts ok {
+export function digest(v:unknown){return createHash('sha256').update(JSON.stringify(v)).digest('hex');}
+export function ensure(ok:unknown,message:string):asserts ok {
   if(!ok) throw new ConflictException(message);
 }
 function receipt(o:EcomOrder){
@@ -49,7 +54,7 @@ async function audit(tx:Tx,o:EcomOrder,actorId?:string,reason?:string){
     entityType:'EcomOrder',entityId:o.id,action:'ECOM_ORDER_'+o.status,
     details:{status:o.status,version:o.version,reason:reason??'Checkout'}}});
 }
-async function member(tx:Tx,p:EcomPrincipal){
+export async function member(tx:Tx,p:EcomPrincipal){
   const s=await tx.ecomSession.findFirst({where:{id:p.sessionId,memberId:p.memberId,revokedAt:null,
     expiresAt:{gt:new Date()},member:{active:true,businessId:p.businessId,role:p.role,
       business:{active:true,code:'WALKIFY-ECOM'}}},select:{authVersion:true,member:{select:{authVersion:true}}}});
@@ -70,11 +75,23 @@ export class EcomOrders {
       }
     }
   }
-  checkout(d:Checkout,key?:string){
+  authorize(key?:string){
     const secret=process.env.ECOM_CHECKOUT_SECRET;
     if(process.env.ECOM_CHECKOUT_ENABLED!=='true'||process.env.ECOM_PUBLIC_CATALOG_ENABLED!=='true'||
       !secret||secret.trim().length<32)throw new NotFoundException();
     if(!key||!timingSafeEqual(Buffer.from(digest(key)),Buffer.from(digest(secret))))throw new ForbiddenException();
+  }
+  quote(d:Quote,key?:string){
+    this.authorize(key);
+    return this.run(async tx=>{
+      const biz=await tx.ecomBusiness.findFirst({where:{code:'WALKIFY-ECOM',active:true,currency:'PKR'}});
+      if(!biz)throw new NotFoundException();
+      const q=await delivery(tx,biz.id,d.city,new Prisma.Decimal(d.subtotal));
+      return {shipping:q.fee.toFixed(2),currency:'PKR',policyVersion:q.version};
+    });
+  }
+  checkout(d:Checkout,key?:string){
+    this.authorize(key);
     if(d.method!=='COD')throw new BadRequestException('Digital payment processing is unavailable');
     const items=d.items.map(i=>({listingId:i.listingId.toLowerCase(),quantity:i.quantity,
       price:new Prisma.Decimal(i.price).toFixed(2)})).sort((a,b)=>a.listingId.localeCompare(b.listingId));
@@ -87,10 +104,6 @@ export class EcomOrders {
       const businessId=biz.id,requestId=d.requestId;
       const prior=await tx.ecomOrder.findUnique({where:{businessId_requestId:{businessId,requestId}}});
       if(prior){ensure(prior.requestHash===requestHash,'Request ID reused');return receipt(prior);}
-      const fee=process.env.ECOM_SHIPPING_PKR;
-      ensure(fee && money.test(fee),'Shipping is not configured');
-      const shipping=new Prisma.Decimal(fee);
-      ensure(shipping.eq(d.shipping),'Refresh shipping quote');
       const id=randomUUID();
       let subtotal=new Prisma.Decimal(0);
       const lines:Array<{id:string,holdId:string,title:string,sku:string,size:string,color:string}>=[];
@@ -102,9 +115,12 @@ export class EcomOrders {
         subtotal=subtotal.plus(h.unitPrice.mul(h.quantity));
         lines.push({id:randomUUID(),holdId:h.id,title:listing.title,...listing.variant});
       }
+      const rate=await delivery(tx,businessId,contact.city,subtotal);
+      const shipping=rate.fee;
+      ensure(shipping.eq(d.shipping),'Refresh shipping quote');
       const order=await tx.ecomOrder.create({data:{id,businessId,requestId,requestHash,...contact,
         number:'WF-'+id.replace(/-/g,'').slice(0,16).toUpperCase(),method:d.method,subtotal,shipping,
-        total:subtotal.plus(shipping),lines:{createMany:{data:lines}}}});
+        total:subtotal.plus(shipping),cod:{create:{policyVersion:rate.version,rule:rate.rule}},lines:{createMany:{data:lines}}}});
       await audit(tx,order);
       return receipt(order);
     });
@@ -116,17 +132,20 @@ export class EcomOrders {
       const fingerprint=digest(['ECOM_ORDER',businessId,p.memberId,d.orderId,d.action,d.version,d.reason]);
       const prior=await tx.ecomCommand.findUnique({where:{id:d.requestId}});
       if(prior){ensure(prior.businessId===businessId && prior.fingerprint===fingerprint,'Request ID reused');return prior.result;}
-      const o=await tx.ecomOrder.findFirst({where:{businessId,id:d.orderId},include:{
+      const o=await tx.ecomOrder.findFirst({where:{businessId,id:d.orderId},include:{cod:true,
         lines:{include:{hold:{include:{transfer:{include:{items:true}},listing:true}}}}}});
       if(!o)throw new NotFoundException();
       ensure(o.version===d.version && o.lines.length>0,'Refresh order');
       const holds=o.lines.map(x=>x.hold).sort((a,b)=>a.listingId.localeCompare(b.listingId));
       ensure(holds.every(h=>h.orderId===o.id&&h.listing.businessId===businessId),'Hold mismatch');
       if(d.action==='CANCEL'){
+        ensure(!o.cod||o.cod.credited.eq(0),'Verified advance must be refunded before cancellation');
+        if(o.cod?.state==='REQUESTED')await tx.ecomCod.update({where:{orderId:o.id},data:{state:'STANDARD',requested:0}});
         ensure(['PLACED','CONFIRMED'].includes(o.status)&&o.paymentStatus==='PENDING','Cancellation unavailable');
         ensure(holds.every(h=>h.status==='HELD'),'Cancel outstanding ERP transfers first. Dispatched items require returns.');
         for(const h of holds)await releaseLine(tx,businessId,o.id,h.listingId);
       }else if(d.action==='CONFIRM'){
+        ensure(!o.cod||['STANDARD','VERIFIED'].includes(o.cod.state),'Resolve or waive the advance request before confirmation');
         ensure(o.status==='PLACED'&&holds.every(h=>h.status==='HELD'),'Order cannot be confirmed');
       }else{
         ensure(o.status==='CONFIRMED','Confirm first');
@@ -151,6 +170,8 @@ export class EcomOrders {
 @Controller('ecom/checkout')
 export class EcomCheckoutController {
   constructor(private readonly orders:EcomOrders){}
+  @Post('quote') @Header('Cache-Control','no-store')
+  quote(@Body() d:Quote,@Headers('x-walkify-store-key') key?:string){return this.orders.quote(d,key);}
   @Post() @Header('Cache-Control','no-store')
   checkout(@Body() d:Checkout,@Headers('x-walkify-store-key') key?:string){return this.orders.checkout(d,key);}
 }
@@ -179,13 +200,13 @@ export class EcomOrderController {
       const businessId=r.ecom.businessId;
       const o=await tx.ecomOrder.findFirst({where:{businessId,id},select:{id:true,number:true,status:true,
         customerName:true,phone:true,address:true,city:true,currency:true,subtotal:true,shipping:true,
-        total:true,method:true,paymentStatus:true,version:true,createdAt:true,lines:{select:{
+        total:true,method:true,paymentStatus:true,version:true,createdAt:true,cod:{select:{state:true,requested:true,credited:true,rule:true,policyVersion:true}},lines:{select:{
           title:true,sku:true,size:true,color:true,hold:{select:{quantity:true,unitCost:true,unitPrice:true,
             status:true,transfer:{select:{status:true}}}}}}}});
       if(!o)throw new NotFoundException();
       const history=await tx.ecomAuditEvent.findMany({where:{businessId,entityType:'EcomOrder',entityId:id},
         orderBy:{createdAt:'asc'},select:{action:true,createdAt:true,details:true}});
-      return {...o,history};
+      return {...o,history,codDue:outstanding(o.total,o.cod?.credited??new Prisma.Decimal(0),o.status)};
     });
   }
 }

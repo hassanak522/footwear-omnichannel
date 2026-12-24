@@ -5178,6 +5178,7 @@ enum EcomMemberRole {
 }
 
 model EcomBusiness {
+  deliveryPolicy EcomDeliveryPolicy?
   onlinePurchases EcomOrder[]
   ecomListingRecords EcomListing[]
   ecomCommandRecords EcomCommand[]
@@ -5323,6 +5324,7 @@ model EcomCommand {
 }
 
 model EcomOrder {
+  cod EcomCod?
   id String @id @db.Uuid
   businessId String @db.Uuid
   business EcomBusiness @relation(fields: [businessId], references: [id], onDelete: Restrict)
@@ -5359,4 +5361,25 @@ model EcomOrderLine {
   size String
   color String
   @@index([orderId])
+}
+
+model EcomDeliveryPolicy {
+  businessId String @id @db.Uuid
+  business EcomBusiness @relation(fields:[businessId], references:[id], onDelete:Restrict)
+  version Int
+  rules Json
+  updatedAt DateTime @updatedAt
+}
+
+model EcomCod {
+  orderId String @id @db.Uuid
+  order EcomOrder @relation(fields:[orderId], references:[id], onDelete:Restrict)
+  policyVersion Int
+  rule String
+  state String @default("STANDARD")
+  requested Decimal @default(0) @db.Decimal(16,2)
+  credited Decimal @default(0) @db.Decimal(16,2)
+  receiptKey String? @unique
+  refundKey String? @unique
+  updatedAt DateTime @updatedAt
 }
