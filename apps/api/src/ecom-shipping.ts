@@ -1,3 +1,4 @@
+import {financeEnabled,propose,sourceDraft} from './ecom-journal';
 import {Body,Controller,Get,Post,Header,Req,UseGuards,NotFoundException,ForbiddenException} from '@nestjs/common';
 import {IsArray,ArrayMinSize,ArrayMaxSize,ValidateNested,IsObject,IsUUID,IsInt,Min,Max,IsBoolean,
   IsIn,IsString,Matches,MaxLength,IsOptional} from 'class-validator';
@@ -121,6 +122,9 @@ async function change(tx:Tx,p:EcomPrincipal,d:Action){
         if(d.action==='DELIVERED')patch.deliveredAt=new Date();
       }
       s=await tx.ecomShipment.update({where:{orderId:o.id,version:d.version},data:patch,include:{carrier:true}});
+    }
+    if(d.action==='DELIVERED'&&financeEnabled()){
+      await propose(tx,p,randomUUID(),await sourceDraft(tx,p.businessId,'DELIVERY',o.id));
     }
     const result={orderId:o.id,version:s.version,status:s.status,carrier:s.carrier.code,
       tracking:s.tracking,packed:!!s.packedAt,codDue:s.due.toFixed(2)};

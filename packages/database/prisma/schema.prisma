@@ -5178,6 +5178,7 @@ enum EcomMemberRole {
 }
 
 model EcomBusiness {
+  vouchers EcomVoucher[]
   returnPolicy EcomReturnPolicy?
   carriers EcomCarrier[]
   deliveryPolicy EcomDeliveryPolicy?
@@ -5198,6 +5199,8 @@ model EcomBusiness {
 }
 
 model EcomMember {
+  submittedVouchers EcomVoucher[] @relation("EcomMaker")
+  reviewedVouchers EcomVoucher[] @relation("EcomReviewer")
   id           String         @id @default(uuid()) @db.Uuid
   businessId   String         @db.Uuid
   business     EcomBusiness   @relation(fields: [businessId], references: [id], onDelete: Restrict)
@@ -5500,4 +5503,37 @@ model EcomRemittanceLine {
   note String
   @@id([batchId,orderId])
   @@index([orderId])
+}
+
+model EcomVoucher {
+  id String @id @db.Uuid
+  businessId String @db.Uuid
+  business EcomBusiness @relation(fields:[businessId],references:[id],onDelete:Restrict)
+  kind String
+  source String
+  claim String?
+  effectiveAt DateTime
+  memo String
+  evidence Json
+  state String
+  makerId String @db.Uuid
+  maker EcomMember @relation("EcomMaker",fields:[businessId,makerId],references:[businessId,id],onDelete:Restrict)
+  reviewerId String? @db.Uuid
+  reviewer EcomMember? @relation("EcomReviewer",fields:[businessId,reviewerId],references:[businessId,id],onDelete:Restrict)
+  decision String?
+  reviewedAt DateTime?
+  createdAt DateTime @default(now())
+  entries EcomJournalPair[]
+  @@unique([businessId,claim])
+  @@index([businessId,state,effectiveAt])
+}
+
+model EcomJournalPair {
+  voucherId String @db.Uuid
+  voucher EcomVoucher @relation(fields:[voucherId],references:[id],onDelete:Restrict)
+  position Int
+  debit String
+  credit String
+  amount Decimal @db.Decimal(26,6)
+  @@id([voucherId,position])
 }
