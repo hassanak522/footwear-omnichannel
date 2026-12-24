@@ -1,3 +1,4 @@
+import {bridge as ecomBridge} from './ecom-stock';
 import { registerCursor } from './register-cursor';
 import {buildCartonPlan,parseCartonPlan} from './procurement-cartons';
 import {BranchRequestDto,BranchReviewDto,DraftPayload,Origin,DRAFT,DECISION,draftKey,decisionKey,transferKey,json,manager,branch,lockRequest,readDraft,readDecision,saveDecision,transferPayload,cashierTerminal} from './branch-request-model';
@@ -296,7 +297,8 @@ export class TransfersService {
    }
    return {operational,cartonPlan};
  }
- async create(dto:CreateTransferDto,u:Principal,origin?:Origin){
+ async create(dto:CreateTransferDto,u:Principal,origin?:Origin,ecomHoldId?:string){
+  if(dto.idempotencyKey.startsWith('ec2:')!==!!ecomHoldId) throw new BadRequestException('Reserved ECOM reference');
   this.requireRole(u,'BRANCH_MANAGER','WAREHOUSE_MANAGER');
   if(!origin&&dto.idempotencyKey.startsWith('r22b:'))throw new BadRequestException('Reserved branch request key');
   if(origin&&(!manager(u)||dto.idempotencyKey!==transferKey(origin.requestId)))throw new ForbiddenException('Branch request authorization required');
@@ -345,7 +347,8 @@ export class TransfersService {
     return tx.stockTransfer.findUniqueOrThrow({where:{id:prior.eventType},include:{items:true}});
    }
    const {operational,cartonPlan}=await this.validateNewTransfer(tx,dto,u,isHQ,incomingBranchRequest);
-   const transfer=await tx.stockTransfer.create({data:{transferNumber:`TR-${randomUUID()}`,sourceId:dto.sourceId,destinationId:dto.destinationId,items:{create:dto.items.map(i=>({variantId:i.variantId,requestedQty:i.quantity}))}},include:{items:true}});
+   const transfer=await tx.stockTransfer.create({data:{transferNumber:ecomHoldId?`EC2-${randomUUID()}`:`TR-${randomUUID()}`,sourceId:dto.sourceId,destinationId:dto.destinationId,items:{create:dto.items.map(i=>({variantId:i.variantId,requestedQty:i.quantity}))}},include:{items:true}});
+   if(ecomHoldId) await ecomBridge(tx,transfer,'REQUEST',u.id,ecomHoldId);
    await tx.integrationEvent.create({data:{source:'TRANSFER_CREATE',eventType:transfer.id,idempotencyKey:dto.idempotencyKey,payload:JSON.parse(JSON.stringify(dto)),processedAt:new Date()}});
    await this.audit(tx,u,'TRANSFER_REQUEST',transfer.id,{}, {status:'REQUESTED'});
    if(operational)await this.audit(tx,u,'TRANSFER_NON_TRADE_CREATED',transfer.id,{}, {stockChannel:'NON_TRADE'});
@@ -364,6 +367,7 @@ export class TransfersService {
    const t=await this.lockedTransfer(tx,id);this.access(u,t.sourceId);
    if(await this.once(tx,dto.idempotencyKey,'APPROVE',id,{}))return t;
    if(t.status!=='REQUESTED')throw new ConflictException('Transfer must be requested');
+   if(t.transferNumber.startsWith('EC2-')) await ecomBridge(tx,t,'APPROVE',u.id);
 
    await this.validateTransferLocations(
     tx,t.sourceId,t.destinationId
@@ -627,6 +631,7 @@ export class TransfersService {
     }
    }
 
+   if(t.transferNumber.startsWith('EC2-')) await ecomBridge(tx,t,'CANCEL',u.id);
    const result=await tx.stockTransfer.update({
     where:{id},
     data:{status:'CANCELLED'},
