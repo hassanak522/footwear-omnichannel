@@ -1,3 +1,4 @@
+import {syncShipping} from './ecom-shipping-flow';
 import {delivery,outstanding} from './ecom-delivery';
 import {Body,Controller,Get,Post,Header,Headers,Req,Param,Query,ParseUUIDPipe,
   Injectable,UseGuards,ConflictException,ForbiddenException,NotFoundException,BadRequestException} from '@nestjs/common';
@@ -160,6 +161,7 @@ export class EcomOrders {
       }
       const status=d.action==='CONFIRM'?'CONFIRMED':d.action==='CANCEL'?'CANCELLED':'READY';
       const updated=await tx.ecomOrder.update({where:{id:o.id,version:d.version},data:{status,version:{increment:1}}});
+      await syncShipping(tx,updated,p.memberId);
       await audit(tx,updated,p.memberId,d.reason.trim());
       const result={id:o.id,status,version:updated.version};
       await tx.ecomCommand.create({data:{id:d.requestId,businessId,fingerprint,result}});
@@ -190,7 +192,7 @@ export class EcomOrderController {
         !await tx.ecomOrder.count({where:{id:after,businessId}})))throw new BadRequestException('Invalid cursor');
       return tx.ecomOrder.findMany({where:{businessId},orderBy:[{createdAt:'desc'},{id:'desc'}],take:50,
         ...(after?{cursor:{id:after},skip:1}:{}),select:{id:true,number:true,status:true,version:true,
-          method:true,paymentStatus:true,total:true,currency:true,createdAt:true}});
+          shipment:{select:{status:true,packedAt:true,tracking:true,version:true}},method:true,paymentStatus:true,total:true,currency:true,createdAt:true}});
     });
   }
   @Get(':id') @Header('Cache-Control','no-store')
@@ -200,7 +202,7 @@ export class EcomOrderController {
       const businessId=r.ecom.businessId;
       const o=await tx.ecomOrder.findFirst({where:{businessId,id},select:{id:true,number:true,status:true,
         customerName:true,phone:true,address:true,city:true,currency:true,subtotal:true,shipping:true,
-        total:true,method:true,paymentStatus:true,version:true,createdAt:true,cod:{select:{state:true,requested:true,credited:true,rule:true,policyVersion:true}},lines:{select:{
+        total:true,method:true,paymentStatus:true,version:true,createdAt:true,shipment:{select:{status:true,tracking:true,packedAt:true,version:true,due:true,dispatchedAt:true,deliveredAt:true,carrier:{select:{code:true,name:true}}}},cod:{select:{state:true,requested:true,credited:true,rule:true,policyVersion:true}},lines:{select:{
           title:true,sku:true,size:true,color:true,hold:{select:{quantity:true,unitCost:true,unitPrice:true,
             status:true,transfer:{select:{status:true}}}}}}}});
       if(!o)throw new NotFoundException();

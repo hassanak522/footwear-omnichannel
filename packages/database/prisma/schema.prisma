@@ -5178,6 +5178,7 @@ enum EcomMemberRole {
 }
 
 model EcomBusiness {
+  carriers EcomCarrier[]
   deliveryPolicy EcomDeliveryPolicy?
   onlinePurchases EcomOrder[]
   ecomListingRecords EcomListing[]
@@ -5324,6 +5325,7 @@ model EcomCommand {
 }
 
 model EcomOrder {
+  shipment EcomShipment?
   cod EcomCod?
   id String @id @db.Uuid
   businessId String @db.Uuid
@@ -5382,4 +5384,35 @@ model EcomCod {
   receiptKey String? @unique
   refundKey String? @unique
   updatedAt DateTime @updatedAt
+}
+
+model EcomCarrier {
+  id String @id @db.Uuid
+  businessId String @db.Uuid
+  business EcomBusiness @relation(fields:[businessId],references:[id],onDelete:Restrict)
+  code String
+  name String
+  mode String @default("MANUAL")
+  active Boolean
+  preferred Boolean
+  version Int
+  shipments EcomShipment[]
+  @@unique([businessId,code])
+}
+
+model EcomShipment {
+  orderId String @id @db.Uuid
+  order EcomOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
+  carrierId String @db.Uuid
+  carrier EcomCarrier @relation(fields:[carrierId],references:[id],onDelete:Restrict)
+  tracking String?
+  status String
+  packedAt DateTime?
+  dispatchedAt DateTime?
+  deliveredAt DateTime?
+  due Decimal @db.Decimal(16,2)
+  version Int
+  updatedAt DateTime @updatedAt
+  @@unique([carrierId,tracking])
+  @@index([status,updatedAt])
 }
