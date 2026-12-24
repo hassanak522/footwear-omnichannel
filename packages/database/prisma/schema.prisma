@@ -5389,6 +5389,7 @@ model EcomCod {
 }
 
 model EcomCarrier {
+  remittances EcomRemittance[]
   id String @id @db.Uuid
   businessId String @db.Uuid
   business EcomBusiness @relation(fields:[businessId],references:[id],onDelete:Restrict)
@@ -5403,6 +5404,7 @@ model EcomCarrier {
 }
 
 model EcomShipment {
+  remittances EcomRemittanceLine[]
   orderId String @id @db.Uuid
   order EcomOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
   carrierId String @db.Uuid
@@ -5460,4 +5462,42 @@ model EcomReturnCase {
   updatedAt DateTime @updatedAt
   @@index([lineId,status])
   @@index([status,createdAt])
+}
+
+model EcomRemittance {
+  id String @id @db.Uuid
+  carrierId String @db.Uuid
+  carrier EcomCarrier @relation(fields:[carrierId],references:[id],onDelete:Restrict)
+  statement String
+  statementKey String? @unique
+  bankKey String? @unique
+  evidence String
+  gross Decimal @db.Decimal(20,2)
+  charges Decimal @db.Decimal(20,2)
+  received Decimal @db.Decimal(20,2)
+  state String
+  submittedBy String @db.Uuid
+  reviewedBy String? @db.Uuid
+  reason String?
+  createdAt DateTime @default(now())
+  reviewedAt DateTime?
+  lines EcomRemittanceLine[]
+  @@index([carrierId,state,createdAt])
+}
+
+model EcomRemittanceLine {
+  batchId String @db.Uuid
+  batch EcomRemittance @relation(fields:[batchId],references:[id],onDelete:Restrict)
+  orderId String @db.Uuid
+  shipment EcomShipment @relation(fields:[orderId],references:[orderId],onDelete:Restrict)
+  claim String? @unique @db.Uuid
+  outcome String
+  due Decimal @db.Decimal(16,2)
+  collected Decimal @db.Decimal(16,2)
+  freight Decimal @db.Decimal(16,2)
+  rto Decimal @db.Decimal(16,2)
+  other Decimal @db.Decimal(16,2)
+  note String
+  @@id([batchId,orderId])
+  @@index([orderId])
 }

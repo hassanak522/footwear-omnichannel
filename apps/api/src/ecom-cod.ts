@@ -31,7 +31,7 @@ class Advance extends Command {
   @IsString() @MaxLength(100) reference!:string;
   @IsString() @Matches(/\S/) @MaxLength(300) reason!:string;
 }
-async function write(tx:Tx,p:EcomPrincipal,d:Command,kind:string,fn:()=>Promise<Prisma.InputJsonObject>){
+export async function write(tx:Tx,p:EcomPrincipal,d:{requestId:string},kind:string,fn:()=>Promise<Prisma.InputJsonObject>){
   await member(tx,p);
   const businessId=p.businessId;
   const fingerprint=digest([kind,businessId,p.memberId,d]);
@@ -75,8 +75,14 @@ export class EcomCodController {
       const suffix=o.phone.slice(-10);
       const history=await tx.ecomOrder.findMany({where:{businessId,method:'COD',id:{not:o.id},
         phone:{in:['0'+suffix,'+92'+suffix]}},orderBy:{createdAt:'desc'},take:20,
-        select:{number:true,createdAt:true,status:true,total:true,paymentStatus:true}});
-      return {history,orderId:o.id,version:o.version,total:o.total,shipping:o.shipping,
+        select:{id:true,number:true,createdAt:true,status:true,total:true,paymentStatus:true,
+          shipment:{select:{status:true,deliveredAt:true}}}});
+      const refused=new Set((await tx.ecomAuditEvent.findMany({where:{businessId,entityType:'EcomOrder',
+        entityId:{in:history.map(x=>x.id)},action:'ECOM_SHIPMENT_REFUSED'},select:{entityId:true}})).map(x=>x.entityId));
+      return {history:history.map(({id,...row})=>({...row,refused:refused.has(id)})),
+        recentOutcomes:{sample:history.length,refused:refused.size,
+          delivered:history.filter(x=>x.shipment?.status==='DELIVERED').length,
+          returnedToOrigin:history.filter(x=>x.shipment?.status==='RTO_ARRIVED').length},orderId:o.id,version:o.version,total:o.total,shipping:o.shipping,
         state:o.cod?.state??'STANDARD',requested:o.cod?.requested??'0.00',credited:o.cod?.credited??'0.00',
         codDue:outstanding(o.total,o.cod?.credited??new Prisma.Decimal(0),o.status)};
     });
@@ -105,6 +111,7 @@ export class EcomCodController {
         const ref=d.reference.trim().toUpperCase();
         ensure(/^[A-Z0-9][A-Z0-9._/-]{5,99}$/.test(ref)&&a.eq(requested),'Exact amount and bank reference required');
         const key=digest([businessId,ref]);
+        ensure(!await tx.ecomRemittance.count({where:{bankKey:key}}),'Reference already recorded');
         ensure(!await tx.ecomCod.count({where:{OR:[{receiptKey:key},{refundKey:key}]}}),'Reference already recorded');
         if(d.action==='VERIFY'){
           ensure(state==='REQUESTED','No outstanding advance request');
