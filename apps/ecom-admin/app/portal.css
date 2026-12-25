@@ -44,3 +44,22 @@ dialog.products{width:min(940px,96vw);max-height:90dvh}
 .cat .photoLine .catTools{margin:5px 0}
 .cat button:disabled{opacity:.55;cursor:default}
 @media(max-width:680px){dialog.products{padding:15px}.cat form>.catCols{grid-template-columns:1fr}.cat .productLine{grid-template-columns:55px 1fr;gap:9px}.cat .productLine span:nth-child(3){grid-column:2}.cat .productLine span:last-child{grid-column:2}.cat .productLine>:first-child{grid-row:1/4;width:54px}}
+.ops{overflow-wrap:anywhere}
+.ops fieldset{padding:0;border:0;margin:0;min-width:0}
+.opTabs,.opRow,.opHero{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:16px 0}
+.opTabs button[aria-pressed=true],.opHero{background:var(--hero);color:white}
+.opHero{border-radius:16px;padding:20px;justify-content:space-between;font-size:16px}
+.ops .opItem,.opCols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;gap:14px;text-align:left;white-space:normal;width:100%;padding:14px;margin:9px 0;border:1px solid var(--edge);border-radius:14px}
+.opCols{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;background:var(--paper)}
+.ops small{display:block;margin-top:4px}
+.ops .opRow input[type=search]{flex:1;min-width:150px;margin:0}
+.ops label{display:grid;gap:6px;margin:12px 0;text-transform:capitalize}
+.ops .opRow label{display:flex;align-items:center}
+.ops input:not([type=checkbox]),.ops select{width:100%;min-width:0}
+.ops details{border-bottom:1px solid var(--edge);padding:14px 0}
+.ops summary{cursor:pointer;font-weight:600}
+.ops button:disabled{opacity:.55;cursor:default}
+.ops .opSuccess,.ops [role=alert]{padding:14px;border-radius:12px;color:var(--good);background:var(--mint)}
+.ops [role=alert]{background:var(--wash);color:var(--hot);position:sticky;bottom:0}
+.ops .opItem>span:last-child,.ops .cta{text-transform:capitalize}
+@media(max-width:640px){.ops .opItem,.ops .opCols{grid-template-columns:1fr;gap:7px}.opTabs button{padding:8px;font-size:13px}.ops .opItem small{display:inline;margin-left:6px}}

@@ -39,6 +39,25 @@ export async function POST(req:NextRequest){
       body=JSON.stringify(action==='saveProduct'?{...common,title,description,price,published,lowAt,target,media}:{...common,quantity});
       if(new TextEncoder().encode(body).length>65536)return reply(413);
     }
+    else if(action==='operations'){
+      const {op,id,after,data}=input;
+      const uuid=(s:unknown)=>typeof s==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(s);
+      const reads=new Map([['delivery','cod/delivery'],['policy','return-admin/policy'],['carriers','shipping/carriers']]);
+      const writes=new Map([['decide','orders/decision'],['advance','cod/advance'],['ship','shipping/batch'],
+        ['return','return-admin/decision'],['saveDelivery','cod/delivery'],['savePolicy','return-admin/policy'],['carrier','shipping/carriers']]);
+      if(reads.has(op))path=reads.get(op)!;
+      else if(op==='orders'||op==='returns'){
+        if(after!==undefined&&!(op==='orders'?uuid(after):typeof after==='string'&&/^WR-[0-9A-F]{20}$/.test(after)))return reply(400);
+        path=(op==='orders'?'orders':'return-admin')+(after?'?after='+after:'');
+      }else if((op==='order'||op==='profile'||op==='history')&&uuid(id)){
+        path=op==='order'?'orders/'+id:op==='profile'?'cod/profile/'+id:'return-admin/'+id+'/history';
+      }else if(writes.has(op)&&data&&typeof data==='object'&&!Array.isArray(data)){
+        if(op==='advance'&&!['REQUEST','WAIVE'].includes(data.action))return reply(400);
+        path=writes.get(op)!;
+        body=JSON.stringify(op==='ship'?{actions:[data]}:data);
+        if(new TextEncoder().encode(body).length>65536)return reply(413);
+      }else return reply(400);
+    }
     else if(action==='logout'){path='auth/logout';body='{}'}
     else if(action==='all'){path='security/logout-all';body='{}'}
     else return reply(400);
@@ -51,7 +70,7 @@ export async function POST(req:NextRequest){
     if(action==='logout'||action==='all')return clear(reply(r.ok?200:502));
     if(!r.ok)return r.status===401?clear(reply(401)):reply([400,403,404,409,413,429].includes(r.status)?r.status:502);
     const data=await r.json();
-    if(['dashboard','search','products','saveProduct','requestStock'].includes(action))return reply(200,data);
+    if(['dashboard','search','products','saveProduct','requestStock','operations'].includes(action))return reply(200,data);
     if(!valid(data.accessToken))return reply(502);
     const out=reply(200);out.cookies.set(name,data.accessToken,{...opts,maxAge:3600});return out;
   }catch{return ['logout','all'].includes(action)?clear(reply(502)):reply(502)}

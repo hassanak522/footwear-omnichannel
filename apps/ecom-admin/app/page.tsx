@@ -1,4 +1,5 @@
 'use client';
+import Operations from './Operations';
 import Products from './Products';
 import {useEffect,useState,useRef} from 'react';
 
@@ -73,7 +74,7 @@ function Dashboard({d,refresh,exit,busy}:{d:Data,refresh:(n:number)=>void,exit:(
   const modal=useRef<HTMLDialogElement>(null);
   function go(n:string){
     if(modal.current?.querySelector('[data-writing]'))return;
-    if(modal.current?.querySelector('[data-dirty]')&&!window.confirm('Discard unsaved product changes?'))return;
+    if(modal.current?.querySelector('[data-dirty]')&&!window.confirm('Discard unsaved changes?'))return;
     document.body.classList.remove('menu');setQuery('');setPage(n==='Home'?'':n);if(n==='Home')window.scrollTo(0,0)}
   useEffect(()=>{
     try{const saved=JSON.parse(localStorage.getItem(store)||'{}');
@@ -133,11 +134,12 @@ function Dashboard({d,refresh,exit,busy}:{d:Data,refresh:(n:number)=>void,exit:(
     <div className="grid secondary">{show(3)&&<article><div className="bar"><h2>Recent orders</h2><button className="plain link" onClick={()=>go('Orders')}>View list →</button></div>{orderList(4)}</article>}
     {show(4)&&<article><div className="bar"><h2>Top products</h2><small>Delivered pairs</small></div>{productList(4)}</article>}</div></div>
     </div></main><nav>{['Home','Orders','Products','More'].map(nav)}</nav>
-    <dialog ref={modal} className={page==='Products'?'products':''} onCancel={e=>{e.preventDefault();go('Home')}}><div className="bar"><h2>{page}</h2><button aria-label="Close" onClick={()=>go('Home')}>✕</button></div>
+    <dialog ref={modal} className={['Products','Orders'].includes(page)?'products':''} onCancel={e=>{e.preventDefault();go('Home')}}><div className="bar"><h2>{page}</h2><button aria-label="Close" onClick={()=>go('Home')}>✕</button></div>
     {page==='Search'&&<><input type="search" maxLength={64} autoFocus placeholder="Pages, orders, customers or listings" value={query} onChange={e=>setQuery(e.target.value)}/>{pages.filter(filter).map(shortcut)}
       {failed&&<p>Search unavailable. Try a different name or order number.</p>}
       {hits&&<><small>Matching online listings</small>{hits.listings.map((x,i)=><div className="notice row" key={i}>{x.title}<small>{x.published?'Published':'Draft'}</small><b className="push">{x.price?rs(x.price):'Unpriced'}</b></div>)}</>}</>}
-    {(page==='Orders'||page==='Search')&&<><small>Online orders · Up to 12 results</small>{orderList(12)}</>}
+    {page==='Orders'&&<Operations call={call} refresh={()=>refresh(d.days)}/>}
+    {page==='Search'&&<><small>Online orders · Up to 12 results</small>{orderList(12)}</>}
     {page==='Products'&&<Products call={call} refresh={()=>refresh(d.days)}/>}
     {page==='Search'&&<><small>Top 10 delivered SKUs · {d.days} days</small>{productList(10)}</>}
     {page==='Alerts'&&queue}{page==='Analytics'&&<Trend data={d}/>}{page==='Finance'&&finance}
