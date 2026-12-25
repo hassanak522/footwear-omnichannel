@@ -58,6 +58,26 @@ export async function POST(req:NextRequest){
         if(new TextEncoder().encode(body).length>65536)return reply(413);
       }else return reply(400);
     }
+    else if(action==='money'){
+      const {op,after,carrier,state,data}=input;
+      const uuid=(x:unknown)=>typeof x==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(x);
+      if(after!==undefined&&!uuid(after))return reply(400);
+      const suffix=after?'?after='+after:'';
+      const writes=new Map([['manual','finance/manual'],['source','finance/source'],['review','finance/review'],
+        ['deposit','remittances/submit'],['verify','remittances/review'],['preview','closing/preview'],
+        ['close','closing/submit'],['decide','closing/review'],['payment','closing/settlement']]);
+      if(op==='ledger'&&['APPROVED','PENDING','REJECTED'].includes(state))
+        path='finance/register?state='+state+(after?'&after='+after:'');
+      else if(op==='balances')path='finance/balances';
+      else if(op==='statement')path='closing/statement'+suffix;
+      else if((op==='due'||op==='batches')&&uuid(carrier))
+        path='remittances/'+(op==='due'?'outstanding/':'register/')+carrier+suffix;
+      else if(writes.has(op)&&data&&typeof data==='object'&&!Array.isArray(data)){
+        path=writes.get(op)!;
+        body=JSON.stringify(data);
+        if(new TextEncoder().encode(body).length>60000)return reply(413);
+      }else return reply(400);
+    }
     else if(action==='logout'){path='auth/logout';body='{}'}
     else if(action==='all'){path='security/logout-all';body='{}'}
     else return reply(400);
@@ -70,7 +90,7 @@ export async function POST(req:NextRequest){
     if(action==='logout'||action==='all')return clear(reply(r.ok?200:502));
     if(!r.ok)return r.status===401?clear(reply(401)):reply([400,403,404,409,413,429].includes(r.status)?r.status:502);
     const data=await r.json();
-    if(['dashboard','search','products','saveProduct','requestStock','operations'].includes(action))return reply(200,data);
+    if(['dashboard','search','products','saveProduct','requestStock','operations','money'].includes(action))return reply(200,data);
     if(!valid(data.accessToken))return reply(502);
     const out=reply(200);out.cookies.set(name,data.accessToken,{...opts,maxAge:3600});return out;
   }catch{return ['logout','all'].includes(action)?clear(reply(502)):reply(502)}

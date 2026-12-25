@@ -63,3 +63,12 @@ dialog.products{width:min(940px,96vw);max-height:90dvh}
 .ops [role=alert]{background:var(--wash);color:var(--hot);position:sticky;bottom:0}
 .ops .opItem>span:last-child,.ops .cta{text-transform:capitalize}
 @media(max-width:640px){.ops .opItem,.ops .opCols{grid-template-columns:1fr;gap:7px}.opTabs button{padding:8px;font-size:13px}.ops .opItem small{display:inline;margin-left:6px}}
+.finGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin:15px 0}
+.finGrid>div,.finLine{padding:13px;border:1px solid var(--edge);border-radius:14px;background:var(--paper);margin-bottom:7px}
+.finGrid strong{font-size:17px;font-variant-numeric:tabular-nums}
+.finGrid>div:nth-child(n+11){background:var(--mint);color:var(--good)}
+.fin .opTabs button,.fin .opItem strong,.fin summary{text-transform:capitalize}
+.fin .finLine label:has(input[type=checkbox]){display:flex;align-items:center}
+.fin .opItem,.finLine{font-variant-numeric:tabular-nums}
+.fin .opTabs select{width:auto;max-width:100%}
+.fin .opRow button{white-space:normal}
