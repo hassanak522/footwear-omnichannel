@@ -192,6 +192,9 @@ export default function ExecutionForms({
  const disabled=busy||working;
 
  const lines:any[]=order?.lines??[];
+ const retailRoutine=has('SUPER_ADMIN','RETAIL_CENTRAL_OPERATOR')&&
+  order?.procurementExecution?.commercialSnapshot?.workflow==='RETAIL_DIRECT_V1'&&
+  !order?.procurementExecution?.contractId&&!order?.procurementRequisition;
 
  const selectedReceipt=receipts.find(
   row=>row.id===receiptId
@@ -289,7 +292,8 @@ export default function ExecutionForms({
    // Only explicit input/authorization rejections
    // clear the pending identifier automatically.
 
-   if([400,401,403,404,422].includes(response.status)){
+   if([400,401,403,404,422].includes(response.status)||
+      (path.endsWith('/retail-receive')&&response.status===409&&/Delivery exceeds unreceived purchase quantity|Purchase order is not open for receiving|Receiving warehouse is inactive/.test(String(data.message)))){
     sessionStorage.removeItem(key);
    }
 
@@ -494,7 +498,7 @@ export default function ExecutionForms({
 
     <p>
      Enter physically delivered quantities.
-     Quality inspection is recorded separately.
+     {retailRoutine?'For inspected good-condition stock, confirm the receipt and post inventory together. Use the separate inspection route for damaged or disputed goods.':'Quality inspection is recorded separately.'}
     </p>
 
      <InventoryBarcodeScanner
@@ -563,12 +567,23 @@ export default function ExecutionForms({
      />
 
      <p style={{fontSize:12,color:'#64748b'}}>
-      Scanning records delivered units only.
-      Acceptance, rejection and quarantine remain subject
-      to the existing quality inspection workflow.
+      Scanning records delivered units only. Physically inspect stock before confirming acceptance. Damage, rejection and quarantine use controlled inspection.
      </p>
 
      {quantityRows(false)}
+
+    {retailRoutine&&<button style={button} disabled={disabled}
+     onClick={()=>void run(async()=>{
+      const payload={
+       supplierDocument:requireDocument(),
+       notes:reason.trim()?requireReason():'Physically counted and checked good-condition stock',
+       confirmGoodCondition:true,
+       lines:selectedQuantities().map(line=>({orderLineId:line.orderLineId,deliveredQty:line.quantity}))
+      };
+      if(!window.confirm('I physically counted and inspected these quantities. All are in good condition. Post stock now?'))return;
+      await submit('orders/'+order.id+'/retail-receive',payload,'Goods received and posted');
+      setQuantities({});
+     })}>Receive & post good stock</button>}
 
     <button
      style={button}
@@ -596,7 +611,7 @@ export default function ExecutionForms({
 
       setQuantities({});
      })}
-    >Create goods receipt</button>
+    >{retailRoutine?'Register receipt for separate inspection':'Create goods receipt'}</button>
 
    </div>
   }
@@ -792,7 +807,7 @@ export default function ExecutionForms({
 
     <p>
      Invoice registration does not authorize payment.
-     Matching and financial approval remain separate.
+     {retailRoutine?'After registration, match an exact invoice yourself; discrepancies need owner review.':'Matching and financial approval remain separate.'}
     </p>
 
     <button

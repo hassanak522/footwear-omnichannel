@@ -172,7 +172,7 @@ export default function ProcurementSettings(){
   <header style={{marginBottom:22}}>
    <Link href="/admin">HQ Administration</Link>
    <h1>Procurement Settings</h1>
-   <p>Configure purchase requisition approval authority and review policy readiness.</p>
+   <p>Configure the routine staff purchase limit and formal requisition approval authority.</p>
   </header>
 
   {error&&<div role="alert" style={{...panel,color:'#b91c1c'}}>{error}</div>}
@@ -260,7 +260,7 @@ export default function ProcurementSettings(){
      }}>
       <strong>Proposed limit: {currency(proposed)}</strong>
       <p>Requisitions above this amount require the existing HQ escalation workflow.</p>
-      <p>Existing role checks, independent approval requirements and previously submitted requisition policy snapshots are not changed.</p>
+      <p>Direct purchases by the Central Operations & Accounts profile within this limit are issued without a separate owner approval. Larger purchases wait for the owner. Existing formal requisition snapshots and approval requirements remain unchanged.</p>
      </div>}
 
      <label style={{display:'flex',gap:10,alignItems:'center',marginBottom:18}}>
@@ -287,7 +287,7 @@ export default function ProcurementSettings(){
     <p><strong>Procurement requester:</strong> Creates and submits requisitions.</p>
     <p><strong>Authorized manager:</strong> Reviews requisitions within the existing role and location permissions.</p>
     <p><strong>HQ / Super Admin:</strong> Handles escalated approval requirements and controls the approval policy.</p>
-    <p>Changing the limit does not grant additional user permissions or bypass maker-checker restrictions.</p>
+    <p>The limit applies per direct purchase, not per day. Formal requisitions retain maker-checker restrictions. If no valid limit exists, direct staff purchases are saved for owner approval.</p>
    </section>
 
    <section style={panel}>

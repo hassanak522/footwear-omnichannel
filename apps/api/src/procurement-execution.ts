@@ -16,6 +16,7 @@ import {
 import {Prisma} from '@prisma/client';
 import {randomUUID} from 'node:crypto';
 import {Db} from './db';
+import {isRetailCentralRoleSet} from './retail-staff-profile';
 import {
  readCartonPlan,
  verifyFrozenCartonPlan,
@@ -195,6 +196,198 @@ export class ProcurementExecutionController{
   @CurrentUser() user:Principal
  ){
   return this.transact(tx=>this.load(tx,id,user));
+ }
+
+ // ERP-SIM-02: direct purchases are a separate, explicit workflow.
+ // Existing requisition/contract orders retain their original approvals.
+ private retailActor(user:Principal){
+  return user.roles.includes('SUPER_ADMIN')||
+   (isRetailCentralRoleSet(user.roles)&&user.locations.length===1);
+ }
+
+ private requireRetailActor(user:Principal){
+  if(!this.retailActor(user)){
+   throw new ForbiddenException('Retail direct purchase requires the owner or central operations account');
+  }
+ }
+
+ private isRetailDirect(order:{execution:{contractId:string|null;commercialSnapshot:unknown};procurementRequisition:unknown}){
+  const snapshot=order.execution.commercialSnapshot as Record<string,unknown>|null;
+  return order.execution.contractId===null&&!order.procurementRequisition&&
+   snapshot?.workflow==='RETAIL_DIRECT_V1';
+ }
+
+ private async retailPolicy(tx:Pick<Tx,'enterprisePolicy'>){
+  const record=await tx.enterprisePolicy.findUnique({where:{code:'PROCUREMENT_MANAGER_APPROVAL_LIMIT'}});
+  const valid=!!record&&typeof record.value==='number'&&Number.isSafeInteger(record.value)&&
+   record.value>=0&&record.value<=10000000;
+  return {limit:valid?record!.value as number:null,version:valid?record!.version:null};
+ }
+
+ @Get('retail-purchase-policy')
+ @Roles('SUPER_ADMIN','PROCUREMENT_MANAGER')
+ async retailPurchasePolicy(@CurrentUser() user:Principal){
+  this.requireRetailActor(user);
+  const policy=await this.retailPolicy(this.db);
+  return {...policy,actorId:user.id,owner:user.roles.includes('SUPER_ADMIN')};
+ }
+
+ @Post('retail-purchases')
+ @Roles('SUPER_ADMIN','PROCUREMENT_MANAGER')
+ async directPurchase(@Body() body:any,@CurrentUser() user:Principal){
+  this.requireRetailActor(user);
+  const requestId=uuid(body?.requestId);
+  const warehouseId=uuid(body?.warehouseId);
+  const supplierId=uuid(body?.supplierId);
+  const documentRef=this.document(body?.documentReference);
+  if(documentRef.length<3)throw new BadRequestException('Supplier purchase reference must contain at least three characters');
+  const purpose=body?.purpose as 'RETAIL_MERCHANDISE'|'WHOLESALE_MERCHANDISE'|'OPERATIONAL_SUPPLIES'|'CAPITAL_EQUIPMENT';
+  if(!['RETAIL_MERCHANDISE','WHOLESALE_MERCHANDISE','OPERATIONAL_SUPPLIES','CAPITAL_EQUIPMENT'].includes(purpose)){
+   throw new BadRequestException('Choose a physical-stock purchase purpose');
+  }
+  const explanation=typeof body?.notes==='string'&&body.notes.trim()
+   ?reason(body.notes):'Direct purchase - '+documentRef;
+  if(!Array.isArray(body?.lines)||body.lines.length<1||body.lines.length>500){
+   throw new BadRequestException('One to 500 purchase SKU lines required');
+  }
+  const requested=(body.lines.map((line:any)=>({
+   variantId:uuid(line?.variantId),
+   quantity:this.quantity(line?.quantity),
+   unitCost:this.amount(line?.unitCost)
+  })) as {variantId:string;quantity:number;unitCost:Prisma.Decimal}[])
+   .sort((a,b)=>a.variantId.localeCompare(b.variantId));
+  if(new Set(requested.map(l=>l.variantId)).size!==requested.length){
+   throw new BadRequestException('Duplicate purchase SKU');
+  }
+  assertLocation(user,warehouseId);
+  const fingerprint=JSON.stringify({
+   warehouseId,supplierId,purpose,documentRef,explanation,
+   lines:requested.map(l=>({...l,unitCost:l.unitCost.toFixed(2)}))
+  });
+  return this.transact(async tx=>{
+   await lock(tx,'procurement-execution-request:'+requestId);
+   const prior=await tx.procurementOrderExecution.findUnique({
+    where:{requestId},include:{order:{include:{procurementRequisition:true}}}
+   });
+   if(prior){
+    assertLocation(user,prior.order.warehouseId);
+    const snapshot=prior.commercialSnapshot as Record<string,unknown>;
+    if(prior.contractId!==null||prior.order.procurementRequisition||
+       snapshot.workflow!=='RETAIL_DIRECT_V1'||snapshot.createdById!==user.id||
+       snapshot.requestFingerprint!==fingerprint){
+     throw new ConflictException('Purchase request identifier already used');
+    }
+    return prior;
+   }
+   await lock(tx,'procurement-supplier:'+supplierId);
+   const warehouse=await tx.location.findUnique({where:{id:warehouseId}});
+   const supplier=await tx.supplier.findUnique({where:{id:supplierId}});
+   if(!warehouse?.active||warehouse.type!=='WAREHOUSE')throw new ConflictException('Active receiving warehouse required');
+   if(!supplier?.active||supplier.procurementBlocked)throw new ConflictException('Supplier blocked or inactive');
+   const variants=await tx.productVariant.findMany({
+    where:{id:{in:requested.map(l=>l.variantId)}},include:{product:true}
+   });
+   let total=new Prisma.Decimal(0);
+   const prepared=requested.map(line=>{
+    const variant=variants.find(v=>v.id===line.variantId);
+    if(!variant?.active||!variant.product.active)throw new ConflictException('Inactive or missing purchase SKU');
+    const itemClass=variant.product.enterpriseItemClass;
+    const eligible=purpose==='RETAIL_MERCHANDISE'||purpose==='WHOLESALE_MERCHANDISE'
+     ?['FOOTWEAR','ACCESSORY'].includes(itemClass)
+     :purpose==='CAPITAL_EQUIPMENT'?itemClass==='FIXED_ASSET':['PACKAGING','CONSUMABLE'].includes(itemClass);
+    if(!eligible)throw new ConflictException('Item classification conflicts with purchase purpose: '+variant.sku);
+    total=total.plus(this.boundedAmount(line.unitCost.mul(line.quantity)));
+    return {line,variant};
+   });
+   this.boundedAmount(total);
+   if(total.lte(0)||total.lt(supplier.minimumOrderValue))throw new ConflictException('Purchase value is below eligible supplier minimum');
+   const policy=await this.retailPolicy(tx);
+   const owner=user.roles.includes('SUPER_ADMIN');
+   const authorized=owner||(policy.limit!==null&&total.lte(policy.limit));
+   const now=new Date();
+   const orderId=randomUUID();
+   const channel=purpose==='RETAIL_MERCHANDISE'?'RETAIL':purpose==='WHOLESALE_MERCHANDISE'?'WHOLESALE':'NON_TRADE';
+   await tx.purchaseOrder.create({data:{
+    id:orderId,supplierId,warehouseId,reference:'PO-'+randomUUID(),
+    status:authorized?'SUBMITTED':'DRAFT',notes:explanation
+   }});
+   for(const {line,variant} of prepared){
+    const orderLine=await tx.purchaseOrderLine.create({data:{
+     orderId,variantId:variant.id,orderedQty:line.quantity,unitCost:line.unitCost
+    }});
+    await tx.procurementOrderLineTerms.create({data:{
+     orderLineId:orderLine.id,orderedPacks:line.quantity,baseUnitsPerPack:1,
+     orderedBaseUnits:line.quantity,unitCostSnapshot:line.unitCost,skuSnapshot:variant.sku,
+     productSnapshot:variant.product.title,sizeSnapshot:variant.size,colorSnapshot:variant.color,
+     commercialSnapshot:json({quantityBasis:'BASE_UNIT',pricingBasis:'BASE_UNIT',minimumQuantity:1,
+      orderMultiple:1,leadTimeDays:supplier.leadTimeDays,orderedPacks:line.quantity,baseUnitsPerPack:1,
+      looseBaseUnits:line.quantity,cartonAllocations:[],workflow:'RETAIL_DIRECT_V1'})
+    }});
+   }
+   const authorization=owner?'OWNER_DIRECT':authorized?'POLICY_LIMIT':'OWNER_REQUIRED';
+   const execution=await tx.procurementOrderExecution.create({data:{
+    orderId,requestId,purpose,destinationChannel:channel,
+    merchandiseTotal:total,approvedTotal:total,
+    paymentDays:supplier.paymentDays,advancePercentage:supplier.advancePercentage,
+    rebatePercentage:new Prisma.Decimal(0),
+    promisedDeliveryAt:new Date(now.getTime()+supplier.leadTimeDays*86400000),
+    status:authorized?'ISSUED':'PREPARED',
+    ...(authorized?{approvedById:user.id,approvedAt:now,issuedById:user.id,issuedAt:now}:{}),
+    commercialSnapshot:json({
+     workflow:'RETAIL_DIRECT_V1',createdById:user.id,supplierId,supplierName:supplier.name,
+     reason:explanation,documentReference:documentRef,requestFingerprint:fingerprint,
+     quantityBasis:'BASE_UNIT',authorization,policyLimit:policy.limit,policyVersion:policy.version,
+     paymentAuthorized:false,advancePaid:false,rebateRecognized:false,packCount:0,conversionCount:0
+    })
+   }});
+   await audit(tx,user,'PROCUREMENT_RETAIL_PURCHASE_CREATED',orderId,{
+    executionId:execution.id,authorization,policyLimit:policy.limit,policyVersion:policy.version,
+    amount:total.toFixed(2),supplierId,warehouseId,documentReference:documentRef,reason:explanation,
+    status:execution.status,paymentAuthorized:false
+   });
+   return execution;
+  });
+ }
+
+ @Post('retail-purchases/:id/approve-issue')
+ @Roles('SUPER_ADMIN')
+ async approveRetailPurchase(@Param('id') rawId:string,@Body() body:any,@CurrentUser() user:Principal){
+  if(!user.roles.includes('SUPER_ADMIN'))throw new ForbiddenException('Owner authorization required');
+  const id=uuid(rawId);
+  const expected=version(body?.expectedVersion);
+  const explanation=reason(body?.reason);
+  return this.transact(async tx=>{
+   await lock(tx,'procurement-order:'+id);
+   const order=await this.load(tx,id,user);
+   const execution=order.execution;
+   if(!this.isRetailDirect(order))throw new ConflictException('Not a retail direct purchase');
+   const snapshot=execution.commercialSnapshot as Record<string,unknown>;
+   if(execution.status==='ISSUED'&&execution.approvedById===user.id&&execution.version===expected+1&&
+      snapshot.authorization==='OWNER_APPROVED'&&snapshot.ownerReason===explanation)return execution;
+   if(execution.status!=='PREPARED'||execution.version!==expected||order.status!=='DRAFT'||
+      snapshot.authorization!=='OWNER_REQUIRED')throw new ConflictException('Retail purchase state changed');
+   await lock(tx,'procurement-supplier:'+order.supplierId);
+   const supplier=await tx.supplier.findUnique({where:{id:order.supplierId}});
+   const warehouse=await tx.location.findUnique({where:{id:order.warehouseId}});
+   if(!supplier?.active||supplier.procurementBlocked||!warehouse?.active||warehouse.type!=='WAREHOUSE'){
+    throw new ConflictException('Supplier or receiving warehouse is unavailable');
+   }
+   const total=order.lines.reduce((sum,line)=>sum.plus(line.unitCost.mul(line.orderedQty)),new Prisma.Decimal(0));
+   if(!order.lines.length||order.lines.some(l=>!l.procurementTerms||!l.procurementTerms.unitCostSnapshot.eq(l.unitCost))||
+      !total.eq(execution.merchandiseTotal)||!total.eq(execution.approvedTotal)||total.lt(supplier.minimumOrderValue)){
+    throw new ConflictException('Retail purchase commercial integrity exception');
+   }
+   const now=new Date();
+   await tx.purchaseOrder.update({where:{id},data:{status:'SUBMITTED'}});
+   const updated=await tx.procurementOrderExecution.update({where:{id:execution.id},data:{
+    status:'ISSUED',approvedById:user.id,approvedAt:now,issuedById:user.id,issuedAt:now,version:{increment:1},
+    commercialSnapshot:json({...snapshot,authorization:'OWNER_APPROVED',ownerReason:explanation,ownerApprovedById:user.id})
+   }});
+   await audit(tx,user,'PROCUREMENT_RETAIL_PURCHASE_APPROVED_AND_ISSUED',id,{
+    reason:explanation,amount:total.toFixed(2),version:updated.version,paymentAuthorized:false
+   });
+   return updated;
+  });
  }
 
  @Post('convert/:id')
@@ -850,6 +1043,10 @@ export class ProcurementExecutionController{
    const order=await this.load(tx,id,user);
    const execution=order.execution;
 
+   if(this.isRetailDirect(order)){
+    throw new ConflictException('Use the owner Approve & issue action for a retail direct purchase');
+   }
+
    const snapshot=execution.commercialSnapshot as
     Record<string,unknown>;
 
@@ -935,6 +1132,9 @@ export class ProcurementExecutionController{
 
    const order=await this.load(tx,id,user);
    const execution=order.execution;
+   if(this.isRetailDirect(order)){
+    throw new ConflictException('Retail purchase issuance is controlled by its direct-purchase authorization');
+   }
 
    if(
     execution.status!=='APPROVED'||
@@ -1016,16 +1216,27 @@ export class ProcurementExecutionController{
 
    const order=await this.load(tx,id,user);
    const execution=order.execution;
-
+   const retail=this.isRetailDirect(order);
+   if(retail){
+    this.requireRetailActor(user);
+    const snapshot=execution.commercialSnapshot as Record<string,unknown>;
+    if(!user.roles.includes('SUPER_ADMIN')&&snapshot.createdById!==user.id){
+     throw new ForbiddenException('Purchase creator or owner required');
+    }
+    const [receipts,invoices,claims]=await Promise.all([
+     tx.procurementGoodsReceipt.count({where:{orderId:order.id}}),
+     tx.procurementSupplierInvoice.count({where:{orderId:order.id}}),
+     tx.procurementSupplierClaim.count({where:{orderId:order.id}})
+    ]);
+    if(receipts||invoices||claims)throw new ConflictException('Purchase has receiving or supplier evidence; use controlled resolution');
+   }
    if(
-    !['PREPARED','APPROVED'].includes(execution.status)||
+    !(retail?['PREPARED','ISSUED']:['PREPARED','APPROVED']).includes(execution.status)||
     execution.version!==expected||
-    order.status!=='DRAFT'||
+    order.status!==(retail&&execution.status==='ISSUED'?'SUBMITTED':'DRAFT')||
     order.lines.some(l=>l.receivedQty!==0)
    ){
-    throw new ConflictException(
-     'Only unissued and unreceived orders may be cancelled'
-    );
+    throw new ConflictException('Purchase order cannot be cancelled in its current state');
    }
 
    await tx.purchaseOrder.update({
@@ -1179,7 +1390,13 @@ export class ProcurementExecutionController{
    throw new BadRequestException('Duplicate receipt lines');
   }
 
-  return this.transact(async tx=>{
+  return this.transact(tx=>this.createReceiptTx(tx,id,requestId,supplierDocument,notes,requested,user));
+ }
+
+ private async createReceiptTx(
+  tx:Tx,id:string,requestId:string,supplierDocument:string,notes:string,
+  requested:{orderLineId:string;deliveredQty:number}[],user:Principal
+ ){
 
    await lock(tx,'procurement-order:'+id);
    await lock(tx,'procurement-receipt-request:'+requestId);
@@ -1296,6 +1513,58 @@ export class ProcurementExecutionController{
    );
 
    return receipt;
+ }
+
+ @Post('orders/:id/retail-receive')
+ @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER')
+ async receiveRetail(@Param('id') rawId:string,@Body() body:any,@CurrentUser() user:Principal){
+  this.requireRetailActor(user);
+  if(body?.confirmGoodCondition!==true)throw new BadRequestException('Physically count and confirm good-condition stock');
+  const id=uuid(rawId);
+  const requestId=uuid(body?.requestId);
+  const supplierDocument=this.document(body?.supplierDocument);
+  const notes=reason(body?.notes);
+  if(!Array.isArray(body?.lines)||body.lines.length<1||body.lines.length>500){
+   throw new BadRequestException('One to 500 receipt lines required');
+  }
+  const requested=body.lines.map((l:any)=>({
+   orderLineId:uuid(l?.orderLineId),deliveredQty:this.quantity(l?.deliveredQty)
+  })) as {orderLineId:string;deliveredQty:number}[];
+  if(new Set(requested.map(l=>l.orderLineId)).size!==requested.length){
+   throw new BadRequestException('Duplicate receipt lines');
+  }
+  return this.transact(async tx=>{
+   await lock(tx,'procurement-order:'+id);
+   await lock(tx,'procurement-receipt-request:'+requestId);
+   const order=await this.load(tx,id,user);
+   if(!this.isRetailDirect(order))throw new ConflictException('Routine receipt is available for direct purchases only');
+   const prior=await tx.procurementGoodsReceipt.findUnique({where:{requestId}});
+   const receipt=await this.createReceiptTx(tx,id,requestId,supplierDocument,notes,requested,user);
+   if(prior){
+    const evidence=await tx.auditLog.findFirst({where:{
+     action:'PROCUREMENT_RETAIL_RECEIPT_POSTED',entityId:receipt.id,actorId:user.id
+    }});
+    if(receipt.status==='POSTED'&&receipt.postedById===user.id&&evidence)return receipt;
+    throw new ConflictException('Existing receipt requires controlled review');
+   }
+   for(const line of receipt.lines){
+    const review=await tx.procurementQualityReview.create({data:{
+     requestId:randomUUID(),receiptId:receipt.id,receiptLineId:line.id,
+     inspectedQty:line.deliveredQty,acceptedQty:line.deliveredQty,rejectedQty:0,quarantinedQty:0,
+     reason:notes,inspectedById:user.id
+    }});
+    await tx.procurementGoodsReceiptLine.update({where:{id:line.id},data:{acceptedQty:line.deliveredQty}});
+    await audit(tx,user,'PROCUREMENT_QUALITY_REVIEW',receipt.id,review);
+   }
+   const confirmed=await tx.procurementGoodsReceipt.update({where:{id:receipt.id},data:{
+    status:'QC_COMPLETE',version:{increment:1}
+   }});
+   const posted=await this.postReceiptTx(tx,receipt.id,confirmed.version,notes,user,true);
+   await audit(tx,user,'PROCUREMENT_RETAIL_RECEIPT_POSTED',receipt.id,{
+    orderId:id,requestId,authorization:'RETAIL_PHYSICAL_CONFIRMATION',supplierDocument,notes,
+    quantities:requested,paymentAuthorized:false
+   });
+   return posted;
   });
  }
 
@@ -1538,7 +1807,12 @@ export class ProcurementExecutionController{
   const expected=version(body?.expectedVersion);
   const explanation=reason(body?.reason);
 
-  return this.transact(async tx=>{
+  return this.transact(tx=>this.postReceiptTx(tx,id,expected,explanation,user));
+ }
+
+ private async postReceiptTx(
+  tx:Tx,id:string,expected:number,explanation:string,user:Principal,routineRetail=false
+ ){
 
    const initial=await tx.procurementGoodsReceipt.findUnique({
     where:{id:uuid(id)},
@@ -1574,10 +1848,15 @@ export class ProcurementExecutionController{
     );
    }
 
-   if(receipt.createdById===user.id){
-    throw new ForbiddenException(
-     'Independent receipt posting required'
-    );
+   if(routineRetail){
+    this.requireRetailActor(user);
+    if(!this.isRetailDirect(order)||receipt.createdById!==user.id||receipt.landedCosts.length||
+       !receipt.lines.length||receipt.lines.some(l=>l.acceptedQty!==l.deliveredQty||l.rejectedQty!==0||l.quarantinedQty!==0)||
+       receipt.qualityReviews.some(r=>r.inspectedById!==user.id)){
+     throw new ConflictException('Routine retail receipt requires verified good stock without discrepancies or landed costs');
+    }
+   }else if(receipt.createdById===user.id){
+    throw new ForbiddenException('Independent receipt posting required');
    }
 
    const warehouse=await tx.location.findUnique({
@@ -1886,12 +2165,12 @@ export class ProcurementExecutionController{
      inventoryValue:inventoryValue.toFixed(2),
      destinationChannel:order.execution.destinationChannel,
      orderComplete:complete,
+     ...(routineRetail?{authorization:'RETAIL_PHYSICAL_CONFIRMATION'}:{}),
      accountingPosted:false
     }
    );
 
    return posted;
-  });
  }
 
  @Get('barcode-jobs')
@@ -2539,10 +2818,10 @@ export class ProcurementExecutionController{
     return prior;
    }
 
-   if(invoice.createdById===user.id){
-    throw new ForbiddenException(
-     'Independent invoice matching required'
-    );
+   const retailInvoice=this.isRetailDirect(order);
+   const retailSelfMatch=invoice.createdById===user.id&&retailInvoice&&this.retailActor(user);
+   if(invoice.createdById===user.id&&!retailSelfMatch){
+    throw new ForbiddenException('Independent invoice matching required');
    }
 
    if(
@@ -2755,6 +3034,11 @@ export class ProcurementExecutionController{
          ?'RECEIPT_INCOMPLETE'
          :'AMOUNT_MISMATCH';
 
+   const retailException=retailInvoice&&(result!=='MATCHED'||requiresTaxReview||requiresDiscountReview);
+   if(retailException&&!user.roles.includes('SUPER_ADMIN')){
+    throw new ConflictException('Owner review required: receipt, price, tax or discount exception on this supplier invoice');
+   }
+
    const match=await tx.procurementInvoiceMatch.create({
     data:{
      requestId,
@@ -2777,6 +3061,7 @@ export class ProcurementExecutionController{
       priceMismatch,
       receiptIncomplete,
       amountMismatch,
+      ...(retailSelfMatch?{reviewMode:retailException?'RETAIL_OWNER_EXCEPTION_REVIEW':'RETAIL_EXACT_MATCH_BY_OPERATOR'}:{}),
       financialAuthorization:false,
       paymentAuthorized:false
      })

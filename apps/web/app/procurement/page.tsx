@@ -187,6 +187,7 @@ export default function ProcurementPage(){
  const [reorder,setReorder]=useState<any[]>([]);
 
  const [tab,setTab]=useState('Requisitions');
+ const defaultWorkspace=useRef(false);
  const [loadedTab,setLoadedTab]=useState('');
  const readRequest=useRef<AbortController|null>(null);
  const runVersion=useRef(0);
@@ -268,6 +269,12 @@ export default function ProcurementPage(){
    const s=await read('session');
    if(controller.signal.aborted||activeTab.current!==tab)return;
    setSession(s);
+   if(!defaultWorkspace.current){
+    defaultWorkspace.current=true;
+    if(tab==='Requisitions'&&s.roles.some((role:string)=>['SUPER_ADMIN','RETAIL_CENTRAL_OPERATOR'].includes(role))){
+     setLoadedTab('');setTab('Purchase execution');return;
+    }
+   }
 
    const commercial=s.roles.some((role:string)=>[
     'SUPER_ADMIN','PROCUREMENT_MANAGER','PROCUREMENT_OFFICER'
@@ -428,7 +435,7 @@ export default function ProcurementPage(){
      <div style={{fontSize:12,letterSpacing:2}}>WALKIFY</div>
      <h1 data-wf-u2-title="true" style={{margin:'6px 0'}}>Procurement workspace</h1>
      <div data-wf-u2-light-text="true" style={{fontSize:13,color:'#cbd5e1'}}>
-      Suppliers, commercial contracts and purchase approvals
+      Purchases, suppliers, receiving and invoice reconciliation
      </div>
     </div>
     <button style={button} disabled={busy}
@@ -480,7 +487,7 @@ export default function ProcurementPage(){
     />
 
     {loadedTab!==tab&&<p role="status">{busy?'Loading selected procurement records...':'Selected task data unavailable. Use Refresh to retry.'}</p>}
-    {loadedTab===tab&&['Requisitions','Purchase execution'].includes(tab)&&<div style={fieldGrid}>
+    {loadedTab===tab&&['Requisitions','Purchase execution'].includes(tab)&&!(tab==='Purchase execution'&&session?.roles?.some((role:string)=>['SUPER_ADMIN','RETAIL_CENTRAL_OPERATOR'].includes(role)))&&<div style={fieldGrid}>
      {[
       ['Requisitions',requests.length],
       ['Awaiting approval',requests.filter(
@@ -500,14 +507,14 @@ export default function ProcurementPage(){
 
     {loadedTab===tab&&tab==='Purchase execution'&&executionAccess&&
      <>
-      <DeferredAction label="Convert approved requisitions into purchase orders">
+      <ExecutionWorkspace roles={session.roles} catalog={catalog}/>
+      <DeferredAction label="Advanced: convert approved requisitions into purchase orders">
       <PurchaseConversion
        requests={requests}
        contracts={contracts}
        roles={session.roles}
       />
       </DeferredAction>
-      <ExecutionWorkspace roles={session.roles} catalog={catalog}/>
      </>
     }
 
