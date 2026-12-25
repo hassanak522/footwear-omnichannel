@@ -13,7 +13,7 @@ export async function POST(req:NextRequest){
     const url=new URL(api);
     if(url.protocol!=='https:'||url.origin!==api||new URL(site).origin!==site)return reply(503);
   }catch{return reply(503)}
-  if(Number(req.headers.get('content-length'))>4096)return reply(413);
+  if(Number(req.headers.get('content-length'))>65536)return reply(413);
   const input=await req.json().catch(()=>null);
   if(!input||typeof input.action!=='string')return reply(400);
   const {action,days,email,password}=input;
@@ -28,6 +28,17 @@ export async function POST(req:NextRequest){
     if(action==='dashboard'&&[7,30,90].includes(days))path='dashboard?days='+days;
     else if(action==='search'&&typeof input.q==='string'&&input.q.length>=2&&input.q.length<=64)
       path='dashboard/search?q='+encodeURIComponent(input.q);
+    else if(action==='products'){
+      const {after='',q=''}=input;
+      if(typeof after!=='string'||after.length>36||typeof q!=='string'||q.length>64)return reply(400);
+      path='catalog?'+new URLSearchParams({after,q}).toString();
+    }else if(action==='saveProduct'||action==='requestStock'){
+      const {requestId,listingId,version,quantity,title,description,price,published,lowAt,target,media}=input;
+      const common={requestId,listingId,version};
+      path=action==='saveProduct'?'catalog/edit':'catalog/request';
+      body=JSON.stringify(action==='saveProduct'?{...common,title,description,price,published,lowAt,target,media}:{...common,quantity});
+      if(new TextEncoder().encode(body).length>65536)return reply(413);
+    }
     else if(action==='logout'){path='auth/logout';body='{}'}
     else if(action==='all'){path='security/logout-all';body='{}'}
     else return reply(400);
@@ -38,9 +49,9 @@ export async function POST(req:NextRequest){
     const r=await fetch(api+'/api/v1/ecom/'+path,{method:body?'POST':'GET',body,headers,
       cache:'no-store',redirect:'error',signal:AbortSignal.timeout(25000)});
     if(action==='logout'||action==='all')return clear(reply(r.ok?200:502));
-    if(!r.ok)return r.status===401?clear(reply(401)):reply([403,404,429].includes(r.status)?r.status:502);
+    if(!r.ok)return r.status===401?clear(reply(401)):reply([400,403,404,409,413,429].includes(r.status)?r.status:502);
     const data=await r.json();
-    if(action==='dashboard'||action==='search')return reply(200,data);
+    if(['dashboard','search','products','saveProduct','requestStock'].includes(action))return reply(200,data);
     if(!valid(data.accessToken))return reply(502);
     const out=reply(200);out.cookies.set(name,data.accessToken,{...opts,maxAge:3600});return out;
   }catch{return ['logout','all'].includes(action)?clear(reply(502)):reply(502)}

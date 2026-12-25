@@ -1,4 +1,5 @@
 'use client';
+import Products from './Products';
 import {useEffect,useState,useRef} from 'react';
 
 const paths:Record<string,string>={Home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -70,7 +71,10 @@ function Dashboard({d,refresh,exit,busy}:{d:Data,refresh:(n:number)=>void,exit:(
     return ()=>{live=false;clearTimeout(t)};
   },[query,page]);
   const modal=useRef<HTMLDialogElement>(null);
-  function go(n:string){document.body.classList.remove('menu');setQuery('');setPage(n==='Home'?'':n);if(n==='Home')window.scrollTo(0,0)}
+  function go(n:string){
+    if(modal.current?.querySelector('[data-writing]'))return;
+    if(modal.current?.querySelector('[data-dirty]')&&!window.confirm('Discard unsaved product changes?'))return;
+    document.body.classList.remove('menu');setQuery('');setPage(n==='Home'?'':n);if(n==='Home')window.scrollTo(0,0)}
   useEffect(()=>{
     try{const saved=JSON.parse(localStorage.getItem(store)||'{}');
       if(Array.isArray(saved.hidden))hide(widgets.filter(n=>saved.hidden.includes(n)));
@@ -129,12 +133,13 @@ function Dashboard({d,refresh,exit,busy}:{d:Data,refresh:(n:number)=>void,exit:(
     <div className="grid secondary">{show(3)&&<article><div className="bar"><h2>Recent orders</h2><button className="plain link" onClick={()=>go('Orders')}>View list →</button></div>{orderList(4)}</article>}
     {show(4)&&<article><div className="bar"><h2>Top products</h2><small>Delivered pairs</small></div>{productList(4)}</article>}</div></div>
     </div></main><nav>{['Home','Orders','Products','More'].map(nav)}</nav>
-    <dialog ref={modal} onCancel={()=>go('Home')}><div className="bar"><h2>{page}</h2><button aria-label="Close" onClick={()=>go('Home')}>✕</button></div>
+    <dialog ref={modal} className={page==='Products'?'products':''} onCancel={e=>{e.preventDefault();go('Home')}}><div className="bar"><h2>{page}</h2><button aria-label="Close" onClick={()=>go('Home')}>✕</button></div>
     {page==='Search'&&<><input type="search" maxLength={64} autoFocus placeholder="Pages, orders, customers or listings" value={query} onChange={e=>setQuery(e.target.value)}/>{pages.filter(filter).map(shortcut)}
       {failed&&<p>Search unavailable. Try a different name or order number.</p>}
       {hits&&<><small>Matching online listings</small>{hits.listings.map((x,i)=><div className="notice row" key={i}>{x.title}<small>{x.published?'Published':'Draft'}</small><b className="push">{x.price?rs(x.price):'Unpriced'}</b></div>)}</>}</>}
     {(page==='Orders'||page==='Search')&&<><small>Online orders · Up to 12 results</small>{orderList(12)}</>}
-    {(page==='Products'||page==='Search')&&<><small>Top 10 delivered SKUs · {d.days} days</small>{productList(10)}</>}
+    {page==='Products'&&<Products call={call} refresh={()=>refresh(d.days)}/>}
+    {page==='Search'&&<><small>Top 10 delivered SKUs · {d.days} days</small>{productList(10)}</>}
     {page==='Alerts'&&queue}{page==='Analytics'&&<Trend data={d}/>}{page==='Finance'&&finance}
     {page==='Favourites'&&(fav.length?fav.map(shortcut):<p>Mark a page as a favourite to see it here.</p>)}
     {page==='Customize'&&widgets.map((n,i)=><label key={n}><input type="checkbox" checked={show(i)} disabled={hidden.length===4&&show(i)} onChange={()=>preference(n)}/>{n}</label>)}
@@ -166,6 +171,8 @@ export default function Portal(){
       if(id===seq.current){period.current=days;set(value)}
     }catch(status){
       if(id!==seq.current)return;
+      if(!credentials&&document.querySelector('dialog.products[open]')&&
+        (status===502||status===429||status instanceof TypeError))return;
       set(null);
       tell(status===401?(credentials?'Check your email and password.':''):status===429?'Too many attempts. Try again later.':
         status===403||status===404||status===503?'Partner access is unavailable. Check the portal configuration and activation status.':
@@ -183,7 +190,7 @@ export default function Portal(){
     apply();media.addEventListener('change',apply);
     if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
     const check=()=>{if(document.visibilityState==='visible')void refresh(period.current)};
-    const hide=()=>{if(document.hidden){document.body.classList.add('away')}else{document.body.classList.remove('away');if(document.querySelector('main')){set(null);check()}}};
+    const hide=()=>{if(document.hidden){document.body.classList.add('away')}else{document.body.classList.remove('away');if(document.querySelector('main')){check()}}};
     const restore=(e:PageTransitionEvent)=>{if(e.persisted)check()};
     document.addEventListener('visibilitychange',hide);window.addEventListener('pageshow',restore);
     void refresh(30);

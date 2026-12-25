@@ -26,3 +26,21 @@ header .search{margin-left:0;margin-right:auto}.mini .logo span{display:none}.na
 .away main,.away aside,.away dialog,.away nav{visibility:hidden}
 .stats .spark{bottom:50%;top:14px;height:18px;width:26%}.stats .metric{font-size:clamp(18px,1.75vw,30px)}
 @media(max-width:1260px){.stats .spark{display:none}}
+dialog.products{width:min(940px,96vw);max-height:90dvh}
+.cat fieldset{border:0;min-width:0;padding:0;margin:0}
+.catTools,.photoLine{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:14px 0}
+.cat .catTools input:not([type=checkbox]){flex:1;min-width:110px;margin:0}
+.cat small{display:block;line-height:1.6;overflow-wrap:anywhere}
+.cat .productLine{display:grid;grid-template-columns:60px minmax(0,2fr) 1fr 1fr;text-align:left;white-space:normal;width:100%;margin:9px 0;gap:15px;overflow-wrap:anywhere}
+.cat img,.cat .productLine b{display:grid;place-items:center;width:60px;height:68px;border-radius:10px;background:var(--wash);object-fit:cover;color:var(--hot);font-size:20px}
+.catCols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.cat label{display:grid;gap:6px;font-weight:600;margin:12px 0}
+.cat input:not([type=checkbox]),.cat textarea{width:100%;min-width:0;resize:vertical;padding:10px;border:1px solid var(--edge);border-radius:9px;background:var(--paper);font:inherit;color:inherit}
+.cat .catTools label{display:flex;margin-right:auto;align-items:center}
+.catBox,.cat [role=alert],.cat [role=status]{padding:15px;border-radius:14px;background:var(--mint);color:var(--good);margin:12px 0}
+.cat [role=alert]{background:var(--wash);color:var(--hot);position:sticky;bottom:0}
+.cat .photoLine>div{flex:1;min-width:145px}
+.cat .photoLine button{padding:5px 10px}
+.cat .photoLine .catTools{margin:5px 0}
+.cat button:disabled{opacity:.55;cursor:default}
+@media(max-width:680px){dialog.products{padding:15px}.cat form>.catCols{grid-template-columns:1fr}.cat .productLine{grid-template-columns:55px 1fr;gap:9px}.cat .productLine span:nth-child(3){grid-column:2}.cat .productLine span:last-child{grid-column:2}.cat .productLine>:first-child{grid-row:1/4;width:54px}}
