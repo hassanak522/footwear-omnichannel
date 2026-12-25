@@ -81,3 +81,12 @@ dialog.products{width:min(940px,96vw);max-height:90dvh}
 .studioPreview{padding:18px;border:1px solid var(--edge);border-radius:16px;margin:14px 0}
 .studioPreview p{white-space:pre-wrap}
 @media(max-width:680px){.studioCols{grid-template-columns:1fr}.studioList{max-height:150px}.studio .opRow button{font-size:13px;padding:8px}}
+.admGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px}
+.admPanel{border:1px solid var(--edge);padding:16px;border-radius:16px;background:var(--paper)}
+.admPanel h3{margin:0 0 12px}
+.admBar{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;align-items:center;gap:12px;margin:9px 0;font-variant-numeric:tabular-nums}
+.admBar progress{width:100%;height:10px;accent-color:var(--hot)}
+.ops .admAlert{white-space:normal;text-align:left;width:100%}
+.admAlert b{white-space:nowrap}
+.admBadge{background:#bf450d;color:white;border-radius:50%;font-size:11px;padding:1px 5px}
+@media(max-width:680px){.admGrid{grid-template-columns:1fr}}

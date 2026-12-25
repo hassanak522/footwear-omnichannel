@@ -2,6 +2,7 @@
 import Operations from './Operations';
 import Finance from './Finance';
 import Studio from './Studio';
+import {Access,Alerts,Insights} from './AdminTools';
 import Products from './Products';
 import {useEffect,useState,useRef} from 'react';
 
@@ -27,7 +28,7 @@ function Icon({n}:{n:string}){return <svg aria-hidden className="i" viewBox="0 0
 function Brand({phone=false}){return <div className={phone?'logo phone':'logo'}><svg viewBox="0 0 42 30"><path d="M0 4h9l4 14L20 4h7l3 14 5-14h7L32 27h-8l-3-12-6 12H7z"/></svg><span>walkify</span></div>}
 type Point={date:string,orders:number,sales:string,profit:string};
 type Metric='orders'|'sales'|'profit';
-type Data={name:string,member:string,role:string,now:string,days:number,finance:boolean,trend:Point[],due:string,queue:number[],
+type Data={name:string,member:string,role:string,now:string,days:number,finance:boolean,trend:Point[],due:string,queue:number[],stock?:number[],
   orders:{number:string,customerName:string,status:string,createdAt:string,total:string,shipment:{status:string}|null}[],
   products:{title:string,sku:string,pairs:number}[]};
 const fmt=(v:number)=>v.toLocaleString('en-US',{maximumFractionDigits:2});
@@ -119,6 +120,7 @@ function Dashboard({d,refresh,exit,busy}:{d:Data,refresh:(n:number)=>void,exit:(
   const queue=<>{(z?[3,2,1,0]:[0,1,2,3]).map(i=><div key={i} className="notice row"><span className={'tile shade'+i}><Icon n={['Orders','Shipping','Returns','Finance'][i]}/></span>
     <span>{tasks[i]}</span><b className="push">{d.queue[i]}</b></div>)}</>;
   const finance=<><h2>Approved financial activity</h2>{d.finance?<>{(['sales','profit'] as Metric[]).map(k=><div key={k} className="notice row">{labels[k]}<b className="push">{rs(sum(k))}</b></div>)}<small>Net revenue includes delivery income and deducts authorized returns posted to the ledger. Profit also deducts footwear cost and operating expenses.</small></>:<p className="empty">Financial reporting is unavailable.</p>}</>;
+  const attention=[...d.queue,...(d.stock??[])].filter(n=>n>0).length;
   const shortcut=(n:string)=><button className="notice" key={n} onClick={()=>go(n)}>{n} <span className="push">→</span></button>;
   const show=(i:number)=>!hidden.includes(widgets[i]);
   return <>
@@ -127,7 +129,7 @@ function Dashboard({d,refresh,exit,busy}:{d:Data,refresh:(n:number)=>void,exit:(
     <main><header><button className="plain" aria-label="Navigation" onClick={()=>bodyMenu(true)}><Icon n="Menu"/></button><Brand phone/>
       <button className="search" aria-label="Search" onClick={()=>go('Search')}><Icon n="Search"/><span>Search dashboard</span><kbd className="push">Ctrl K</kbd></button>
       {['Favourites','Appearance','Alerts','Account'].map((n,i)=><button key={n} title={n} className={'plain '+(i===0?'desktop':'')} onClick={()=>go(n)}>
-        {i===3?<><span className="avatar">{d.name[0]}</span><span className="name">{d.name.split(' ')[0]}<small>{z?'Footwear':'Operating'} partner</small></span></>:<Icon n={['Star','Theme','Alerts'][i]}/>}</button>)}</header>
+        {i===3?<><span className="avatar">{d.name[0]}</span><span className="name">{d.name.split(' ')[0]}<small>{z?'Footwear':'Operating'} partner</small></span></>:<Icon n={['Star','Theme','Alerts'][i]}/>}{i===2&&attention>0&&<b className="admBadge" aria-label={attention+' alert categories'}>{attention}</b>}</button>)}</header>
     <div className="content"><div className="bar"><div><h1>Welcome back, {d.name.trim().split(' ')[0]}</h1><small>Online store · {z?'Financial':'Operations'} overview · {stamp(d.now)}</small></div>
     <div className="row actions"><select aria-label="Period" disabled={busy} value={d.days} onChange={e=>refresh(+e.target.value)}>{[7,30,90].map(x=><option key={x} value={x}>Last {x} days</option>)}</select>
     <button onClick={()=>go('Customize')}><Icon n="Settings"/>Customize</button><button className="cta" onClick={()=>go('Quick actions')}>＋ Quick actions</button></div></div>
@@ -137,7 +139,7 @@ function Dashboard({d,refresh,exit,busy}:{d:Data,refresh:(n:number)=>void,exit:(
     <div className="grid secondary">{show(3)&&<article><div className="bar"><h2>Recent orders</h2><button className="plain link" onClick={()=>go('Orders')}>View list →</button></div>{orderList(4)}</article>}
     {show(4)&&<article><div className="bar"><h2>Top products</h2><small>Delivered pairs</small></div>{productList(4)}</article>}</div></div>
     </div></main><nav>{['Home','Orders','Products','More'].map(nav)}</nav>
-    <dialog ref={modal} className={['Products','Orders','Finance','Content'].includes(page)?'products':''} onCancel={e=>{e.preventDefault();go('Home')}}><div className="bar"><h2>{page}</h2><button aria-label="Close" onClick={()=>go('Home')}>✕</button></div>
+    <dialog ref={modal} className={['Products','Orders','Finance','Content','Analytics','Alerts'].includes(page)?'products':''} onCancel={e=>{e.preventDefault();go('Home')}}><div className="bar"><h2>{page}</h2><button aria-label="Close" onClick={()=>go('Home')}>✕</button></div>
     {page==='Search'&&<><input type="search" maxLength={64} autoFocus placeholder="Pages, orders, customers or listings" value={query} onChange={e=>setQuery(e.target.value)}/>{pages.filter(filter).map(shortcut)}
       {failed&&<p>Search unavailable. Try a different name or order number.</p>}
       {hits&&<><small>Matching online listings</small>{hits.listings.map((x,i)=><div className="notice row" key={i}>{x.title}<small>{x.published?'Published':'Draft'}</small><b className="push">{x.price?rs(x.price):'Unpriced'}</b></div>)}</>}</>}
@@ -146,13 +148,14 @@ function Dashboard({d,refresh,exit,busy}:{d:Data,refresh:(n:number)=>void,exit:(
     {page==='Search'&&<><small>Online orders · Up to 12 results</small>{orderList(12)}</>}
     {page==='Products'&&<Products call={call} refresh={()=>refresh(d.days)}/>}
     {page==='Search'&&<><small>Top 10 delivered SKUs · {d.days} days</small>{productList(10)}</>}
-    {page==='Alerts'&&queue}{page==='Analytics'&&<Trend data={d}/>}{page==='Finance'&&<>{finance}{d.finance&&<Finance member={d.member} call={call} refresh={()=>refresh(d.days)}/>}</>}
+    {page==='Alerts'&&<Alerts queue={d.queue} stock={d.stock} go={go} storage={store}/>}
+    {page==='Analytics'&&<><Trend data={d}/><Insights d={d} call={call} refresh={refresh} busy={busy}/></>}{page==='Finance'&&<>{finance}{d.finance&&<Finance member={d.member} call={call} refresh={()=>refresh(d.days)}/>}</>}
     {page==='Favourites'&&(fav.length?fav.map(shortcut):<p>Mark a page as a favourite to see it here.</p>)}
     {page==='Customize'&&widgets.map((n,i)=><label key={n}><input type="checkbox" checked={show(i)} disabled={hidden.length===4&&show(i)} onChange={()=>preference(n)}/>{n}</label>)}
     {page==='Settings'&&['Customize','Appearance','Account','Favourites'].map(shortcut)}
     {page==='Quick actions'&&<><button className="notice" onClick={()=>{go('Home');refresh(d.days)}}>Refresh dashboard</button>{['Orders','Products','Content','Finance','Alerts'].map(shortcut)}</>}
     {page==='Appearance'&&<div className="choice">{['System','Light','Dark'].map(n=><button key={n} onClick={()=>{appearance(n);go('Home')}}>{n}</button>)}</div>}
-    {page==='Account'&&<><p>{d.name} · {z?'Footwear':'Operating'} partner</p><div className="choice"><button onClick={()=>exit(false)}>Sign out</button><button onClick={()=>{if(confirm('Sign out of all your online store sessions?'))exit(true)}}>Sign out everywhere</button></div></>}
+    {page==='Account'&&<><Access call={call}/><p>{d.name} · {z?'Footwear':'Operating'} partner</p><div className="choice"><button onClick={()=>exit(false)}>Sign out</button><button onClick={()=>{if(confirm('Sign out of all your online store sessions?'))exit(true)}}>Sign out everywhere</button></div></>}
     {pages.includes(page)&&<button className="plain link" onClick={()=>preference(page,true)}>{fav.includes(page)?'★ Remove from':'☆ Add to'} favourites</button>}
     </dialog>
   </>

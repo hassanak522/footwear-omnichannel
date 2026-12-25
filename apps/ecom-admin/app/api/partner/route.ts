@@ -85,6 +85,14 @@ export async function POST(req:NextRequest){
       path='content';body=JSON.stringify({requestId,version,operation,blocks});
       if(new TextEncoder().encode(body).length>56000)return reply(413);
     }
+    else if(action==='insights'&&[7,30,90].includes(days))path='dashboard/insights?days='+days;
+    else if(action==='access')path='auth/session';
+    else if(action==='passwordChange'){
+      const {currentPassword,newPassword}=input;
+      if(![currentPassword,newPassword].every(x=>typeof x==='string'&&x.length>=12&&new TextEncoder().encode(x).length<=72)
+        ||currentPassword===newPassword)return reply(400);
+      path='security/change-password';body=JSON.stringify({currentPassword,newPassword});
+    }
     else if(action==='logout'){path='auth/logout';body='{}'}
     else if(action==='all'){path='security/logout-all';body='{}'}
     else return reply(400);
@@ -95,8 +103,12 @@ export async function POST(req:NextRequest){
     const r=await fetch(api+'/api/v1/ecom/'+path,{method:body?'POST':'GET',body,headers,
       cache:'no-store',redirect:'error',signal:AbortSignal.timeout(25000)});
     if(action==='logout'||action==='all')return clear(reply(r.ok?200:502));
+    if(action==='passwordChange'&&r.status===401)return reply(400);
     if(!r.ok)return r.status===401?clear(reply(401)):reply([400,403,404,409,413,429].includes(r.status)?r.status:502);
     const data=await r.json();
+    if(action==='passwordChange')return data.passwordChanged&&data.signInRequired?clear(reply(200)):reply(502);
+    if(action==='access')return Array.isArray(data.permissions)?reply(200,{permissions:data.permissions}):reply(502);
+    if(action==='insights')return reply(200,data);
     if(['dashboard','search','products','saveProduct','requestStock','operations','money','content','saveContent'].includes(action))return reply(200,data);
     if(!valid(data.accessToken))return reply(502);
     const out=reply(200);out.cookies.set(name,data.accessToken,{...opts,maxAge:3600});return out;

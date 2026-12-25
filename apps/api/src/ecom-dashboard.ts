@@ -50,8 +50,34 @@ export class EcomDashboardController {
       const review={businessId:b,state:'PENDING',makerId:{not:p.memberId}};
       const approvals=finance?await tx.ecomVoucher.count({where:review})+await tx.ecomClose.count({where:review}):0;
       const statements=await tx.ecomRemittance.count({where:{carrier:{businessId:b},state:{in:['PENDING','DISPUTED']},submittedBy:{not:p.memberId}}});
-      return {name:person.displayName,member:p.memberId,role:p.role,now,days,finance,trend,orders,products,
+      const [stock]=await tx.$queryRaw<{low:number,empty:number}[]>`
+        SELECT count(*) FILTER (WHERE allocated-held>0 AND allocated-held<="lowAt")::int AS low,
+          count(*) FILTER (WHERE allocated-held<=0)::int AS empty
+        FROM "EcomListing" WHERE "businessId"=${b}::uuid AND published`;
+      const restocks=await tx.ecomRestock.count({where:{listing:{businessId:b},status:'PENDING'}});
+      return {stock:[stock.empty,stock.low,restocks],name:person.displayName,member:p.memberId,role:p.role,now,days,finance,trend,orders,products,
         due:due._sum.due?.toFixed(2)??'0.00',queue:[confirmations,parcels,returns,approvals+statements]};
+    },{isolationLevel:'RepeatableRead',timeout:20000});
+  }
+  @Get('insights') @Header('Cache-Control','private, no-store')
+  async insights(@Req() r:{ecom:EcomPrincipal},@Query('days') raw='30'){
+    if(!['7','30','90'].includes(raw))throw new BadRequestException();
+    const days=Number(raw),p=r.ecom,b=p.businessId,now=new Date(),day=86400000,offset=18000000;
+    const from=new Date(Math.floor((now.getTime()+offset)/day)*day-offset-(days-1)*day);
+    return this.db.$transaction(async tx=>{
+      await member(tx,p);
+      const where={businessId:b,createdAt:{gte:from,lte:now}};
+      const orders=await tx.ecomOrder.groupBy({by:['status'],where,_count:{_all:true},orderBy:{status:'asc'}});
+      const destinations=await tx.$queryRaw<{city:string,n:number}[]>`
+        SELECT lower(trim(city)) AS city,count(*)::int AS n FROM "EcomOrder"
+        WHERE "businessId"=${b}::uuid AND "createdAt">=${from} AND "createdAt"<=${now}
+        AND status<>'CANCELLED' GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 8`;
+      const parcels=await tx.ecomShipment.groupBy({by:['status'],where:{order:{businessId:b},dispatchedAt:{gte:from,lte:now}},
+        _count:{_all:true},orderBy:{status:'asc'}});
+      const cases=await tx.ecomReturnCase.groupBy({by:['kind'],where:{line:{order:{businessId:b}},createdAt:{gte:from,lte:now}},
+        _count:{_all:true},orderBy:{kind:'asc'}});
+      return {days,from,now,destinations,orders:orders.map(x=>({label:x.status,n:x._count._all})),
+        parcels:parcels.map(x=>({label:x.status,n:x._count._all})),cases:cases.map(x=>({label:x.kind,n:x._count._all}))};
     },{isolationLevel:'RepeatableRead',timeout:20000});
   }
   @Get('search') @Header('Cache-Control','private, no-store')
