@@ -8,6 +8,7 @@ import { IsEmail, IsString, MinLength } from 'class-validator';
 import * as bcrypt from 'bcryptjs';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { Db } from './db';
+import { RETAIL_CENTRAL_PROFILE, isRetailCentralRoleSet, canRetailCentralAccess } from './retail-staff-profile';
 
 // R10_3D37_CREDENTIAL_BOUND_SESSION
 
@@ -108,6 +109,15 @@ export class RolesGuard implements CanActivate {
   const required=this.reflector.getAllAndOverride<string[]>('roles',[ctx.getHandler(),ctx.getClass()]);
   const user=ctx.switchToHttp().getRequest().user as Principal;
 
+  // ERP-SIM-01: only the explicitly provisioned exact retail profile
+  // receives the union of its named, server-authorized responsibilities.
+  if(user?.roles.includes(RETAIL_CENTRAL_PROFILE)){
+   if(!canRetailCentralAccess(user.roles,user.locations,required)){
+    throw new ForbiddenException('Endpoint is not authorized for the retail central account');
+   }
+   return true;
+  }
+
   // R11_E6_FINANCE_AUTHORIZATION_BOUNDARY
   //
   // Finance accounts must receive explicit endpoint
@@ -160,6 +170,23 @@ export class JwtAuthGuard extends AuthGuard('jwt'){
 
   const request=ctx.switchToHttp().getRequest();
   const user=request.user as Principal;
+
+  if(user?.roles.includes(RETAIL_CENTRAL_PROFILE)){
+   if(!isRetailCentralRoleSet(user.roles)||user.locations.length!==1){
+    throw new ForbiddenException('Invalid retail central account assignment');
+   }
+   if(ctx.getClass()===AuthController&&
+      ctx.getHandler()===AuthController.prototype.session){
+    return true;
+   }
+   const required=new Reflector().getAllAndOverride<string[]>(
+    'roles',[ctx.getHandler(),ctx.getClass()]
+   );
+   if(!canRetailCentralAccess(user.roles,user.locations,required)){
+    throw new ForbiddenException('Explicit retail central endpoint authorization required');
+   }
+   return true;
+  }
 
   const financeAccount=user?.roles.some(role=>
    role==='FINANCE_OFFICER'||

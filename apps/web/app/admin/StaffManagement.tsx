@@ -19,9 +19,11 @@ type Location = {
  active?:boolean;
 };
 
+const CENTRAL_PROFILE='RETAIL_CENTRAL_OPERATOR';
 const roleOptions = [
+ {code:CENTRAL_PROFILE,name:'Central Operations & Accounts'},
  {code:'WAREHOUSE_MANAGER',name:'Warehouse Manager'},
- {code:'BRANCH_MANAGER',name:'Branch Manager'},
+ {code:'BRANCH_MANAGER',name:'Branch Manager / Cashier'},
  {code:'CASHIER',name:'Cashier'},
  {code:'FINANCE_OFFICER',name:'Finance Officer'},
  {code:'FINANCE_MANAGER',name:'Finance Manager'},
@@ -98,6 +100,7 @@ export default function StaffManagement(){
   load().catch(e=>setError(e.message));
  },[]);
 
+ const centralRole=form.role===CENTRAL_PROFILE;
  const financeRole=[
   'FINANCE_OFFICER',
   'FINANCE_MANAGER'
@@ -119,7 +122,7 @@ export default function StaffManagement(){
    ['EXPENSE_OFFICER','HR_MANAGER','HR_OFFICER'].includes(form.role)
     ?['BRANCH','WAREHOUSE'].includes(l.type)
     :l.type===(
-     form.role==='WAREHOUSE_MANAGER'||
+     centralRole||form.role==='WAREHOUSE_MANAGER'||
      financeRole||
      enterpriseRole
       ?'WAREHOUSE'
@@ -148,7 +151,7 @@ export default function StaffManagement(){
    name:user.name,
    email:user.email,
    password:'',
-   role:user.roles[0]?.role.code||'BRANCH_MANAGER',
+   role:user.roles.some(r=>r.role.code===CENTRAL_PROFILE)?CENTRAL_PROFILE:(user.roles[0]?.role.code||'BRANCH_MANAGER'),
    locationId:user.locations[0]?.location.id||'',
    status:user.status
   });
@@ -245,8 +248,8 @@ export default function StaffManagement(){
    </div>
 
    <p>
-    Manage warehouse, branch, cashier, wholesale, procurement, expense and dedicated
-    finance staff accounts.
+    Assign one central operations and accounts employee per authorized warehouse,
+    or a branch manager who also operates the POS. Existing specialist roles remain available.
    </p>
 
    <div style={{
@@ -331,7 +334,7 @@ export default function StaffManagement(){
        return <tr key={user.id}>
         <td>{user.name}</td>
         <td>{user.email}</td>
-        <td>{user.roles.map(r=>r.role.name).join(', ')}</td>
+        <td>{user.roles.some(r=>r.role.code===CENTRAL_PROFILE)?'Central Operations & Accounts':user.roles.map(r=>r.role.code==='BRANCH_MANAGER'?'Branch Manager / Cashier':r.role.name).join(', ')}</td>
         <td>{user.locations.map(l=>l.location.name).join(', ')}</td>
         <td>{user.status}</td>
         <td>
@@ -386,7 +389,7 @@ export default function StaffManagement(){
      </label>
 
      <label>
-      {financeRole?'Administrative warehouse':'Location'}
+      {centralRole?'Central warehouse':financeRole?'Administrative warehouse':'Location'}
       <select required value={form.locationId}
        onChange={e=>update('locationId',e.target.value)}>
        <option value="">Select location</option>
@@ -396,6 +399,13 @@ export default function StaffManagement(){
       </select>
      </label>
 
+     {centralRole&&<div style={{padding:12,borderRadius:8,background:'#f0fdfa',color:'#0f766e',fontSize:13}}>
+      <strong>Combined central responsibilities</strong>
+      <p>Warehouse, procurement, wholesale, expenses and finance preparation/reporting from one login. Warehouse operations remain location-scoped. Existing independent approvals and HQ-only powers are not transferred.</p>
+     </div>}
+     {form.role==='BRANCH_MANAGER'&&<div style={{padding:12,borderRadius:8,background:'#f8fafc',color:'#475569',fontSize:13}}>
+      A branch manager can also sell, open and close shifts using the desktop POS for the assigned branch. Existing independent approval requirements continue to apply.
+     </div>}
      {financeRole&&<div style={{
       padding:12,
       borderRadius:8,
