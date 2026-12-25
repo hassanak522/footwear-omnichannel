@@ -72,3 +72,12 @@ dialog.products{width:min(940px,96vw);max-height:90dvh}
 .fin .opItem,.finLine{font-variant-numeric:tabular-nums}
 .fin .opTabs select{width:auto;max-width:100%}
 .fin .opRow button{white-space:normal}
+.studioCols{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,2.4fr);gap:22px}
+.studioList{max-height:55vh;overflow:auto}
+.studioList button{display:block;width:100%;white-space:normal;text-align:left;margin-bottom:6px;overflow-wrap:anywhere}
+.studioList button[aria-pressed=true]{background:var(--wash);color:var(--hot);border-color:var(--hot)}
+.studio img{max-height:245px;max-width:100%;object-fit:contain;border-radius:14px;margin-top:12px}
+.studio textarea{width:100%;resize:vertical;background:var(--paper);color:inherit;border:1px solid var(--edge);border-radius:10px;font:inherit;padding:12px}
+.studioPreview{padding:18px;border:1px solid var(--edge);border-radius:16px;margin:14px 0}
+.studioPreview p{white-space:pre-wrap}
+@media(max-width:680px){.studioCols{grid-template-columns:1fr}.studioList{max-height:150px}.studio .opRow button{font-size:13px;padding:8px}}

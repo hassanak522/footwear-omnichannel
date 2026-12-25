@@ -78,6 +78,13 @@ export async function POST(req:NextRequest){
         if(new TextEncoder().encode(body).length>60000)return reply(413);
       }else return reply(400);
     }
+    else if(action==='content')path='content';
+    else if(action==='saveContent'){
+      const {requestId,version,operation,blocks}=input;
+      if(!['SAVE','RELEASE','WITHDRAW'].includes(operation)||!Array.isArray(blocks)||blocks.length>60)return reply(400);
+      path='content';body=JSON.stringify({requestId,version,operation,blocks});
+      if(new TextEncoder().encode(body).length>56000)return reply(413);
+    }
     else if(action==='logout'){path='auth/logout';body='{}'}
     else if(action==='all'){path='security/logout-all';body='{}'}
     else return reply(400);
@@ -90,7 +97,7 @@ export async function POST(req:NextRequest){
     if(action==='logout'||action==='all')return clear(reply(r.ok?200:502));
     if(!r.ok)return r.status===401?clear(reply(401)):reply([400,403,404,409,413,429].includes(r.status)?r.status:502);
     const data=await r.json();
-    if(['dashboard','search','products','saveProduct','requestStock','operations','money'].includes(action))return reply(200,data);
+    if(['dashboard','search','products','saveProduct','requestStock','operations','money','content','saveContent'].includes(action))return reply(200,data);
     if(!valid(data.accessToken))return reply(502);
     const out=reply(200);out.cookies.set(name,data.accessToken,{...opts,maxAge:3600});return out;
   }catch{return ['logout','all'].includes(action)?clear(reply(502)):reply(502)}

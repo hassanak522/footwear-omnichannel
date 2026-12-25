@@ -5178,6 +5178,7 @@ enum EcomMemberRole {
 }
 
 model EcomBusiness {
+  content EcomContent?
   closes EcomClose[]
   vouchers EcomVoucher[]
   returnPolicy EcomReturnPolicy?
@@ -5562,4 +5563,14 @@ model EcomClose {
   reviewedAt DateTime?
   @@unique([businessId,slot])
   @@index([businessId,state,endAt])
+}
+
+model EcomContent {
+  businessId String @id @db.Uuid
+  business EcomBusiness @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  version Int
+  draft Json
+  released Json
+  releasedVersion Int
+  updatedAt DateTime @updatedAt
 }
