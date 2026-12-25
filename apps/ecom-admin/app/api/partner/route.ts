@@ -1,0 +1,47 @@
+import {NextRequest,NextResponse} from 'next/server';
+
+const name='__Host-walkify-online';
+const opts={httpOnly:true,secure:true,sameSite:'strict' as const,path:'/'};
+const reply=(status:number,data:unknown={})=>NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
+const clear=(r:NextResponse)=>{r.cookies.set(name,'',{...opts,maxAge:0});return r};
+export async function POST(req:NextRequest){
+  const site=process.env.ECOM_ADMIN_ORIGIN,api=process.env.ECOM_API_ORIGIN;
+  if(!site||!api)return reply(503);
+  if(req.headers.get('origin')!==site||req.headers.get('content-type')!=='application/json'||
+     req.headers.get('x-walkify')!=='partner')return reply(403);
+  try{
+    const url=new URL(api);
+    if(url.protocol!=='https:'||url.origin!==api||new URL(site).origin!==site)return reply(503);
+  }catch{return reply(503)}
+  if(Number(req.headers.get('content-length'))>4096)return reply(413);
+  const input=await req.json().catch(()=>null);
+  if(!input||typeof input.action!=='string')return reply(400);
+  const {action,days,email,password}=input;
+  const token=req.cookies.get(name)?.value;
+  const valid=(v:unknown)=>typeof v==='string'&&/^ec1_[A-Za-z0-9_-]{43}$/.test(v);
+  let path:string,body:string|undefined;
+  if(action==='login'){
+    if(typeof email!=='string'||typeof password!=='string'||email.length>254||password.length>72)return reply(400);
+    path='auth/login';body=JSON.stringify({email,password});
+  }else{
+    if(!valid(token))return clear(reply(401));
+    if(action==='dashboard'&&[7,30,90].includes(days))path='dashboard?days='+days;
+    else if(action==='search'&&typeof input.q==='string'&&input.q.length>=2&&input.q.length<=64)
+      path='dashboard/search?q='+encodeURIComponent(input.q);
+    else if(action==='logout'){path='auth/logout';body='{}'}
+    else if(action==='all'){path='security/logout-all';body='{}'}
+    else return reply(400);
+  }
+  try{
+    const headers:Record<string,string>={'Content-Type':'application/json'};
+    if(action!=='login')headers.Authorization='Bearer '+token;
+    const r=await fetch(api+'/api/v1/ecom/'+path,{method:body?'POST':'GET',body,headers,
+      cache:'no-store',redirect:'error',signal:AbortSignal.timeout(25000)});
+    if(action==='logout'||action==='all')return clear(reply(r.ok?200:502));
+    if(!r.ok)return r.status===401?clear(reply(401)):reply([403,404,429].includes(r.status)?r.status:502);
+    const data=await r.json();
+    if(action==='dashboard'||action==='search')return reply(200,data);
+    if(!valid(data.accessToken))return reply(502);
+    const out=reply(200);out.cookies.set(name,data.accessToken,{...opts,maxAge:3600});return out;
+  }catch{return ['logout','all'].includes(action)?clear(reply(502)):reply(502)}
+}

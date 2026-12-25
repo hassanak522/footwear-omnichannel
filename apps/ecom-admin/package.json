@@ -1,0 +1,24 @@
+{
+  "name": "@footwear/ecom-admin",
+  "version": "1.0.0",
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "typescript": "^5.0.0"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3100",
+    "build": "next build --webpack",
+    "start": "next start -p 3100"
+  }
+}
