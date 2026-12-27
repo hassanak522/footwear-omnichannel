@@ -1,6 +1,6 @@
 'use client';
 
-import {WorkflowTabs,RetailWorkflowTabs} from '../WorkflowNavigation';
+import {WorkflowTabs} from '../WorkflowNavigation';
 
 import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -592,88 +592,6 @@ function FinanceWorkflowControls({
  </>;
 }
 
-type DailyBook={
- warehouse:{name:string;code:string};
- expenses:{pettyCashBalance:string;pendingRequests:string;approvedUnpostedRequests:string}|null;
- payables:{openCount:string;outstanding:string|null};
- expensesEnabled:boolean;
- settlementsEnabled:boolean;
- submissions:{branch:{id:string;code:string;name:string};rows:{
-  id:string;shiftId:string;submittedAt:string;expectedCash:string;countedCash:string;variance:string;status:string
- }[]}[];
-};
-type Receivables={outstanding:string;pendingPayments:string;overdue:number};
-
-function DailyAccounts({book,invoices,review}:{
- book:DailyBook|null;invoices:Receivables|null;review:()=>void
-}){
- return <>
-  <section className={styles.panel}>
-   <h2>{book?book.warehouse.code+' · '+book.warehouse.name:'Assigned warehouse'}</h2>
-   <div className={styles.metrics}>
-    <Metric label="Petty cash balance" value={money(book?.expenses?.pettyCashBalance)}/>
-    <Metric label="Awaiting approval" value={book?.expenses?.pendingRequests??'Unavailable'}/>
-    <Metric label="Approved, awaiting posting" value={book?.expenses?.approvedUnpostedRequests??'Unavailable'}/>
-   </div>
-   {book&&!book.expensesEnabled&&<p role="status">Expense execution is disabled. You can still review records.</p>}
-   <div className={styles.actions}>
-    {book?.expensesEnabled&&<>
-     <a href="/admin/expenses#expense">New expense</a>
-     <a href="/admin/expenses#fund">Fund petty cash</a>
-     <a href="/admin/expenses#return">Return unused cash</a>
-     <a href="/admin/expenses#count">Count petty cash</a>
-    </>}
-    <a href="/admin/expenses#approved">Review requests and post approved items</a>
-   </div>
-   <p>For bank payments, choose bank transfer on the request. Keep the payment reference and evidence for posting.</p>
-  </section>
-  <section className={styles.panel}>
-   <h2>Supplier payments</h2>
-   <div className={styles.metrics}>
-    <Metric label="Recognized supplier and landed costs due" value={money(book?.payables.outstanding)}/>
-    <Metric label="Open documents" value={book?.payables.openCount??'Unavailable'}/>
-   </div>
-   {book&&book.payables.outstanding===null&&<p role="alert">Invalid balances require review.</p>}
-   <p>Legacy invoices are separate. Check available amounts before recording payments.</p>
-   <div className={styles.actions}>
-    <a href="/admin/commercial-settlements">{book?.settlementsEnabled?'Record supplier payment':'View recognized payables'}</a>
-   </div>
-  </section>
-  <section className={styles.panel}>
-   <h2>Wholesale collections</h2>
-   <div className={styles.metrics}>
-    <Metric label="Outstanding after verified receipts" value={money(invoices?.outstanding)}/>
-    <Metric label="Receipts pending verification" value={money(invoices?.pendingPayments)}/>
-    <Metric label="Overdue invoices" value={invoices?.overdue??'Unavailable'}/>
-   </div>
-   <p>Pending receipts are still included in outstanding balances. Check them before collecting again.</p>
-   <div className={styles.actions}><a href="/wholesale#collections">Review invoices and record a receipt</a></div>
-  </section>
-  <section className={styles.panel}>
-   <div className={styles.toolbar}><h2>Branch cash submissions</h2>
-    <button type="button" onClick={review}>Review cash variances</button>
-   </div>
-   <p>Latest five submitted counts per active branch, in Karachi time. A count does not confirm physical handover.</p>
-   {book?.submissions.length===0&&<p>No active physical branches.</p>}
-   {book?.submissions.map(({branch,rows})=><div key={branch.id}>
-    <h3>{branch.code} · {branch.name}</h3>
-    {rows.length===0?<p>No submitted counts.</p>:<div className={styles.tableWrap}>
-     <table data-wf-u2-table="true">
-      <thead><tr><th>Submitted</th><th>Shift</th><th>Expected</th><th>Counted</th><th>Difference</th><th>Status</th></tr></thead>
-      <tbody>{rows.map(row=><tr key={row.id}>
-       <td>{new Date(row.submittedAt).toLocaleString('en-GB',{timeZone:'Asia/Karachi'})}</td>
-       <td title={row.shiftId}>{row.shiftId.slice(0,8)}</td>
-       <td>{money(row.expectedCash)}</td><td>{money(row.countedCash)}</td>
-       <td>{Number(row.variance)===0?'Matched':<strong>{money(row.variance)}</strong>}</td>
-       <td>{row.status}</td>
-      </tr>)}</tbody>
-     </table>
-    </div>}
-   </div>)}
-  </section>
- </>;
-}
-
 export default function FinanceWorkspace(){
 
  const router=useRouter();
@@ -733,9 +651,6 @@ export default function FinanceWorkspace(){
 
  const [historyId,setHistoryId]=useState('');
 
- const central=roles.includes('RETAIL_CENTRAL_OPERATOR');
- const [book,setBook]=useState<DailyBook|null>(null);
- const [dailyInvoices,setDailyInvoices]=useState<Receivables|null>(null);
  const isHQ=roles.includes('SUPER_ADMIN');
  const canManage=isHQ||roles.includes('FINANCE_MANAGER');
 
@@ -775,7 +690,6 @@ export default function FinanceWorkspace(){
      return;
     }
 
-    if(session.roles.includes('SUPER_ADMIN')||session.roles.includes('RETAIL_CENTRAL_OPERATOR'))setTab('daily');
     setRoles(session.roles);
     setReady(true);
 
@@ -801,12 +715,7 @@ export default function FinanceWorkspace(){
   setBusy(true);setErrors({});
 
   const sources:{key:string;url:string;apply:(value:any)=>void}[]=[];
-  if(tab==='daily'&&central&&!isHQ){
-   setBook(null);setDailyInvoices(null);setLoadedTab('');
-   sources.push({key:'daily accounts',url:'/expenses/daily-accounts',apply:setBook},
-    {key:'wholesale invoices',url:'/wholesale/execution/daily-receivables',apply:setDailyInvoices});
-  }
-  if(tab==='overview'||tab==='suppliers'||(isHQ&&tab==='daily')){
+  if(tab==='overview'||tab==='suppliers'){
    sources.push({
     key:'recognized payables',
     url:'/finance-reconciliation/recognized-payables-summary',
@@ -814,10 +723,10 @@ export default function FinanceWorkspace(){
    });
   }
 
-  if(tab==='overview'||tab==='suppliers'||(isHQ&&tab==='daily'))sources.push({
+  if(tab==='overview'||tab==='suppliers')sources.push({
    key:'suppliers',url:'/finance-reconciliation/supplier-balances',apply:setSuppliers
   });
-  if(tab==='overview'||tab==='cash'||(isHQ&&tab==='daily'))sources.push({
+  if(tab==='overview'||tab==='cash')sources.push({
    key:'variances',url:'/cash-reconciliation/finance/variances',apply:setVariances
   });
   if(tab==='purchases')sources.push({
@@ -1056,13 +965,13 @@ export default function FinanceWorkspace(){
   <header data-wf-u2-heading="true" className={styles.header}>
    <div>
     <span className={styles.eyebrow}>WALKIFY</span>
-    <h1 data-wf-u2-title="true">{central||isHQ?'Accounts':'Financial operations'}</h1>
+    <h1 data-wf-u2-title="true">Financial operations</h1>
     <p>Supplier liabilities, purchasing and cash reconciliation</p>
    </div>
 
    <div className={styles.actions}>
     <span className={styles.role}>
-     {isHQ?'Owner':central?'Central Operations & Accounts':
+     {isHQ?'HQ Administrator':
       canManage?'Finance Manager':'Finance Officer'}
     </span>
 
@@ -1076,28 +985,23 @@ export default function FinanceWorkspace(){
    </div>
   </header>
 
-  {central||isHQ?<RetailWorkflowTabs label="Accounts tasks"
-   daily={['daily','suppliers','cash']} advanced={['overview','purchases']}
-   labels={{daily:'Daily accounts',suppliers:'Supplier payments',cash:'Branch cash',overview:'Full financial overview',purchases:'Purchasing finance'}}
-   value={tab} onChange={setTab} disabled={busy||saving}/>:<WorkflowTabs
+  <WorkflowTabs
    label="Finance workflow"
    disabled={busy||saving}
    value={tab}
    onChange={setTab}
    labels={{
-    daily:'Daily accounts',
     overview:'Overview',
     suppliers:'Suppliers & payments',
     cash:'Cash variances',
     purchases:'Purchasing finance'
    }}
    groups={[
-    ...(central?[{label:'Daily work',tabs:['daily']}]:[]),
-    {label:central?'Finance reports':'Overview',tabs:['overview']},
+    {label:'Overview',tabs:['overview']},
     {label:'Purchases & payables',tabs:['suppliers','purchases']},
     {label:'Cash reconciliation',tabs:['cash']}
    ]}
-  />}
+  />
 
   <div className={styles.toolbar}>
    <span>Central financial workspace · PKR</span>
@@ -1121,56 +1025,6 @@ export default function FinanceWorkspace(){
    </div>
   )}
 
-  {central&&!isHQ&&tab==='daily'&&loadedTab===tab&&<DailyAccounts book={book} invoices={dailyInvoices} review={()=>setTab('cash')}/>}
-  {isHQ&&tab==='daily'&&loadedTab===tab&&<>
-   <section className={styles.panel}>
-    <h2>Supplier payments</h2>
-    <div className={styles.metrics}>
-     <Metric label="Recognized outstanding" value={money(recognized?.outstanding)}/>
-     <Metric label="Open recognized documents" value={recognized?.documents??'Unavailable'}/>
-    </div>
-    {recognized&&Number(recognized.invalid)>0&&<p role="alert">Invalid payable evidence requires reconciliation.</p>}
-    <div className={styles.actions}>
-     <a href="/admin/commercial-settlements">Review and record supplier payments</a>
-     <button type="button" onClick={()=>setTab('suppliers')}>Review supplier balances</button>
-    </div>
-    <details><summary>Legacy reviewed invoices (separate register)</summary>
-     <div className={styles.metrics}>
-      <Metric label="Outstanding" value={money(suppliers?.summary.outstanding)}/>
-      <Metric label="Pending payment requests" value={money(suppliers?.summary.pendingRequests)}/>
-     </div>
-     {suppliers&&!suppliers.integrityValid&&<p role="alert">Review supplier integrity exceptions before relying on balances.</p>}
-     <p>Keep legacy invoices separate from recognized payables until reconciled.</p>
-    </details>
-   </section>
-   <section className={styles.panel}>
-    <h2>Customer collections</h2>
-    <div className={styles.actions}>
-     <a href="/wholesale#collections">Wholesale invoices and receipts</a>
-     <a href="/wholesale#owner-payments">Verify wholesale payments</a>
-    </div>
-   </section>
-   <section className={styles.panel}>
-    <h2>Branch cash</h2>
-    <div className={styles.metrics}>
-     <Metric label="Unresolved shortages" value={money(variances?.summary.unresolvedShortages)}/>
-     <Metric label="Unresolved overages" value={money(variances?.summary.unresolvedOverages)}/>
-     <Metric label="Disputed counts" value={variances?.summary.disputed??'Unavailable'}/>
-    </div>
-    <div className={styles.actions}>
-     <button type="button" onClick={()=>setTab('cash')}>Review branch cash differences</button>
-     <a href="/admin?workspaceTab=Owner%20approvals">Owner approvals</a>
-    </div>
-   </section>
-   <section className={styles.panel}>
-    <h2>Expenses & petty cash</h2>
-    <div className={styles.actions}>
-     <a href="/admin/expenses#expense">Record expense</a>
-     <a href="/admin/expenses#register">Review expense requests</a>
-     <a href="/admin/expenses#count">Review petty cash counts</a>
-    </div>
-   </section>
-  </>}
   {loadedTab!==tab&&<p role="status">Loading selected financial records...</p>}
   {loadedTab===tab&&['overview','suppliers'].includes(tab)&&
    <section className={styles.panel}>

@@ -80,7 +80,7 @@ function download(name:string,rows:unknown[][]){
  URL.revokeObjectURL(url);
 }
 
-export default function ReplenishmentPlanner({allowProcurementGap=true}:{allowProcurementGap?:boolean}={}){
+export default function ReplenishmentPlanner(){
  const [warehouses,setWarehouses]=useState<Location[]>([]);
  const [warehouseId,setWarehouseId]=useState('');
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
@@ -967,11 +967,11 @@ export default function ReplenishmentPlanner({allowProcurementGap=true}:{allowPr
     Each destination receives a separate transfer request.
     The server rechecks stock versions, incoming requests,
     available source allocation and carton template versions.
-    In Stock transfers, physically verify the requested units and use Approve & dispatch for routine warehouse-to-branch requests. To reserve stock first, use the separate approval action.
+    Existing transfer approval and dispatch procedures are unchanged.
    </p>
   </section>
 
-  {allowProcurementGap&&snapshot&&valid&&
+  {snapshot&&valid&&
    <ProcurementGapPlanner
     key={snapshot.asOf+JSON.stringify(policy)}
     warehouseId={snapshot.warehouseId}

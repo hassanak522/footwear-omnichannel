@@ -10,7 +10,6 @@ type RequestFn=(
 
 type Props={
  request:RequestFn;
- initialShift?:string;
 };
 
 const denominations=[
@@ -55,9 +54,9 @@ const buttonStyle:React.CSSProperties={
  cursor:"pointer"
 };
 
-export default function CashOperations({request,initialShift}:Props){
+export default function CashOperations({request}:Props){
 
- const [shiftId,setShiftId]=useState(initialShift??"");
+ const [shiftId,setShiftId]=useState("");
  const [record,setRecord]=useState<any>(null);
  const [counts,setCounts]=useState<Record<string,number>>({});
  const [note,setNote]=useState("");

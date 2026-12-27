@@ -1,5 +1,4 @@
 import {bridge as ecomBridge} from './ecom-stock';
-import {isRetailCentralRoleSet} from './retail-staff-profile';
 import { registerCursor } from './register-cursor';
 import {buildCartonPlan,parseCartonPlan} from './procurement-cartons';
 import {BranchRequestDto,BranchReviewDto,DraftPayload,Origin,DRAFT,DECISION,draftKey,decisionKey,transferKey,json,manager,branch,lockRequest,readDraft,readDecision,saveDecision,transferPayload,cashierTerminal} from './branch-request-model';
@@ -9,7 +8,7 @@ import {replenishmentSnapshot,assertPlanningGuard} from './replenishment-plannin
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Injectable, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMinSize, Equals, IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, Min, MinLength, ValidateNested } from 'class-validator';
 import { Prisma, TransferStatus } from '@prisma/client';
 import { Db } from './db';
 import { assertLocation, CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard } from './auth';
@@ -44,7 +43,6 @@ class TransferDispatchDto extends ActionDto {
 }
 class ReceiptLine { @IsUUID() variantId!: string; @IsInt() @Min(0) @Max(2147483647) receivedQty!: number; @IsInt() @Min(0) @Max(2147483647) damagedQty!: number; }
 class ReceiveDto extends ActionDto { @IsArray() @ArrayMinSize(1) @ValidateNested({each:true}) @Type(()=>ReceiptLine) items!: ReceiptLine[]; }
-class RetailReceiveDto extends ReceiveDto { @Equals(true) confirmedGoodStock!:boolean; }
 class CancelTransferDto extends ActionDto {
  @IsString() @MinLength(10) reason!: string;
 }
@@ -271,8 +269,8 @@ export class TransfersService {
    // R18: Only planner-generated requests use this additional stale-plan fence.
    // Existing transfer approval, reservations and dispatch remain authoritative.
    if(dto.planningGuard!==undefined){
-    if(!isHQ&&!(this.retailCentral(u)&&u.locations.includes(dto.sourceId)))
-     throw new ForbiddenException('Owner or assigned central warehouse planning access required');
+    if(!isHQ)
+     throw new ForbiddenException('HQ replenishment planning access required');
 
     if(!locations.some(l=>l.id===dto.sourceId&&l.type==='WAREHOUSE')||
        !locations.some(l=>l.id===dto.destinationId&&l.type==='BRANCH'))
@@ -365,9 +363,7 @@ export class TransfersService {
  }
  async approve(id:string,dto:ActionDto,u:Principal){
   this.requireRole(u,'WAREHOUSE_MANAGER','BRANCH_MANAGER');
-  return this.retrySerializable(()=>this.db.$transaction(tx=>this.approveTx(tx,id,dto,u),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
- }
- private async approveTx(tx:Prisma.TransactionClient,id:string,dto:ActionDto,u:Principal){
+  return this.retrySerializable(()=>this.db.$transaction(async tx=>{
    const t=await this.lockedTransfer(tx,id);this.access(u,t.sourceId);
    if(await this.once(tx,dto.idempotencyKey,'APPROVE',id,{}))return t;
    if(t.status!=='REQUESTED')throw new ConflictException('Transfer must be requested');
@@ -411,12 +407,11 @@ export class TransfersService {
    }
    const result=await tx.stockTransfer.update({where:{id},data:{status:'APPROVED'},include:{items:true}});
    await this.event(tx,dto.idempotencyKey,'APPROVE',id,{});await this.audit(tx,u,'TRANSFER_APPROVE',id,{status:t.status},{status:result.status});return result;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
  }
  async dispatch(id:string,dto:TransferDispatchDto,u:Principal){
   this.requireRole(u,'WAREHOUSE_MANAGER','BRANCH_MANAGER');
-  return this.retrySerializable(()=>this.db.$transaction(tx=>this.dispatchTx(tx,id,dto,u),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
- }
- private async dispatchTx(tx:Prisma.TransactionClient,id:string,dto:TransferDispatchDto,u:Principal){
+  return this.retrySerializable(()=>this.db.$transaction(async tx=>{
    const t=await this.lockedTransfer(tx,id);this.access(u,t.sourceId);
    if(!Array.isArray(dto.items)||dto.items.length===0){
     throw new BadRequestException(
@@ -543,12 +538,11 @@ export class TransfersService {
    );
 
    return result;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
  }
  async receive(id:string,dto:ReceiveDto,u:Principal){
   this.requireRole(u,'BRANCH_MANAGER','WAREHOUSE_MANAGER');
-  return this.retrySerializable(()=>this.db.$transaction(tx=>this.receiveTx(tx,id,dto,u),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
- }
- private async receiveTx(tx:Prisma.TransactionClient,id:string,dto:ReceiveDto,u:Principal){
+  return this.retrySerializable(()=>this.db.$transaction(async tx=>{
    const t=await this.lockedTransfer(tx,id);this.access(u,t.destinationId);
    if(await this.once(tx,dto.idempotencyKey,'RECEIVE',id,dto.items))return t;
    if(t.status!=='DISPATCHED'&&t.status!=='PARTIALLY_RECEIVED')throw new ConflictException('Transfer is not open for receipt');
@@ -594,73 +588,7 @@ export class TransfersService {
    await this.event(tx,dto.idempotencyKey,'RECEIVE',id,dto.items);
    await this.audit(tx,u,'TRANSFER_RECEIVE',id,{status:t.status},{status,receivedThisTime});
    return result;
- }
- // ERP-SIM-03: the physical retail workflow is separate from EC2 and online transfers.
- private retailCentral(u:Principal){
-  return isRetailCentralRoleSet(u.roles)&&u.locations.length===1;
- }
- private async physicalWarehouseBranch(tx:Prisma.TransactionClient,t:{sourceId:string;destinationId:string;transferNumber:string}){
-  if(t.transferNumber.startsWith('EC2-'))return false;
-  const locations=await tx.location.findMany({where:{id:{in:[t.sourceId,t.destinationId]}},select:{id:true,type:true}});
-  return locations.some(l=>l.id===t.sourceId&&l.type==='WAREHOUSE')&&
-   locations.some(l=>l.id===t.destinationId&&l.type==='BRANCH');
- }
- private retailOperationKey(key:string){
-  if(typeof key!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)){
-   throw new BadRequestException('Routine stock operations require a UUID retry key');
-  }
-  return key.toLowerCase();
- }
- async retailDispatch(id:string,dto:TransferDispatchDto,u:Principal){
-  if(!u.roles.includes('SUPER_ADMIN')&&!this.retailCentral(u))throw new ForbiddenException('Owner or Central Operations & Accounts profile required');
-  const key=this.retailOperationKey(dto.idempotencyKey);
-  if(!Array.isArray(dto.items)||!dto.items.length)throw new BadRequestException('Physical dispatch evidence required');
-  const items=dto.items.map(l=>({variantId:l.variantId,scannedQty:l.scannedQty})).sort((a,b)=>a.variantId.localeCompare(b.variantId));
-  const payload={items,actorId:u.id};
-  return this.retrySerializable(()=>this.db.$transaction(async tx=>{
-   const t=await this.lockedTransfer(tx,id);this.access(u,t.sourceId);
-   if(!await this.physicalWarehouseBranch(tx,t))throw new ForbiddenException('Routine dispatch is only for physical warehouse-to-branch transfers');
-   if(await this.once(tx,key,'RETAIL_DISPATCH',id,payload))return t;
-   if(t.status!=='REQUESTED')throw new ConflictException('Routine combined dispatch requires a requested transfer; use the normal dispatch for previously approved stock');
-   // No approval is committed if evidence or protected stock fails any dispatch check.
-   await this.approveTx(tx,id,{idempotencyKey:'sim03:'+id+':'+key+':approve'},u);
-   const result=await this.dispatchTx(tx,id,{idempotencyKey:'sim03:'+id+':'+key+':dispatch',items},u);
-   if(result.status!=='DISPATCHED')throw new ConflictException('Routine physical dispatch did not reach dispatched status');
-   await this.event(tx,key,'RETAIL_DISPATCH',id,payload);
-   await this.audit(tx,u,'TRANSFER_RETAIL_APPROVE_AND_DISPATCH',id,{status:t.status},{
-    status:result.status,sourceId:t.sourceId,destinationId:t.destinationId,
-    authorization:'PHYSICAL_SOURCE_VERIFICATION',items
-   });
-   return result;
-  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,maxWait:10000,timeout:60000}));
- }
- async retailReceive(id:string,dto:RetailReceiveDto,u:Principal){
-  this.requireRole(u,'BRANCH_MANAGER');
-  const key=this.retailOperationKey(dto.idempotencyKey);
-  if(dto.confirmedGoodStock!==true)throw new BadRequestException('Physically verify all delivered units are present and in good condition');
-  if(!Array.isArray(dto.items)||!dto.items.length)throw new BadRequestException('Physical receipt quantities required');
-  const items=dto.items.map(l=>({variantId:l.variantId,receivedQty:l.receivedQty,damagedQty:l.damagedQty})).sort((a,b)=>a.variantId.localeCompare(b.variantId));
-  const payload={items,actorId:u.id,confirmedGoodStock:true};
-  return this.retrySerializable(()=>this.db.$transaction(async tx=>{
-   const t=await this.lockedTransfer(tx,id);this.access(u,t.destinationId);
-   if(!await this.physicalWarehouseBranch(tx,t))throw new ForbiddenException('Routine receipt is only for physical warehouse-to-branch transfers');
-   if(await this.once(tx,key,'RETAIL_RECEIVE',id,payload))return t;
-   // The shortcut is limited to a complete first receipt with no discrepancy.
-   // Partial deliveries and damage must use the original item-level receipt workflow.
-   if(t.status!=='DISPATCHED'||!t.items.length||t.items.length!==items.length||
-      t.items.some(l=>l.dispatchedQty!==l.requestedQty||l.dispatchedQty<1||l.receivedQty!==0||l.damagedQty!==0||l.shortageQty!==0)||
-      !t.items.every(l=>items.filter(i=>i.variantId===l.variantId&&i.receivedQty===l.dispatchedQty&&i.damagedQty===0).length===1)){
-    throw new ConflictException('Stock has changed or a discrepancy exists; use item-level receipt');
-   }
-   const result=await this.receiveTx(tx,id,{idempotencyKey:'sim03:'+id+':'+key+':receive',items},u);
-   if(result.status!=='RECEIVED')throw new ConflictException('Complete routine receipt required');
-   await this.event(tx,key,'RETAIL_RECEIVE',id,payload);
-   await this.audit(tx,u,'TRANSFER_RETAIL_COMPLETE_RECEIPT',id,{status:t.status},{
-    status:result.status,sourceId:t.sourceId,destinationId:t.destinationId,
-    authorization:'PHYSICAL_DESTINATION_GOOD_STOCK_CONFIRMATION',items
-   });
-   return result;
-  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,maxWait:10000,timeout:30000}));
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
  }
  async cancel(id:string,dto:CancelTransferDto,u:Principal){
   this.requireRole(u,'WAREHOUSE_MANAGER','BRANCH_MANAGER');
@@ -736,9 +664,6 @@ export class TransfersService {
   return this.retrySerializable(()=>this.db.$transaction(async tx=>{
    const t=await this.lockedTransfer(tx,id);this.access(u,t.sourceId);
    if(await this.once(tx,dto.idempotencyKey,'SHORTAGE_CLOSE',id,{reason}))return t;
-   if(this.retailCentral(u)&&await this.physicalWarehouseBranch(tx,t)){
-    throw new ForbiddenException('Owner must close missing-stock exceptions for physical warehouse-to-branch transfers');
-   }
    if(
     t.status!=='PARTIALLY_RECEIVED' &&
     t.status!=='DISPATCHED'
@@ -918,7 +843,7 @@ export class TransfersController {
  @Post() @Roles('SUPER_ADMIN','BRANCH_MANAGER','WAREHOUSE_MANAGER') create(@Body() dto:CreateTransferDto,@CurrentUser() u:Principal){return this.svc.create(dto,u);}
  @Get() @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') list(@CurrentUser() u:Principal,@Query('view') view?:string,@Query('after') after?:string){return this.svc.list(u,view,after);}
  @Get('replenishment-planning')
- @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER')
+ @Roles('SUPER_ADMIN')
  replenishmentPlanning(
   @CurrentUser() u:Principal,
   @Query('warehouseId') warehouseId:string,
@@ -938,8 +863,6 @@ export class TransfersController {
  reviewBranchRequest(@Body() d:BranchReviewDto,@CurrentUser() u:Principal){return this.svc.reviewBranchRequest(d,u);}
  @Get(':id') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') get(@Param('id') id:string,@CurrentUser() u:Principal){return this.svc.get(id,u);}
  @Post(':id/approve') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') approve(@Param('id') id:string,@Body() dto:ActionDto,@CurrentUser() u:Principal){return this.svc.approve(id,dto,u);}
- @Post(':id/retail-dispatch') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER') retailDispatch(@Param('id') id:string,@Body() dto:TransferDispatchDto,@CurrentUser() u:Principal){return this.svc.retailDispatch(id,dto,u);}
- @Post(':id/retail-receive') @Roles('SUPER_ADMIN','BRANCH_MANAGER') retailReceive(@Param('id') id:string,@Body() dto:RetailReceiveDto,@CurrentUser() u:Principal){return this.svc.retailReceive(id,dto,u);}
  @Post(':id/dispatch') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER') dispatch(@Param('id') id:string,@Body() dto:TransferDispatchDto,@CurrentUser() u:Principal){return this.svc.dispatch(id,dto,u);}
  @Post(':id/receive') @Roles('SUPER_ADMIN','BRANCH_MANAGER','WAREHOUSE_MANAGER') receive(@Param('id') id:string,@Body() dto:ReceiveDto,@CurrentUser() u:Principal){return this.svc.receive(id,dto,u);}
  @Post(':id/cancel') @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER')

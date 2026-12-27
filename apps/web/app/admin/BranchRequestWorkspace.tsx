@@ -111,10 +111,7 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
      setStorageKey(key);
      setAttempt(pending);
      setContext(result);
-     if(!pending&&result.canReview){
-      const warehouses=(result.sources as Context['sources']).filter(s=>s.type==='WAREHOUSE');
-      if(warehouses.length===1)setSource(old=>old||warehouses[0].id);
-     }
+
      if(pending)setTask('CREATE');
     }
    }
@@ -177,7 +174,7 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
    return;
   }
   if(!attempt&&(!valid||customLines.length>0||!source||source===locationId||(!context.canReview&&(!deviceId||!shiftId)))){setError('Choose a supply location, valid quantities, finish or clear any custom carton and ensure your cashier shift is active if applicable.');return;}
-  if(!attempt&&!window.confirm(context.canReview?'Send this request directly to the supply location? No stock is reserved until the warehouse acts.':'Submit this request to your branch manager for review?'))return;
+  if(!attempt&&!window.confirm(context.canReview?'Submit this stock request for source-location approval?':'Submit this request to your branch manager for review?'))return;
   const draft=attempt||(()=>{
    const requestId=crypto.randomUUID();
    return {requestId,body:{requestId,sourceId:source,destinationId:locationId,items:expanded,note,
@@ -249,7 +246,7 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
    </div>
    {task==='CREATE'&&<>
     <div style={box}>
-     <p>{context.canReview?'Send the request directly to the warehouse or supply branch; no separate branch-manager approval is needed.':'Your manager must approve POS requests before a transfer is created.'} Stock is not reserved when a request is submitted.</p>
+     <p>{context.canReview?'Requests go directly to the supply location for approval.':'Your manager must approve POS requests before a transfer is created.'} Stock is not reserved when a request is submitted.</p>
      <fieldset disabled={frozen||!online} style={{border:0,padding:0,margin:0,minWidth:0}}>
       <div style={flex}>
        <label>Supply location<select value={source} onChange={e=>setSource(e.target.value)}><option value="">Select warehouse or branch</option>{context.sources.map(s=><option key={s.id} value={s.id}>{s.name} ({s.type})</option>)}</select></label>
@@ -307,7 +304,7 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
      </div>
      <div style={scroll}><table><thead><tr><th>SKU</th><th>Requested units</th></tr></thead><tbody>{expanded.map(l=><tr key={l.variantId}><td>{caption(map.get(l.variantId))}</td><td>{l.quantity}</td></tr>)}</tbody></table></div>
      {attempt&&<p>Attempt reference: {attempt.requestId}. Original request payload saved on this device. Retry uses the original reference and quantities.</p>}
-     <div style={flex}><button disabled={busy||!online||(!attempt&&(!valid||customLines.length>0||!source||(!context.canReview&&(!deviceId||!shiftId))))} onClick={()=>void submit()}>{attempt?'Retry same request':context.canReview?'Send stock request':'Send to branch manager'}</button>
+     <div style={flex}><button disabled={busy||!online||(!attempt&&(!valid||customLines.length>0||!source||(!context.canReview&&(!deviceId||!shiftId))))} onClick={()=>void submit()}>{attempt?'Retry same request':context.canReview?'Submit stock request':'Send to branch manager'}</button>
       {attempt&&<button className="secondary" disabled={busy} onClick={()=>{if(window.confirm('Only abandon this attempt after confirming it was not recorded in history. Abandon?')){
        try{
         const saved=storedAttempt(storageKey,locationId);
@@ -354,7 +351,7 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
     {context.canReview&&<><div className="wf30d-heading">
      <span>Fulfillment</span>
      <h3>Incoming transfer register</h3>
-    </div><p>Track your requests here. When a delivery arrives, open Stock transfers to confirm the actual quantities.</p>
+    </div><p>Source approval, dispatch and receipt are managed in Stock transfers.</p>
      {!history?.transfers.length&&<p>No incoming transfers on this page.</p>}
      {history?.transfers.map(t=><details key={t.id} style={box}><summary>{t.transferNumber} · {t.source.name} · {t.status} · {t.stockChannel==='NON_TRADE'?'Operational':'Merchandise'}</summary><p>Requested {qtyText(t.items,'requestedQty')} / received {qtyText(t.items,'receivedQty')} / damaged {qtyText(t.items,'damagedQty')} / shortage {qtyText(t.items,'shortageQty')}</p>
       {t.items.map((i:any,j:number)=><div key={j}>{itemCaption(i.variant,'')} · {i.requestedQty} requested / {i.receivedQty} received</div>)}</details>)}</>}

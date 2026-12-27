@@ -19,11 +19,9 @@ type Location = {
  active?:boolean;
 };
 
-const CENTRAL_PROFILE='RETAIL_CENTRAL_OPERATOR';
 const roleOptions = [
- {code:CENTRAL_PROFILE,name:'Central Operations & Accounts'},
  {code:'WAREHOUSE_MANAGER',name:'Warehouse Manager'},
- {code:'BRANCH_MANAGER',name:'Branch Manager / Cashier'},
+ {code:'BRANCH_MANAGER',name:'Branch Manager'},
  {code:'CASHIER',name:'Cashier'},
  {code:'FINANCE_OFFICER',name:'Finance Officer'},
  {code:'FINANCE_MANAGER',name:'Finance Manager'},
@@ -79,13 +77,10 @@ export default function StaffManagement(){
  const [statusFilter,setStatusFilter]=useState('');
  const [locationFilter,setLocationFilter]=useState('');
  const [busy,setBusy]=useState(false);
- const [showSpecialist,setShowSpecialist]=useState(false);
- const [staffLoaded,setStaffLoaded]=useState(false);
  const [error,setError]=useState('');
  const [success,setSuccess]=useState('');
 
  async function load(){
-  setStaffLoaded(false);
   const [staff,places]=await Promise.all([
    request('/staff-management/users'),
    request('/inventory/locations')
@@ -96,22 +91,13 @@ export default function StaffManagement(){
   }
 
   setUsers(staff);
-  setLocations(places);setStaffLoaded(true);
+  setLocations(places);
  }
 
  useEffect(()=>{
   load().catch(e=>setError(e.message));
  },[]);
 
- const centralRole=form.role===CENTRAL_PROFILE;
- const primaryProfiles=roleOptions.filter(r=>[CENTRAL_PROFILE,'BRANCH_MANAGER'].includes(r.code));
- const specialistProfiles=roleOptions.filter(r=>!primaryProfiles.some(p=>p.code===r.code));
- const activeUsers=users.filter(user=>user.status==='ACTIVE');
- const profileCoverage=locations.filter(l=>l.active!==false&&['WAREHOUSE','BRANCH'].includes(l.type)).map(location=>{
-  const profile=location.type==='WAREHOUSE'?CENTRAL_PROFILE:'BRANCH_MANAGER';
-  const count=activeUsers.filter(user=>user.roles.some(r=>r.role.code===profile)&&user.locations.some(l=>l.location.id===location.id)).length;
-  return {location,count,profile};
- });
  const financeRole=[
   'FINANCE_OFFICER',
   'FINANCE_MANAGER'
@@ -133,7 +119,7 @@ export default function StaffManagement(){
    ['EXPENSE_OFFICER','HR_MANAGER','HR_OFFICER'].includes(form.role)
     ?['BRANCH','WAREHOUSE'].includes(l.type)
     :l.type===(
-     centralRole||form.role==='WAREHOUSE_MANAGER'||
+     form.role==='WAREHOUSE_MANAGER'||
      financeRole||
      enterpriseRole
       ?'WAREHOUSE'
@@ -158,13 +144,11 @@ export default function StaffManagement(){
 
  function edit(user:Staff){
   setEditing(user.id);
-  const currentProfile=user.roles.some(r=>r.role.code===CENTRAL_PROFILE)?CENTRAL_PROFILE:user.roles[0]?.role.code;
-  setShowSpecialist(!!currentProfile&&!primaryProfiles.some(p=>p.code===currentProfile));
   setForm({
    name:user.name,
    email:user.email,
    password:'',
-   role:user.roles.some(r=>r.role.code===CENTRAL_PROFILE)?CENTRAL_PROFILE:(user.roles[0]?.role.code||'BRANCH_MANAGER'),
+   role:user.roles[0]?.role.code||'BRANCH_MANAGER',
    locationId:user.locations[0]?.location.id||'',
    status:user.status
   });
@@ -174,7 +158,7 @@ export default function StaffManagement(){
 
  function cancel(){
   setEditing(null);
-  setForm({...emptyForm});setShowSpecialist(false);
+  setForm({...emptyForm});
  }
 
  async function save(e:React.FormEvent){
@@ -260,28 +244,45 @@ export default function StaffManagement(){
      onClick={()=>load().catch(e=>setError(e.message))}>Refresh</button>
    </div>
 
-   <p>Use one central operations account for purchasing, warehouse, wholesale and accounts. Assign one Branch Manager / Cashier to each store. The owner keeps full access.</p>
-   <section className="card stack" aria-label="Retail staff setup">
-    <h3>Staff setup by location</h3>
-    {!staffLoaded?<p role="status">Staff assignments are unavailable or loading. Refresh to verify.</p>:<>
-    <p>{activeUsers.filter(user=>user.roles.some(r=>r.role.code==='SUPER_ADMIN')).length} active owner account(s)</p>
-    <div style={{overflowX:'auto'}}>
-     <table style={{width:'100%'}}>
-      <thead><tr><th>Location</th><th>Daily profile</th><th>Active accounts</th><th>Setup</th></tr></thead>
-      <tbody>{profileCoverage.map(({location,count,profile})=><tr key={location.id}>
-       <td>{location.name} ({location.code})</td>
-       <td>{profile===CENTRAL_PROFILE?'Central Operations & Accounts':'Branch Manager / Cashier'}</td>
-       <td>{count}</td><td>{count===0?'Assignment needed':count===1?'Ready':'Review multiple accounts'}</td>
-      </tr>)}</tbody>
-     </table>
-    </div></>}
-    <p>To reuse a staff account, choose Edit in the list and select its daily profile and assigned location. Review old specialist accounts individually before disabling them. No accounts are changed automatically.</p>
-   </section>
-   <details>
-    <summary>Specialist role information</summary>
-    <p>Finance officers prepare transactions. Finance managers review and approve independently within their permissions. Specialist roles remain available for existing users and future staffing.</p>
-    <a href="/admin/finance-login">Finance sign-in</a>
-   </details>
+   <p>
+    Manage warehouse, branch, cashier, wholesale, procurement, expense and dedicated
+    finance staff accounts.
+   </p>
+
+   <div style={{
+    padding:14,
+    border:'1px solid #e2e8f0',
+    borderRadius:10,
+    background:'#f8fafc',
+    color:'#475569'
+   }}>
+    <strong style={{color:'#172b3a'}}>
+     Finance account responsibilities
+    </strong>
+
+    <p>
+     Finance Officer: financial preparation,
+     reporting and investigation.
+    </p>
+
+    <p>
+     Finance Manager: financial review,
+     independent approval and oversight.
+    </p>
+
+    <small>
+     Finance roles do not grant catalog,
+     inventory or system administration permissions.
+     Individual financial operations require
+     explicit server-side authorization.
+    </small>
+
+    <p>
+     <a href="/admin/finance-login">
+      Open finance sign-in
+     </a>
+    </p>
+   </div>
 
    {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
    {success&&<p role="status" style={{color:'#15803d'}}>{success}</p>}
@@ -330,7 +331,7 @@ export default function StaffManagement(){
        return <tr key={user.id}>
         <td>{user.name}</td>
         <td>{user.email}</td>
-        <td>{user.roles.some(r=>r.role.code===CENTRAL_PROFILE)?'Central Operations & Accounts':user.roles.map(r=>r.role.code==='BRANCH_MANAGER'?'Branch Manager / Cashier':r.role.name).join(', ')}</td>
+        <td>{user.roles.map(r=>r.role.name).join(', ')}</td>
         <td>{user.locations.map(l=>l.location.name).join(', ')}</td>
         <td>{user.status}</td>
         <td>
@@ -380,20 +381,12 @@ export default function StaffManagement(){
       <select value={form.role} onChange={e=>
        setForm(previous=>({...previous,role:e.target.value,locationId:''}))
       }>
-       <optgroup label="Daily staff profiles">
-        {primaryProfiles.map(r=><option key={r.code} value={r.code}>{r.name}</option>)}
-       </optgroup>
-       {(showSpecialist||specialistProfiles.some(r=>r.code===form.role))&&<optgroup label="Specialist roles">
-        {specialistProfiles.map(r=><option key={r.code} value={r.code}>{r.name}</option>)}
-       </optgroup>}
+       {roleOptions.map(r=><option key={r.code} value={r.code}>{r.name}</option>)}
       </select>
      </label>
-     <button type="button" className="secondary" aria-expanded={showSpecialist}
-      disabled={specialistProfiles.some(r=>r.code===form.role)}
-      onClick={()=>setShowSpecialist(value=>!value)}>{showSpecialist?'Hide specialist roles':'Show specialist roles'}</button>
 
      <label>
-      {centralRole?'Central warehouse':financeRole?'Administrative warehouse':'Location'}
+      {financeRole?'Administrative warehouse':'Location'}
       <select required value={form.locationId}
        onChange={e=>update('locationId',e.target.value)}>
        <option value="">Select location</option>
@@ -403,13 +396,6 @@ export default function StaffManagement(){
       </select>
      </label>
 
-     {centralRole&&<div style={{padding:12,borderRadius:8,background:'#f0fdfa',color:'#0f766e',fontSize:13}}>
-      <strong>Combined central responsibilities</strong>
-      <p>Warehouse, procurement, wholesale, expenses and finance preparation/reporting from one login. Warehouse operations remain location-scoped. Existing independent approvals and HQ-only powers are not transferred.</p>
-     </div>}
-     {form.role==='BRANCH_MANAGER'&&<div style={{padding:12,borderRadius:8,background:'#f8fafc',color:'#475569',fontSize:13}}>
-      A branch manager can also sell, open and close shifts using the desktop POS for the assigned branch. Existing independent approval requirements continue to apply.
-     </div>}
      {financeRole&&<div style={{
       padding:12,
       borderRadius:8,

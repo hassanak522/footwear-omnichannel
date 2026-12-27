@@ -122,11 +122,6 @@ export default function CommercialSettlementsPage(){
    setSession(result);
    if(result.locations?.length===1){
     setLocationId(result.locations[0].id);
-    if(result.retailCentral){
-     setBusy(true);
-     return api('commercial-settlements/'+result.locations[0].id)
-      .then(setData).finally(()=>setBusy(false));
-    }
    }
   }).catch(e=>setError(e.message));
 
@@ -185,9 +180,6 @@ export default function CommercialSettlementsPage(){
    return;
   }
 
-  if(parentJournalId!==p.parentJournalId){
-   setReference('');setEvidenceReference('');setNote('');setEconomicAt(localTime());
-  }
   setParentJournalId(p.parentJournalId);
 
   setKind(
@@ -321,7 +313,6 @@ export default function CommercialSettlementsPage(){
 
     </div>
 
-    {session?.retailCentral&&<a href="/admin/finance-workspace">Back to daily accounts</a>}
     <h1 data-wf-u2-title="true">Commercial Settlements and Supplier Credits</h1>
 
     <p>
@@ -504,11 +495,6 @@ export default function CommercialSettlementsPage(){
       style={{border:0,padding:0,margin:0}}
      >
 
-      {session?.retailCentral&&kind!=='SUPPLIER_CREDIT_NOTE'&&<>
-       <p>Record a payment already made. This entry requires independent review and does not transfer funds.</p>
-       <button type="button" style={button} disabled={!(Number(selected.availablePayable)>0)}
-        onClick={()=>setAmount(String(selected.availablePayable))}>Use available amount</button>
-      </>}
       <div style={grid}>
 
        <label>

@@ -184,7 +184,7 @@ export default function EnterprisePortalFrame({
 
     <div>
      <strong>walkify<span>.</span></strong>
-     <small>Retail Management</small>
+     <small>Enterprise Management</small>
     </div>
 
    </div>
@@ -248,7 +248,7 @@ export default function EnterprisePortalFrame({
   </div>
 
   <footer className="wf-portal-footer">
-   <span>Walkify Retail</span>
+   <span>Walkify Enterprise</span>
    <span>{businessArea}</span>
   </footer>
 

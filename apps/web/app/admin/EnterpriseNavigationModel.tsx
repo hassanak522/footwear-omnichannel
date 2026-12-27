@@ -18,7 +18,7 @@ export type Group={
 };
 
 export const HQ_TABS=[
-   'Overview','Owner approvals','Stock','Stock movements','Warehouse inventory',
+   'Overview','Stock','Stock movements','Warehouse inventory',
    'Catalog','Purchasing','Transfers','Stock requests','Replenishment planner',
    'Replenishment approvals','Dispatch & receiving',
    'Transfer exceptions','Stock adjustment','Stock counts',
@@ -51,7 +51,6 @@ export const GROUPS:Group[]=[
   icon:'dashboard',
   entries:[
    tabEntry('Overview','Business overview'),
-   tabEntry('Owner approvals','Owner approvals','pending decisions exceptions review'),
    tabEntry('Attention','Operational priorities')
   ]
  },

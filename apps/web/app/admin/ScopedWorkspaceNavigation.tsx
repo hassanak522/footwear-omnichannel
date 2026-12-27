@@ -2,7 +2,6 @@
 
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
-import {retailRole,dailyEntries,DailyMenu,advancedGroups} from './RetailHome';
 import {PortalWorkspaceContext} from './WorkflowNavigation';
 
 import {
@@ -73,7 +72,7 @@ const roleLabel=(role:string)=>
 export function scopedTabsFor(roles:string[]){
 
  if(roles.includes('WAREHOUSE_MANAGER')){
-  return roles.includes('RETAIL_CENTRAL_OPERATOR')?[...WAREHOUSE_TABS,'Replenishment planner']:WAREHOUSE_TABS;
+  return WAREHOUSE_TABS;
  }
 
  if(roles.includes('BRANCH_MANAGER')){
@@ -439,7 +438,7 @@ export function useScopedNavigation(
 
    add('finance','Finance','finance',[
     ...(finance?[
-     link(roles.includes('RETAIL_CENTRAL_OPERATOR')?'Daily accounts':'Finance workspace','/admin/finance-workspace')
+     link('Finance workspace','/admin/finance-workspace')
     ]:[]),
     ...(caps.expenses?[
      link('Expenses & petty cash','/admin/expenses')
@@ -505,7 +504,6 @@ export function ScopedPortalSidebar({
 }){
 
  const [open,setOpen]=useState(false);
- const [all,setAll]=useState(false);
  const [signingOut,setSigningOut]=useState(false);
  const [error,setError]=useState('');
 
@@ -513,12 +511,8 @@ export function ScopedPortalSidebar({
   roles,true,scopedTabsFor(roles),pathname
  );
 
- const profile=retailRole(roles);
- const retail=profile==='central'||profile==='branch'?profile:null;
- const items=retail?dailyEntries(retail,scoped.groups):[];
- const advanced=retail?advancedGroups(scoped.groups,items):scoped.groups;
  useEffect(()=>{
-  setOpen(false);setAll(false);
+  setOpen(false);
  },[pathname]);
 
  async function logout(){
@@ -558,7 +552,7 @@ export function ScopedPortalSidebar({
   aria-label="Authorized workspaces"
   aria-busy={scoped.pending}
  >
-  {!scoped.pending&&(!retail||(all&&!items.some(item=>item.entry.href===pathname)))&&<PortalWorkspaceContext groups={scoped.groups} activeKey={pathname}/>}
+  {!scoped.pending&&<PortalWorkspaceContext groups={scoped.groups} activeKey={pathname}/>}
 
   <div className="wf-u5-brand">
 
@@ -566,16 +560,14 @@ export function ScopedPortalSidebar({
 
    <div>
     <strong>walkify.</strong>
-    <small>Retail Management</small>
+    <small>Enterprise Management</small>
    </div>
 
   </div>
 
   <div className="wf-u4-sidebar-heading">
-   <strong>{retail?'Daily work':'My workspaces'}</strong>
-   <small>{retailRole(roles)==='central'?'Central Operations & Accounts':
-    retailRole(roles)==='branch'?'Branch Manager / Cashier':roles.map(roleLabel).join(' / ')}</small>
-
+   <strong>My workspaces</strong>
+   <small>{roles.map(roleLabel).join(' / ')}</small>
   </div>
 
   <button type="button"
@@ -589,7 +581,7 @@ export function ScopedPortalSidebar({
 
   <nav
    id="wf-u4-menu"
-   className={'wf-u4-menu'+(retail?' wf-retail-menu':'')+(open?' wf-u4-open':'')}
+   className={'wf-u4-menu'+(open?' wf-u4-open':'')}
   >
 
    {scoped.pending&&
@@ -619,8 +611,7 @@ export function ScopedPortalSidebar({
     Refresh access
    </button>
 
-   {retail&&<DailyMenu items={items} tab={pathname} all={all} toggle={()=>setAll(value=>!value)} close={()=>setOpen(false)}/>}
-   {(!retail||all)&&advanced.map(group=>
+   {scoped.groups.map(group=>
     <div
      key={group.id}
      data-wf-u4-group={group.id}

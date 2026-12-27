@@ -2,7 +2,6 @@ import {BadRequestException,ConflictException,ForbiddenException} from '@nestjs/
 import {Prisma} from '@prisma/client';
 import {Db} from './db';
 import {Principal} from './auth';
-import {isRetailCentralRoleSet} from './retail-staff-profile';
 import {enrichRetailBalances} from './retail-availability';
 
 const key=(l:string,v:string)=>l+':'+v;
@@ -180,12 +179,8 @@ export async function replenishmentSnapshot(
  rawDays?:string,
  rawSearch?:string
 ){
- // Central warehouse operators can plan physical branch replenishment from
- // their one assigned warehouse. The snapshot contains only operational unit
- // availability, incoming quantities and aggregate accepted POS units.
- if(!u.roles.includes('SUPER_ADMIN')&&
-    !(isRetailCentralRoleSet(u.roles)&&u.locations.length===1&&u.locations.includes(warehouseId)))
-  throw new ForbiddenException('Owner or assigned central warehouse planning access required');
+ if(!u.roles.includes('SUPER_ADMIN'))
+  throw new ForbiddenException('HQ planning access required');
 
  if(typeof warehouseId!=='string'||
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(warehouseId))

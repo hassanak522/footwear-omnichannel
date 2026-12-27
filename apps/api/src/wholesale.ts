@@ -368,7 +368,7 @@ export class WholesaleController {
  }
 
  @Post('customers/:id/credit')
- @Roles('SUPER_ADMIN')
+ @Roles(...MANAGER_ROLES)
  async setCredit(
   @Param('id') id:string,
   @Body() dto:CreditDto,
@@ -651,7 +651,7 @@ export class WholesaleController {
  }
 
  @Post('prices')
- @Roles('SUPER_ADMIN')
+ @Roles(...MANAGER_ROLES)
  async setPrice(
   @Body() dto:PriceDto,
   @CurrentUser() user:Principal

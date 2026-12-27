@@ -167,14 +167,6 @@ class OpenShiftDto {
 class CloseShiftDto {
  @IsNumber({maxDecimalPlaces:2}) @Min(0) closingCash!: number;
 }
-class CountedCloseDto extends CloseShiftDto {
- @IsUUID() deviceId!:string;
- @IsUUID() locationId!:string;
- @IsInt() expectedCents!:number;
- @IsInt() acceptedSales!:number;
- @IsString() @MaxLength(1000) note!:string;
- @IsArray() @IsInt({each:true}) @Min(0,{each:true}) quantities!:number[];
-}
 class SaleLineDto {
  @IsUUID() variantId!: string;
  @IsInt() @Min(1) quantity!: number;
@@ -2063,27 +2055,7 @@ const device=await tx.posDevice.findUnique({
    }
   ));
  }
-async cashierDay(locationId:string,u:Principal){
-  this.branchAccess(u,locationId);
-  const branch=await this.db.location.findFirst({where:{id:locationId,type:'BRANCH',active:true}});
-  if(!branch)throw new ForbiddenException('Active branch required');
-  const day=new Date(Date.now()+5*3600000).toISOString().slice(0,10);
-  const from=new Date(day+'T00:00:00+05:00');
-  const rows=await this.db.posShiftClosingSnapshot.findMany({
-   where:{locationId,cashierId:u.id,closedAt:{gte:from,lt:new Date(from.getTime()+86400000)}},
-   orderBy:{closedAt:'desc'},
-   select:{shiftId:true,deviceId:true,closedAt:true,acceptedSales:true,cashSales:true,
-    cardSales:true,otherSales:true,exchangeCredit:true,variance:true}
-  });
-  const sum=(key:'cashSales'|'cardSales'|'otherSales'|'exchangeCredit')=>
-   rows.reduce((a,row)=>a.plus(row[key]),new Prisma.Decimal(0)).toFixed(2);
-  return {day,branch:branch.code,shifts:rows.length,latestShiftId:rows[0]?.shiftId,
-   accepted:rows.reduce((a,row)=>a+row.acceptedSales,0),
-   cash:sum('cashSales'),card:sum('cardSales'),other:sum('otherSales'),credit:sum('exchangeCredit'),
-   differences:rows.filter(row=>!row.variance.eq(0)).length};
- }
-
-async closeShift(id:string,dto:CloseShiftDto,u:Principal,count?:CountedCloseDto){
+async closeShift(id:string,dto:CloseShiftDto,u:Principal){
   // R10_3D24A_SHIFT_CLOSING_GUARD
  const closingCents=Math.round(dto.closingCash*100);
 
@@ -2451,17 +2423,6 @@ const cash=tenderTotal('CASH');
     );
    }
 
-  if(count){
-   if(shift.cashierId!==u.id||shift.locationId!==count.locationId||shift.deviceId!==count.deviceId){
-    throw new ForbiddenException('Only the assigned cashier on this terminal can submit this count');
-   }
-   if(expected!==count.expectedCents||accepted.length!==count.acceptedSales){
-    throw new ConflictException('Shift totals changed. Refresh and review before closing.');
-   }
-   if(variance!==0&&count.note.trim().length<3){
-    throw new BadRequestException('Explain the difference before submitting');
-   }
-  }
 const closedAt=new Date();
 
   const result=await tx.posShift.update({
@@ -2494,28 +2455,6 @@ const closedAt=new Date();
     closedAt
    }
   });
-
-  if(count){
-   const units=[5000,1000,500,100,50,20,10,5,2,1];
-   if(count.quantities.length!==units.length||count.quantities.some(n=>!Number.isSafeInteger(n)||n<0||n>1000000)||
-      units.reduce((a,d,i)=>a+d*count.quantities[i]*100,0)!==counted){
-    throw new BadRequestException('Denominations must match counted cash');
-   }
-   const denominations:Record<string,number>={};
-   units.forEach((d,i)=>{denominations[String(d)]=count.quantities[i];});
-   const record=await tx.posCashDenominationCount.create({data:{
-    shiftId:id,locationId:shift.locationId,denominations,total:decimal(counted),recordedById:u.id
-   }});
-   await tx.auditLog.create({data:{actorId:u.id,action:'POS_CASH_DENOMINATIONS_RECORDED',
-    entityType:'PosCashDenominationCount',entityId:record.id,
-    after:{shiftId:id,locationId:shift.locationId,total:decimal(counted).toString(),denominations}
-   }});
-   await tx.cashReconciliation.create({data:{
-    shiftId:id,locationId:shift.locationId,openingCash:decimal(opening),recordedCashSales:decimal(cash),
-    expectedCash:decimal(expected),countedCash:decimal(counted),variance:decimal(variance),
-    cashierNote:count.note.trim()||'Physical cash counted at shift close',submittedById:u.id
-   }});
-  }
 
   await tx.auditLog.create({
    data:{
@@ -14997,14 +14936,6 @@ export class PosController {
  }
 
 @Post('shifts/open') @Roles('SUPER_ADMIN','BRANCH_MANAGER','CASHIER') open(@Body() dto:OpenShiftDto,@CurrentUser() u:Principal){return this.pos.openShift(dto,u);}
- @Get('cashier-day/:locationId') @Roles('SUPER_ADMIN','BRANCH_MANAGER','CASHIER')
- cashierDay(@Param('locationId') locationId:string,@CurrentUser() u:Principal){
-  return this.pos.cashierDay(locationId,u);
- }
- @Post('shifts/:id/close-counted') @Roles('SUPER_ADMIN','BRANCH_MANAGER','CASHIER')
- closeCounted(@Param('id') id:string,@Body() dto:CountedCloseDto,@CurrentUser() u:Principal){
-  return this.pos.closeShift(id,dto,u,dto);
- }
  @Post('shifts/:id/close') @Roles('SUPER_ADMIN','BRANCH_MANAGER','CASHIER') close(@Param('id') id:string,@Body() dto:CloseShiftDto,@CurrentUser() u:Principal){return this.pos.closeShift(id,dto,u);}
  @Post('checkout/preflight') @Roles('SUPER_ADMIN','BRANCH_MANAGER','CASHIER') preflight(@Body() dto:PreflightDto,@CurrentUser() u:Principal){return this.pos.preflight(dto,u);}
  @Post('checkout/quote') @Roles('SUPER_ADMIN','BRANCH_MANAGER','CASHIER') quote(@Body() dto:QuoteCartDto,@CurrentUser() u:Principal){return this.pos.quoteCart(dto,u);}

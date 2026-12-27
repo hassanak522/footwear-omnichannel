@@ -1,14 +1,13 @@
 'use client';
 
 import {readRegisterPages} from '../register-pages';
-import {WorkflowTabs,RetailWorkflowTabs} from '../admin/WorkflowNavigation';
+import {WorkflowTabs} from '../admin/WorkflowNavigation';
 /* R14D3_OPERATIONAL_CONTROLS */
 
 import React,{useEffect,useRef,useState} from 'react';
 import ExecutionForms from './ExecutionForms';
 import {CartonOrderDocument} from './CartonPurchase';
 import BarcodePrinting from './BarcodePrinting';
-import RetailDirectPurchase from './RetailDirectPurchase';
 
 const panel:React.CSSProperties={
  background:'#fff',
@@ -128,7 +127,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
  const [costs,setCosts]=useState<any>(null);
  const [dispositions,setDispositions]=useState<any>(null);
 
- const [tab,setTab]=useState(()=>roles.some(role=>['SUPER_ADMIN','RETAIL_CENTRAL_OPERATOR'].includes(role))&&!(typeof window!=='undefined'&&window.location.hash==='#purchase-register')?'New purchase':'Purchase orders');
+ const [tab,setTab]=useState('Purchase orders');
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -161,9 +160,6 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
 
  const order=orders.find(row=>row.id===selected);
  const execution=order?.procurementExecution;
- const retailActor=has('SUPER_ADMIN','RETAIL_CENTRAL_OPERATOR');
- const retailDirect=execution?.commercialSnapshot?.workflow==='RETAIL_DIRECT_V1'&&!execution?.contractId&&!order?.procurementRequisition;
- const owner=has('SUPER_ADMIN');
 
  async function loadOrders(){
   const data=await readRegisterPages(request,'orders',500);
@@ -254,8 +250,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
   label:string
  ){
 
-  const explanation=reason.trim()||(retailActor&&retailDirect&&path.endsWith('/match')?'Review supplier invoice against received quantities and purchase prices':'');
-  if(explanation.length<5){
+  if(reason.trim().length<5){
    setError('Enter a business reason of at least five characters.');
    return;
   }
@@ -264,7 +259,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
 
   void run(
    async()=>{
-    const payload={...body,reason:explanation};
+    const payload={...body,reason:reason.trim()};
     const key=path+':'+JSON.stringify(payload);
     const requestId=retryIds.current.get(key)||crypto.randomUUID();
     retryIds.current.set(key,requestId);
@@ -288,7 +283,6 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
  );
 
  const tabs=[
-  ...(retailActor?['New purchase']:[]),
   'Purchase orders',
   'Receiving',
   'Quarantine',
@@ -301,12 +295,13 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
  return <section style={{marginTop:20}}>
 
   <div style={panel}>
-   <h2>{retailActor?'Purchases':'Purchase execution'}</h2>
+   <h2>Purchase execution</h2>
    <p>
-    {retailActor?'Create a purchase, receive stock and match the supplier invoice.':'Purchase orders, receipt evidence, claims and operational costing.'}
+    Controlled purchase orders, receipt evidence,
+    supplier claims and operational costing.
    </p>
 
-   {tab!=='New purchase'&&<div style={grid}>
+   <div style={grid}>
     <label>
      Purchase order
      <select
@@ -335,7 +330,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
     </label>
 
     <label>
-     Reason / exception explanation
+     Business reason
      <input style={control}
       value={reason}
       onChange={e=>setReason(e.target.value)}/>
@@ -347,7 +342,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
       value={documentReference}
       onChange={e=>setDocumentReference(e.target.value)}/>
     </label>
-   </div>}
+   </div>
 
    <div style={{
     display:'flex',
@@ -355,11 +350,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
     flexWrap:'wrap',
     marginTop:16
    }}>
-    {retailActor?<RetailWorkflowTabs label="Purchase tasks"
-     daily={['New purchase','Purchase orders','Receiving','Invoices']}
-     advanced={['Quarantine','Claims and returns','Cost evidence','Barcodes']}
-     value={tab} onChange={setTab} available={tabs} disabled={busy}
-     labels={{'Purchase orders':'Purchase register','Receiving':'Receive stock','Invoices':'Supplier invoices','Quarantine':'Inspection & damaged stock'}}/>:<WorkflowTabs
+    <WorkflowTabs
      label="Purchase execution stages"
      available={tabs}
      value={tab}
@@ -371,7 +362,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
       {label:'Supplier invoices',tabs:['Invoices','Cost evidence']},
       {label:'Claims & returns',tabs:['Claims and returns']}
      ]}
-    />}
+    />
 
     <button style={button}
      disabled={busy}
@@ -394,12 +385,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
   {Object.keys(detailErrors).length>0&&<div role="alert" style={{...panel,color:'#b45309'}}>Unavailable connected records (not empty or zero): {Object.entries(detailErrors).map(([name,detail])=>name+': '+detail).join(' | ')}. Refresh to retry.</div>}
   {busy&&<p>Processing...</p>}
 
-  {retailActor&&tab==='New purchase'&&<RetailDirectPurchase onCreated={async id=>{
-    await loadOrders();await loadDetails(id);
-    setSelected(id);setTab('Purchase orders');
-    setNotice('Purchase recorded. Review the order status before receiving stock.');
-   }}/>}
-  {tab!=='New purchase'&&<ExecutionForms
+  <ExecutionForms
    key={selected+':'+tab}
    order={order}
    receipts={receipts}
@@ -417,17 +403,17 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
      setBarcodes(await request('barcode-jobs'));
     }
    }}
-  />}
+  />
 
 
   {tab==='Purchase orders'&&
    <div style={panel}>
-    <h3>{retailActor?'Purchase register':'Controlled purchase orders'}</h3>
+    <h3>Controlled purchase orders</h3>
 
     <Table
      headers={[
       'Reference','Supplier','Status',
-      'Purchase value','Action'
+      'Approved value','Action'
      ]}
      rows={orders.map(row=>[
       row.reference??row.code??row.id,
@@ -456,7 +442,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
 
      <details>
       <summary>Connected purchase history</summary>
-      <p>{retailDirect?'Direct purchase · Authorization: '+String(execution?.commercialSnapshot?.authorization??'UNKNOWN'):'Requisition: '+(order.procurementRequisition?.reference??'Not linked')} · Order: {order.reference} · Status: {execution?.status??'Unavailable'}</p>
+      <p>Requisition: {order.procurementRequisition?.reference??'Not linked'} · Order: {order.reference} · Status: {execution?.status??'Unavailable'}</p>
       <p>Ordered units: {(order.lines??[]).reduce((n:number,l:any)=>n+Number(l.orderedQty||0),0)} · Received units: {(order.lines??[]).reduce((n:number,l:any)=>n+Number(l.receivedQty||0),0)} · Not yet received: {(order.lines??[]).reduce((n:number,l:any)=>n+Math.max(0,Number(l.orderedQty||0)-Number(l.receivedQty||0)),0)}</p>
       {detailOrderId===order.id?<>
        <h4>Goods receipt evidence ({detailErrors['Receipts']?'Unavailable':receipts.length})</h4>
@@ -487,17 +473,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
       display:'flex',gap:8,marginTop:16
      }}>
 
-      {retailDirect&&owner&&execution?.status==='PREPARED'&&
-       <button style={button} disabled={busy}
-        onClick={()=>action(
-         'retail-purchases/'+selected+'/approve-issue',
-         {expectedVersion:execution.version},
-         'Approve and issue purchase'
-        )}
-       >Approve & issue</button>}
-      {retailDirect&&execution?.status==='PREPARED'&&!owner&&
-       <p>Awaiting owner approval.</p>}
-      {!retailDirect&&manager&&execution?.status==='PREPARED'&&
+      {manager&&execution?.status==='PREPARED'&&
        <button style={button} disabled={busy}
         onClick={()=>action(
          'orders/'+selected+'/approve',
@@ -507,7 +483,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
        >Approve order</button>
       }
 
-      {!retailDirect&&commercial&&execution?.status==='APPROVED'&&
+      {commercial&&execution?.status==='APPROVED'&&
        <button style={button} disabled={busy}
         onClick={()=>action(
          'orders/'+selected+'/issue',
@@ -517,8 +493,8 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
        >Issue order</button>
       }
 
-      {manager&&(retailDirect?retailActor&&['PREPARED','ISSUED'].includes(execution?.status):
-       ['PREPARED','APPROVED'].includes(execution?.status))&&
+      {manager&&['PREPARED','APPROVED']
+       .includes(execution?.status)&&
        <button style={{
         ...button,background:'#b91c1c'
        }} disabled={busy}
@@ -733,7 +709,6 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
     />
 
     <p style={{color:'#64748b'}}>
-     {retailDirect?'For a direct purchase, the same authorized employee can match an exact, fully supported invoice. Quantity, price, tax or discount exceptions require owner review. ':''}
      Invoice matching does not authorize payment.
     </p>
    </div>

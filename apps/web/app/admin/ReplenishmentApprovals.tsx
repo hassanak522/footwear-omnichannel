@@ -210,7 +210,7 @@ export default function ReplenishmentApprovals() {
           <h2>Warehouse replenishment approvals</h2>
           <p className="muted">
             Review pending warehouse-to-branch transfer requests.
-            Reserve stock here only when shipment will happen later. For routine warehouse-to-branch shipments, use Stock transfers to approve and dispatch physically verified goods together.
+            Approval reserves source stock but does not dispatch it.
           </p>
         </div>
 

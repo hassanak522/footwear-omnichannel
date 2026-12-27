@@ -130,22 +130,6 @@ function ManagerReturnWorkspace({
   return data;
  }
 
- async function useBranchSession(){
-  if(busy||!shiftId||!token||!deviceId||!location)return;
-  setBusy(true);setMessage('');setPassword('');
-  try{
-   const [me,current]=await Promise.all([request('/auth/session'),request('/pos/shifts/active')]);
-   if(me.authenticated!==true||!me.userId||!Array.isArray(me.roles)||!me.roles.includes('BRANCH_MANAGER')||
-      !Array.isArray(me.locations)||!me.locations.includes(location)||
-      current.status!=='OPEN'||current.cashierId!==me.userId||current.shiftId!==shiftId||
-      current.locationId!==location||current.deviceId!==deviceId){
-    throw Error('Use an assigned manager account below for this shift.');
-   }
-   setAuthorization({accessToken:token,managerId:me.userId,expiresAt:Date.now()+300000,context});
-   setMessage('Branch manager session verified for five minutes. Payment controls still apply.');
-  }catch(e){setMessage(String(e));}finally{setBusy(false);}
- }
-
  async function authorize(){
 
   if(busy)return;
@@ -330,11 +314,6 @@ function ManagerReturnWorkspace({
 
    {!active&&(
 
-    <div>
-     <button disabled={busy||!token||!shiftId||!navigator.onLine} onClick={()=>void useBranchSession()}>
-      Continue as signed-in branch manager
-     </button>
-     <p className="hint">For a separate cashier, an authorized manager can sign in below.</p>
     <div className="rs-manager-fields">
 
      <label>
@@ -377,7 +356,7 @@ function ManagerReturnWorkspace({
       {busy?'Authorizing...':'Authorize operations'}
      </button>
 
-    </div></div>
+    </div>
 
    )}
 
@@ -432,18 +411,7 @@ function ManagerReturnWorkspace({
 
 function App(){const[api,setApi]=useState(DEFAULT_API_URL);const[email,setEmail]=useState('');const[password,setPassword]=useState('');const[token,setToken]=useState('');const[device,setDevice]=useState('');const[deviceCode,setDeviceCode]=useState('POS-01');const[branches,setBranches]=useState<{id:string;name:string;type:string;active:boolean}[]>([]);const[location,setLocation]=useState('');const[shift,setShift]=useState('');const[opening,setOpening]=useState('0');const[items,setItems]=useState<Variant[]>([]);const[cart,setCart]=useState<Line[]>([]);const[query,setQuery]=useState('');const[tender,setTender]=useState<'CASH'|'CARD'|'SPLIT'>('CASH');const[cashAmount,setCashAmount]=useState('0');
 // R10_3D22_CASH_TENDER
-const[cashReceived,setCashReceived]=useState('');const[closingCash,setClosingCash]=useState('');
-const units=[5000,1000,500,100,50,20,10,5,2,1];
-const [bills,setBills]=useState<Record<string,string>>({});
-const [closeNote,setCloseNote]=useState('');
-const [day,setDay]=useState<any>(null);
-const [lastClosed,setLastClosed]=useState('');
-const [countedMode,setCountedMode]=useState(true);
-const quantities=units.map(d=>Number(bills[d]||0));
-const physical=units.reduce((a,d,i)=>a+d*quantities[i],0);
-const countsValid=quantities.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1000000);
-const countInput=countedMode?String(physical):closingCash;
-const[reference,setReference]=useState('');const[status,setStatus]=useState('');const[busy,setBusy]=useState(false);const[online,setOnline]=useState(navigator.onLine);const[tab,setTab]=useState<'sale'|'history'|'settings'|'requests'>('sale');const[history,setHistory]=useState<any[]>([]);const[historyFilter,setHistoryFilter]=useState<'ALL'|'PENDING'|'STOCK_CONFLICT'|'ACCEPTED'>('ALL');const[pending,setPending]=useState(0);const syncingRef=useRef(false);const checkoutLockRef=useRef(false);const authBlockedRef=useRef(false);const[autoSync,setAutoSync]=useState(true);const[serverShiftSummary,setServerShiftSummary]=useState<any>(null);const[serverSummaryFetchedAt,setServerSummaryFetchedAt]=useState("");const[reviewAcknowledged,setReviewAcknowledged]=useState(false);const[customerQuery,setCustomerQuery]=useState('');const[customerMatches,setCustomerMatches]=useState<{id:string;name:string;phone:string}[]>([]);const[selectedCustomer,setSelectedCustomer]=useState<{id:string;name:string;phone:string}|null>(null);const[promoCode,setPromoCode]=useState('');const[promoQuote,setPromoQuote]=useState<any>(null);const[discountAttempts,setDiscountAttempts]=useState<any[]>([]);
+const[cashReceived,setCashReceived]=useState('');const[closingCash,setClosingCash]=useState('0');const[reference,setReference]=useState('');const[status,setStatus]=useState('');const[busy,setBusy]=useState(false);const[online,setOnline]=useState(navigator.onLine);const[tab,setTab]=useState<'sale'|'history'|'settings'|'requests'>('sale');const[history,setHistory]=useState<any[]>([]);const[historyFilter,setHistoryFilter]=useState<'ALL'|'PENDING'|'STOCK_CONFLICT'|'ACCEPTED'>('ALL');const[pending,setPending]=useState(0);const syncingRef=useRef(false);const checkoutLockRef=useRef(false);const authBlockedRef=useRef(false);const[autoSync,setAutoSync]=useState(true);const[serverShiftSummary,setServerShiftSummary]=useState<any>(null);const[serverSummaryFetchedAt,setServerSummaryFetchedAt]=useState("");const[reviewAcknowledged,setReviewAcknowledged]=useState(false);const[customerQuery,setCustomerQuery]=useState('');const[customerMatches,setCustomerMatches]=useState<{id:string;name:string;phone:string}[]>([]);const[selectedCustomer,setSelectedCustomer]=useState<{id:string;name:string;phone:string}|null>(null);const[promoCode,setPromoCode]=useState('');const[promoQuote,setPromoQuote]=useState<any>(null);const[discountAttempts,setDiscountAttempts]=useState<any[]>([]);
 const[offlineState,setOfflineState]=
  useState<OfflineAuthorityState|null>(null);
 
@@ -730,7 +698,7 @@ async function request(path:string,method='GET',body?:unknown){
   const res=await fetch(api.replace(/\/$/,'')+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined});const data=await res.json().catch(()=>({}));if(!res.ok)throw Error('HTTP '+res.status+': '+(Array.isArray(data.message)?data.message.join(', '):data.message||'Request failed'));return data;}
 async function login(){setBusy(true);try{const data=await request('/auth/login','POST',{email,password});await window.pos.offlineVerifyCashier(data.accessToken);
 setToken(data.accessToken);
-authBlockedRef.current=false;setPassword('');setStatus('Signed in. Open or resume your shift.');}catch(e){setStatus(String(e));}finally{setBusy(false);}}
+authBlockedRef.current=false;setStatus('Logged in. Set branch and device, then open shift.');}catch(e){setStatus(String(e));}finally{setBusy(false);}}
 async function loadBranches(){setBusy(true);try{const rows=await request('/inventory/locations');const list=Array.isArray(rows)?rows:(rows?.locations||[]);setBranches(list.filter((r:any)=>r.type==='BRANCH'&&r.active));setStatus('Branches loaded. Select the branch assigned to this terminal.');}catch(e){setStatus('Unable to load branches: '+String(e));}finally{setBusy(false);}}
 async function registerDevice(){if(!token){setStatus('Sign in before registering a device');return;}if(!location){setStatus('Select a branch first');return;}if(!/^[A-Z0-9_-]{3,50}$/.test(deviceCode)){setStatus('Device code must be 3–50 uppercase letters, digits, underscores or hyphens');return;}if(device){setStatus('This terminal already has a registered device ID. Do not create another without administrator approval.');return;}setBusy(true);try{const created=await request('/pos/devices','POST',{code:deviceCode,locationId:location});if(!created?.id)throw new Error('Server did not return a device ID');setDevice(created.id);await window.pos.setConfig('deviceId',created.id);await window.pos.setConfig('locationId',location);await window.pos.setConfig('apiUrl',api);setStatus('POS device registered and saved. Open a cashier shift next.');}catch(e){setStatus('Device registration failed: '+String(e));}finally{setBusy(false);}}
 // R10_3D24A_DESKTOP_SHIFT_RECOVERY
@@ -772,7 +740,7 @@ async function recoverActiveShift(){
 
  await window.pos.setConfig('shiftId',active.shiftId);
 
- setShift(active.shiftId);setOpening(String(active.openingCash));setTab('sale');
+ setShift(active.shiftId);
  setServerShiftSummary(null);
  setServerSummaryFetchedAt('');
  setReviewAcknowledged(false);
@@ -849,7 +817,7 @@ async function openShift(){
    setServerSummaryFetchedAt('');
    setReviewAcknowledged(false);
 
-   setTab('sale');setStatus('Shift opened successfully');
+   setStatus('Shift opened successfully');
 
   }catch(openError){
 
@@ -2550,27 +2518,14 @@ const centralExpected=
   ? null
   : Number(centralSummary.expectedCash);
 const centralVariance=
- centralExpected===null||!countInput.trim()||!Number.isFinite(Number(countInput))
+ centralExpected===null
   ? null
   : Math.round(
-     (Number(countInput)-centralExpected)*100
+     (Number(closingCash)-centralExpected)*100
     )/100;
 const conflicted=shiftSales.filter(s=>s.status==='STOCK_CONFLICT');
 const queued=shiftSales.filter(s=>s.status==='PENDING');
 
-useEffect(()=>{
- setDay(null);setLastClosed('');setBills({});setCloseNote('');setClosingCash('');
- setServerShiftSummary(null);
-},[token,device,location]);
-useEffect(()=>{
- if(tab!=='settings'||!location||!token)return;
- let active=true;
- setDay(null);
- void request('/pos/cashier-day/'+encodeURIComponent(location))
-  .then(data=>{if(active)setDay(data);})
-  .catch(()=>{if(active)setDay({failed:true});});
- return ()=>{active=false;};
-},[location,token,tab,shift]);
 async function loadShiftSummary(){
  if(!shift||!token){
   setStatus('Sign in and open a shift first');
@@ -2709,13 +2664,7 @@ const unresolvedExchanges=exchangeRecords.filter(
    return;
   }
 
-  if(cart.length||checkoutLockRef.current||syncingRef.current){
-   throw Error('Finish checkout, empty the cart and wait for sync before closing.');
-  }
-  if(countedMode&&!Object.values(bills).some(value=>value.trim()))throw Error('Enter at least one quantity. Enter 0 to confirm an empty drawer.');
-  if(countedMode&&!countsValid)throw Error('Enter whole quantities from 0 to 1,000,000.');
-  if(!countInput.trim())throw Error('Enter the physical count first.');
-  const counted=Number(countInput);
+  const counted=Number(closingCash);
 
   if(
    !Number.isFinite(counted) ||
@@ -2758,9 +2707,6 @@ const unresolvedExchanges=exchangeRecords.filter(
   const variance=
    Math.round((counted-expected)*100)/100;
 
-  if(countedMode&&variance!==0&&closeNote.trim().length<3){
-   throw Error('Explain the cash difference in the closing note.');
-  }
   const confirmed=window.confirm(
    'CENTRAL SHIFT CLOSING\n\n'+
    'Opening cash: '+money(openingCash)+'\n'+
@@ -2772,7 +2718,7 @@ const unresolvedExchanges=exchangeRecords.filter(
    'Variance: '+money(variance)+'\n\n'+
    'Approved cash refunds are already included in '+
    'drawer adjustments. Do not deduct them again.\n\n'+
-   (countedMode?'Close shift and submit the physical count for review? Handover remains separate.':'Close shift only? You must submit the count separately.')
+   'Confirm the physical cash count and close shift?'
   );
 
   if(!confirmed){
@@ -2780,45 +2726,31 @@ const unresolvedExchanges=exchangeRecords.filter(
    return;
   }
 
-  const result=await request(
-   '/pos/shifts/'+shift+(countedMode?'/close-counted':'/close'),'POST',
-   countedMode?{closingCash:counted,locationId:location,deviceId:device,
-    quantities,note:closeNote.trim(),expectedCents:Math.round(expected*100),acceptedSales:latest.acceptedSales}
-    :{closingCash:counted}
+  await request(
+   `/pos/shifts/${shift}/close`,
+   'POST',
+   {closingCash:counted}
   );
-  if(result?.id!==shift||result.status!=='CLOSED')throw Error('Confirm the shift status before retrying.');
-  await clearClosedShift();
-  setStatus(countedMode?'Shift closed and count submitted for review. Load the closed shift under Sales & sync for handover.':'Closed. Submit the count separately under Sales & sync.');
+
+  setShift('');
+  setServerShiftSummary(null);
+  setServerSummaryFetchedAt('');
+  setReviewAcknowledged(false);
+  await window.pos.setConfig('shiftId','');
+
+  setStatus(
+   'Shift closed centrally. Review the immutable '+
+   'closing snapshot in HQ.'
+  );
+
  }catch(e){
-  setStatus('Closing check: '+String(e)+' If the response was interrupted, check the saved shift before retrying.');
+  setStatus('Shift closing failed: '+String(e));
  }finally{
   setBusy(false);
  }
 }
-async function clearClosedShift(){
- await window.pos.setConfig('shiftId','');
- setLastClosed(shift);setShift('');setClosingCash('');setBills({});setCloseNote('');
- setOpening('0');setCountedMode(true);
- setServerShiftSummary(null);setServerSummaryFetchedAt('');setReviewAcknowledged(false);
-}
-async function recoverClose(){
- setBusy(true);
- try{
-  const state=await request('/cash-reconciliation/operations/'+shift);
-  if(!shift||state.shiftId!==shift||state.locationId!==location||state.snapshot?.deviceId!==device){
-   throw Error('Closed shift does not match this terminal');
-  }
-  await clearClosedShift();
-  setStatus(state.reconciliation?'Closed shift verified. Count already submitted.':'Closed shift verified. Submit cash under Sales & sync.');
- }catch(e){setStatus('No matching closed shift verified. '+String(e));}
- finally{setBusy(false);}
-}
 async function saveSettings(){await Promise.all([window.pos.setConfig('apiUrl',api),window.pos.setConfig('deviceId',device),window.pos.setConfig('locationId',location)]);setStatus('Device settings saved locally');}
-return <div className="app wf30e-app"><aside className="sidebar"><div className="brand"><div className="brandicon" aria-hidden="true">W</div><div><strong>WALKIFY</strong><small>{POS_DEPLOYMENT_LABEL} POS</small></div></div><div className="sidehead">WORKSPACE</div><button aria-current={tab==='sale'?'page':undefined} className={tab==='sale'?'nav active':'nav'} onClick={()=>setTab('sale')}><ShoppingCart size={19}/> New sale</button><button aria-current={tab==='history'?'page':undefined} className={tab==='history'?'nav active':'nav'} onClick={async()=>{await refreshHistory();setTab('history');}}><Receipt size={19}/> Sales & sync <span className="count">{pending}</span></button><button aria-current={tab==='requests'?'page':undefined} className={tab==='requests'?'nav active':'nav'} onClick={()=>setTab('requests')}><Package size={19}/> Stock requests</button><button aria-current={tab==='settings'?'page':undefined} className={tab==='settings'?'nav active':'nav'} onClick={()=>setTab('settings')}><Settings size={19}/> Shift & setup</button>
-<button type="button" className="nav" disabled={busy} onClick={()=>{
- setTab('history');
- window.setTimeout(()=>document.querySelector('.rs-manager-workspace')?.scrollIntoView({block:'start'}),60);
-}}>Returns &amp; exchanges</button>{tab==='sale'&&
+return <div className="app wf30e-app"><aside className="sidebar"><div className="brand"><div className="brandicon" aria-hidden="true">W</div><div><strong>WALKIFY</strong><small>{POS_DEPLOYMENT_LABEL} POS</small></div></div><div className="sidehead">WORKSPACE</div><button aria-current={tab==='sale'?'page':undefined} className={tab==='sale'?'nav active':'nav'} onClick={()=>setTab('sale')}><ShoppingCart size={19}/> New sale</button><button aria-current={tab==='history'?'page':undefined} className={tab==='history'?'nav active':'nav'} onClick={async()=>{await refreshHistory();setTab('history');}}><Receipt size={19}/> Sales & sync <span className="count">{pending}</span></button><button aria-current={tab==='requests'?'page':undefined} className={tab==='requests'?'nav active':'nav'} onClick={()=>setTab('requests')}><Package size={19}/> Stock requests</button><button aria-current={tab==='settings'?'page':undefined} className={tab==='settings'?'nav active':'nav'} onClick={()=>setTab('settings')}><Settings size={19}/> Setup & shift</button>{tab==='sale'&&
    <nav className="wf30e-shortcuts"
     aria-label="Sale shortcuts">
 
@@ -3074,16 +3006,7 @@ return <div className="app wf30e-app"><aside className="sidebar"><div className=
 )}{status&&<div className="notice" role="status">{status}<button
    type="button" aria-label="Dismiss notification"
    onClick={()=>setStatus('')}>×</button></div>}
-{tab==='settings'&&<div className="settingsgrid"><section className="panel"><h2>1. API login</h2><p className="hint">{POS_DEPLOYMENT_LABEL} · v{__WALKIFY_DEPLOYMENT__.version} · {__WALKIFY_DEPLOYMENT__.datasetId}</p><label>Backend API URL<input value={api} readOnly title="API endpoint is locked to this installer deployment"/></label><label>Email<input value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button onClick={login} disabled={busy||!email||!password}>Sign in to central API</button><div className="hint">{token?'Authenticated for this session':'Not signed in'}. Login again after restarting.</div></section><section className="panel"><h2>2. Register branch device</h2><button className="secondary" onClick={()=>void loadBranches()} disabled={!token||busy}>Load available branches</button><label>Assigned branch<select value={location} disabled={!!device||!!shift} onChange={e=>setLocation(e.target.value)}><option value="">Select a branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}{location&&!branches.some(b=>b.id===location)&&<option value={location}>Previously configured branch ({location})</option>}</select></label><label>Device registration code<input value={deviceCode} disabled={!!device} onChange={e=>setDeviceCode(e.target.value.toUpperCase())} placeholder="BRANCH1-POS01"/></label><button onClick={()=>void registerDevice()} disabled={!token||!location||!!device||busy}>Register this terminal</button><label>Registered POS device UUID<input value={device} readOnly/></label><button className="secondary" onClick={()=>void saveSettings()} disabled={!device||!location||!!shift}>Save connection settings</button><div className="hint">Register once per physical terminal. The registered device is bound to its branch; changing branch requires administrator-assisted reprovisioning. Do not delete local sales data.</div></section><section className="panel"><h2>3. Cashier shift</h2>
-{day&&!day.failed&&<div className="hint">
- <strong>{day.branch} · My closed shifts · {day.day} (Karachi)</strong>
- <p>{day.shifts} closed · {day.accepted} accepted sales · {day.differences} shifts with differences</p>
- <p>Cash {money(Number(day.cash))} · Card {money(Number(day.card))} · Other {money(Number(day.other))} · Exchange credit {money(Number(day.credit))}</p>
- Closing snapshots only. Open shifts and later syncs are excluded.
-</div>}
-{day?.failed&&<p>Closed shift summary unavailable.</p>}
-{(lastClosed||day?.latestShiftId)&&<button className="secondary" onClick={()=>{setTab('history');window.setTimeout(()=>document.getElementById('closed-shift-actions')?.scrollIntoView({block:'start'}),60);}}>Review last close and handover</button>}
-<label>Opening cash (PKR)<input type="number" min="0" value={opening} onChange={e=>setOpening(e.target.value)}/></label><label>Current shift UUID<input value={shift} readOnly/></label><button onClick={openShift} disabled={busy||!token||!device||!!shift}>Open or resume shift</button><div className="hint">Sync pending sales and review conflicts before closing.</div><button className="secondary" onClick={refreshHistory}>Refresh reconciliation</button><button className="secondary" onClick={()=>void loadShiftSummary()} disabled={!shift||!token||busy}>Fetch central shift summary</button>{centralSummary&&(
+{tab==='settings'&&<div className="settingsgrid"><section className="panel"><h2>1. API login</h2><p className="hint">{POS_DEPLOYMENT_LABEL} · v{__WALKIFY_DEPLOYMENT__.version} · {__WALKIFY_DEPLOYMENT__.datasetId}</p><label>Backend API URL<input value={api} readOnly title="API endpoint is locked to this installer deployment"/></label><label>Email<input value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button onClick={login} disabled={busy||!email||!password}>Sign in to central API</button><div className="hint">{token?'Authenticated for this session':'Not signed in'}. Login again after restarting.</div></section><section className="panel"><h2>2. Register branch device</h2><button className="secondary" onClick={()=>void loadBranches()} disabled={!token||busy}>Load available branches</button><label>Assigned branch<select value={location} disabled={!!device||!!shift} onChange={e=>setLocation(e.target.value)}><option value="">Select a branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}{location&&!branches.some(b=>b.id===location)&&<option value={location}>Previously configured branch ({location})</option>}</select></label><label>Device registration code<input value={deviceCode} disabled={!!device} onChange={e=>setDeviceCode(e.target.value.toUpperCase())} placeholder="BRANCH1-POS01"/></label><button onClick={()=>void registerDevice()} disabled={!token||!location||!!device||busy}>Register this terminal</button><label>Registered POS device UUID<input value={device} readOnly/></label><button className="secondary" onClick={()=>void saveSettings()} disabled={!device||!location||!!shift}>Save connection settings</button><div className="hint">Register once per physical terminal. The registered device is bound to its branch; changing branch requires administrator-assisted reprovisioning. Do not delete local sales data.</div></section><section className="panel"><h2>3. Cashier shift</h2><label>Opening cash (PKR)<input type="number" min="0" value={opening} onChange={e=>setOpening(e.target.value)}/></label><label>Current shift UUID<input value={shift} readOnly/></label><button onClick={openShift} disabled={busy||!token||!device||!!shift}>Open shift</button><div className="hint">Close requires all local shift sales accepted centrally. Stock conflicts must be reconciled first.</div><button className="secondary" onClick={refreshHistory}>Refresh reconciliation</button><button className="secondary" onClick={()=>void loadShiftSummary()} disabled={!shift||!token||busy}>Fetch central shift summary</button>{centralSummary&&(
  <div className="panel">
   <h3>Central cash reconciliation</h3>
   <p className="hint">
@@ -3119,18 +3042,7 @@ return <div className="app wf30e-app"><aside className="sidebar"><div className=
    Refresh after any refund or drawer activity.
   </p>
  </div>
-)}<div className="hint">Local shift transactions: {shiftSales.length} · Accepted: {accepted.length} · Pending: {queued.length} · Stock conflicts: {conflicted.length}</div>{conflicted.length>0&&<label className="hint"><input type="checkbox" checked={reviewAcknowledged} onChange={e=>setReviewAcknowledged(e.target.checked)}/> I reviewed {conflicted.length} stock-conflicted sale(s). These are NOT accepted sales and require manager follow-up.</label>}<div className="hint">Accepted cash sales: {money(shiftCash)} · Card sales: {money(shiftCard)} · Unresolved: {unsettled.length}</div><div className="hint">Local estimate only (excludes drawer movements): {money(localCashEstimate)}</div><label><input type="checkbox" checked={countedMode} disabled={busy} onChange={e=>setCountedMode(e.target.checked)}/> Count cash and submit with closing</label>
-{countedMode?<div>
- <p>Enter quantities. Blank fields count as zero. Enter one zero for an empty drawer.</p>
- <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(95px,1fr))',gap:8}}>
- {units.map(d=><label key={d}>PKR {d}
-  <input type="number" min="0" max="1000000" step="1" placeholder="0" disabled={busy}
-   value={bills[d]??''} onChange={e=>{const value=e.target.value;setBills(prev=>({...prev,[d]:value}));}}/>
- </label>)}
- </div>
- <strong>Counted cash {countsValid?money(physical):'Check quantities'}</strong>
- <label>Closing note (required for differences)<input value={closeNote} maxLength={1000} disabled={busy} onChange={e=>setCloseNote(e.target.value)}/></label>
-</div>:<label>Counted closing cash (PKR)<input type="number" min="0" step="0.01" value={closingCash} onChange={e=>setClosingCash(e.target.value)}/></label>}<div className="hint">
+)}<div className="hint">Local shift transactions: {shiftSales.length} · Accepted: {accepted.length} · Pending: {queued.length} · Stock conflicts: {conflicted.length}</div>{conflicted.length>0&&<label className="hint"><input type="checkbox" checked={reviewAcknowledged} onChange={e=>setReviewAcknowledged(e.target.checked)}/> I reviewed {conflicted.length} stock-conflicted sale(s). These are NOT accepted sales and require manager follow-up.</label>}<div className="hint">Accepted cash sales: {money(shiftCash)} · Card sales: {money(shiftCard)} · Unresolved: {unsettled.length}</div><div className="hint">Local estimate only (excludes drawer movements): {money(localCashEstimate)}</div><label>Counted closing cash (PKR)<input type="number" min="0" step="0.01" value={closingCash} onChange={e=>setClosingCash(e.target.value)}/></label><div className="hint">
  {centralVariance===null
   ? 'Central variance unavailable. Fetch central shift summary.'
   : 'Variance against last central snapshot: '+
@@ -3146,8 +3058,7 @@ return <div className="app wf30e-app"><aside className="sidebar"><div className=
 >
  Refresh clearance reconciliation status
 </button>
-<button onClick={closeShift} disabled={busy||!token||!shift||!!offlineState||queued.length>0||(conflicted.length>0&&!reviewAcknowledged)}>{countedMode?'Close and submit cash':'Close shift only'}</button>
-{shift&&<button className="secondary" disabled={busy||!token} onClick={()=>void recoverClose()}>Check interrupted close</button>}</section><section className="panel"><h2>4. Offline product catalog</h2><p>Download the active product variants while connected. Barcodes and prices will remain available offline.</p><div className="bigstat">{items.length}</div><div className="hint">Cached product variants</div><button onClick={()=>void cacheCatalog()} disabled={busy||!token}><Package size={16}/> Refresh product catalog</button></section></div>}
+<button onClick={closeShift} disabled={busy||!token||!shift||!!offlineState||queued.length>0||(conflicted.length>0&&!reviewAcknowledged)}>Close shift on central server</button></section><section className="panel"><h2>4. Offline product catalog</h2><p>Download the active product variants while connected. Barcodes and prices will remain available offline.</p><div className="bigstat">{items.length}</div><div className="hint">Cached product variants</div><button onClick={()=>void cacheCatalog()} disabled={busy||!token}><Package size={16}/> Refresh product catalog</button></section></div>}
 {tab==='sale'&&<div className="salegrid"><section className="panel" style={{gridColumn:'1 / -1'}}>
 <div className="wf30e-heading"
    id="wf30e-discounts" tabIndex={-1}>
@@ -3596,7 +3507,7 @@ onKeyDown={e=>{
   </div>
 
   <div className="tenders"
-   role="group" aria-label="Payment method"><button type="button" aria-pressed={tender==='CASH'} className={tender==='CASH'?'selected':''} onClick={()=>{setTender('CASH');setReference('');}}>Cash</button><button type="button" aria-pressed={tender==='CARD'} className={tender==='CARD'?'selected':''} onClick={()=>setTender('CARD')}>Card</button><button type="button" aria-pressed={tender==='SPLIT'} className={tender==='SPLIT'?'selected':''} onClick={()=>setTender('SPLIT')}>Split</button></div>{tender==='CASH'&&(
+   role="group" aria-label="Payment method"><button type="button" aria-pressed={tender==='CASH'} className={tender==='CASH'?'selected':''} onClick={()=>setTender('CASH')}>Cash</button><button type="button" aria-pressed={tender==='CARD'} className={tender==='CARD'?'selected':''} onClick={()=>setTender('CARD')}>Card</button><button type="button" aria-pressed={tender==='SPLIT'} className={tender==='SPLIT'?'selected':''} onClick={()=>setTender('SPLIT')}>Split</button></div>{tender==='CASH'&&(
  <div style={{
   padding:12,
   margin:'12px 0',
@@ -3622,8 +3533,7 @@ onKeyDown={e=>{
    gap:6,
    margin:'10px 0'
   }}>
-   {Array.from(new Set([100,500,1000,5000].map(step=>Math.ceil(total/step)*step)))
-    .filter(amount=>amount>total).map(amount=>(
+   {[500,1000,2000,5000,10000].map(amount=>(
     <button
      type="button"
      key={amount}
@@ -3722,11 +3632,10 @@ UNKNOWN and PREPARED attempts must be reconciled.
 </section>}
 {/* D24_FINAL_CASH_INTERFACE */}
 {tab==='history'&&token&&(
- <div id="closed-shift-actions"><CashOperations
-  key={token+location+device+lastClosed}
-  initialShift={lastClosed||day?.latestShiftId}
+ <CashOperations
+  key={token+location+device}
   request={request}
- /></div>
+ />
 )}
 {tab==='history'&&<ManagerReturnWorkspace request={request} api={api} location={location} token={token} shiftId={shift} deviceId={device}/>}{tab==='history'&&<section className="panel"><div className="carthead"><h2>Local sales history</h2><span>{pending} waiting for sync</span></div><div style={{display:'flex',gap:12,flexWrap:'wrap',marginBottom:12}}>
   <div className="hint">

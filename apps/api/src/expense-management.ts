@@ -774,50 +774,6 @@ export class ExpenseManagementController{
 
  }
 
- @Get('daily-accounts')
- @Roles('FINANCE_OFFICER')
- async dailyAccounts(@CurrentUser() user:Principal){
-  // Both authentication guards validate the exact central profile.
-  if(!user.roles.includes('RETAIL_CENTRAL_OPERATOR')||user.locations.length!==1){
-   throw new ForbiddenException('Assigned central operator required');
-  }
-  const warehouseId=user.locations[0];
-  return this.transact(async tx=>{
-   const warehouse=await tx.location.findFirst({
-    where:{id:warehouseId,active:true,type:'WAREHOUSE'},
-    select:{code:true,name:true}
-   });
-   if(!warehouse)throw new ForbiddenException('Active warehouse required');
-   const [expenses]=await tx.$queryRaw<Row[]>`
-    SELECT *
-    FROM "R12ExpenseLocationSummary" WHERE "locationId"=${warehouseId}::uuid
-   `;
-   const [payables]=await tx.$queryRaw<Row[]>`
-    SELECT COUNT(*) FILTER (WHERE "outstandingPayable">0)::text AS "openCount",
-     CASE WHEN COUNT(*) FILTER (WHERE "outstandingPayable" IS NULL OR "outstandingPayable"<0)=0
-      THEN COALESCE(SUM("outstandingPayable"),0)::text END AS outstanding
-    FROM "R12F5DPayableRegister" WHERE "locationId"=${warehouseId}::uuid
-   `;
-   const branches=await tx.location.findMany({
-    where:{type:'BRANCH',active:true},select:{id:true,code:true,name:true},orderBy:{code:'asc'}
-   });
-   const submissions:Row[]=[];
-   for(const branch of branches){
-    const rows=await tx.cashReconciliation.findMany({
-     where:{locationId:branch.id},orderBy:[{submittedAt:'desc'},{id:'desc'}],
-     take:5,select:{id:true,shiftId:true,submittedAt:true,expectedCash:true,countedCash:true,variance:true,status:true}
-    });
-    submissions.push({branch,rows});
-   }
-   return jsonSafe({warehouse,expenses:expenses?{
-    pettyCashBalance:expenses.pettyCashBalance,pendingRequests:expenses.pendingRequests,
-    approvedUnpostedRequests:expenses.approvedUnpostedRequests
-   }:null,payables,submissions,
-    expensesEnabled:runtimeSetting('R12_EXPENSE_EXECUTION_ENABLED')==='true',
-    settlementsEnabled:r12AccountingEnabled()});
-  });
- }
-
  @Get('session')
  async session(
   @CurrentUser() user:Principal
@@ -853,7 +809,6 @@ export class ExpenseManagementController{
 
   return {
    actorId:user.id,
-   retailCentral:user.roles.includes('RETAIL_CENTRAL_OPERATOR'),
    canConsolidate:user.roles.includes('SUPER_ADMIN'),
    enabled:
     runtimeSetting('R12_EXPENSE_EXECUTION_ENABLED')==='true',

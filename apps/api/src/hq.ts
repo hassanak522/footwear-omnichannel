@@ -9,8 +9,7 @@ import { Controller, Get, Post, Query, UseGuards, BadRequestException } from '@n
 import { IsDateString, IsIn, IsOptional, IsUUID } from 'class-validator';
 import { Db } from './db';
 import { businessOverview } from './business-overview';
-import {ownerInbox} from './owner-inbox';
-import { CurrentUser, Principal, JwtAuthGuard, Roles, RolesGuard } from './auth';
+import { JwtAuthGuard, Roles, RolesGuard } from './auth';
 
 class PeriodQuery {
  @IsOptional() @IsDateString() from?: string;
@@ -1241,12 +1240,6 @@ export class HqController {
     Prisma.TransactionIsolationLevel.RepeatableRead,
    timeout:30000
   });
- }
-
- @Get('owner-inbox')
- @Roles('SUPER_ADMIN')
- approvals(@CurrentUser() user:Principal,@Query('category') category?:string,@Query('offset') offset?:string){
-  return ownerInbox(this.db,user.id,category,offset);
  }
 
  @Get('attention')

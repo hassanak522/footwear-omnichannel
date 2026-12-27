@@ -73,7 +73,6 @@ async function api(path:string,method='GET',body?:unknown) {
 
 export default function TransferExceptions() {
   const [transfers,setTransfers] = useState<Transfer[]>([]);
-  const [staffRoles,setStaffRoles]=useState<string[]>([]);
   const [locations,setLocations] = useState<Location[]>([]);
   const [skuMap,setSkuMap] = useState<Record<string,string>>({});
   const [status,setStatus] = useState('ALL');
@@ -91,10 +90,9 @@ export default function TransferExceptions() {
     setError('');
 
     try {
-      const [ts,ls,counterparties,ps] = await Promise.all([
+      const [ts,ls,ps] = await Promise.all([
         readRegisterPages(api,'/transfers',200),
         api('/inventory/locations'),
-        api('/inventory/transfer-counterparties'),
         api('/catalog/products')
       ]);
 
@@ -113,7 +111,7 @@ export default function TransferExceptions() {
       }
 
       setTransfers(ts);
-      setLocations(Array.from(new Map<string,Location>([...ls,...(Array.isArray(counterparties)?counterparties:[])].map((l:Location)=>[l.id,l] as [string,Location])).values()));
+      setLocations(ls);
       setSkuMap(skus);
     } catch(e) {
       setError(e instanceof Error ? e.message : 'Load failed');
@@ -125,13 +123,6 @@ export default function TransferExceptions() {
   useEffect(() => {
     void load();
   },[load]);
-  useEffect(()=>{
-    let active=true;
-    fetch('/api/admin-session/status',{credentials:'same-origin',cache:'no-store'})
-     .then(async r=>{if(!r.ok)return;const data=await r.json();if(active&&Array.isArray(data.roles))setStaffRoles(data.roles);})
-     .catch(()=>{});
-    return()=>{active=false;};
-  },[]);
 
   const locationMap = useMemo(
     () => new Map(locations.map(l => [l.id,l])),
@@ -220,10 +211,6 @@ export default function TransferExceptions() {
   },[rows,status,search,locationMap,skuMap]);
 
   const selected = rows.find(t => t.id === selectedId);
-  const owner=staffRoles.includes('SUPER_ADMIN');
-  const retailCentral=staffRoles.includes('RETAIL_CENTRAL_OPERATOR');
-  const ownerShortageRequired=retailCentral&&!owner&&!!selected&&!String(selected.transferNumber||'').startsWith('EC2-');
-  const canClose=owner||staffRoles.includes('WAREHOUSE_MANAGER')&&!ownerShortageRequired;
 
   function select(t:Transfer) {
     setSelectedId(t.id);
@@ -233,7 +220,7 @@ export default function TransferExceptions() {
   }
 
   async function closeShortage() {
-    if (!selected || !canClose || !['DISPATCHED','PARTIALLY_RECEIVED'].includes(String(selected.status)) ||
+    if (!selected || !['DISPATCHED','PARTIALLY_RECEIVED'].includes(String(selected.status)) ||
         busy) return;
 
     const cleanReason = reason.trim();
@@ -470,9 +457,7 @@ export default function TransferExceptions() {
             </table>
           </div>
 
-          {ownerShortageRequired&&['DISPATCHED','PARTIALLY_RECEIVED'].includes(String(selected.status))&&
-            selected.items.some(i=>outstanding(i)>0)&&<p>Notify the owner about missing stock. Only the owner can close this physical transfer shortage.</p>}
-          {canClose&&['DISPATCHED','PARTIALLY_RECEIVED'].includes(String(selected.status)) &&
+          {['DISPATCHED','PARTIALLY_RECEIVED'].includes(String(selected.status)) &&
             selected.items.some(i => outstanding(i) > 0) && (
             <>
               <p className="muted">
