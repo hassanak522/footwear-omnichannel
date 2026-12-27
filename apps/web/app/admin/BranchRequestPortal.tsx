@@ -26,7 +26,7 @@ export default function BranchRequestPortal(){
  return <div className="stack">
   <section className="card stack"><label>Assigned branch<select value={location} onChange={e=>{if(location&&!window.confirm('Switch branch and clear the current unsent draft?'))return;setLocation(e.target.value);}}><option value="">Select branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
    {loading&&<p>Loading assigned branches…</p>}{error&&<p role="alert">{error}</p>}{!loading&&!branches.length&&!error&&<p>No active branch is assigned.</p>}
-   <a href="/admin?workspaceTab=Transfers">Stock transfers: source approval, dispatch and receiving</a>
+   <a href="/admin?workspaceTab=Transfers">Receive incoming stock or view the transfer register</a>
   </section>
   {location&&<BranchRequestWorkspace key={location} locationId={location} request={request}/>}
  </div>;

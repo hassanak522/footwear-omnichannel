@@ -72,7 +72,7 @@ const roleLabel=(role:string)=>
 export function scopedTabsFor(roles:string[]){
 
  if(roles.includes('WAREHOUSE_MANAGER')){
-  return WAREHOUSE_TABS;
+  return roles.includes('RETAIL_CENTRAL_OPERATOR')?[...WAREHOUSE_TABS,'Replenishment planner']:WAREHOUSE_TABS;
  }
 
  if(roles.includes('BRANCH_MANAGER')){

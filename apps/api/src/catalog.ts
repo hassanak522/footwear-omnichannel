@@ -4,7 +4,7 @@ import { Type } from 'class-transformer';
 import { Db } from './db';
 import { Prisma } from '@prisma/client';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { JwtAuthGuard, RolesGuard, Roles, CurrentUser, Principal } from './auth';
+import { JwtAuthGuard, RolesGuard, Roles, CurrentUser, Principal, RetailCentralRead } from './auth';
 const CATALOG_ITEM_CLASSES=[
  'FOOTWEAR',
  'ACCESSORY',
@@ -151,6 +151,7 @@ export class CatalogController {
  }
 
  @Get('products')
+ @RetailCentralRead()
  async products(@CurrentUser() user:Principal){
 
   const retail=this.retailCatalogAccount(user);

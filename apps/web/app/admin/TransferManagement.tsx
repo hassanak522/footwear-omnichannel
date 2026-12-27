@@ -263,6 +263,7 @@ export default function TransferManagement({
   const isHQ=staffRoles.includes('SUPER_ADMIN');
 
   const isWarehouse=staffRoles.includes('WAREHOUSE_MANAGER');
+  const isRetailCentral=staffRoles.includes('RETAIL_CENTRAL_OPERATOR');
 
   const isBranch=staffRoles.includes('BRANCH_MANAGER');
 
@@ -286,8 +287,16 @@ export default function TransferManagement({
   const canReceiveDestination=
     isHQ || ((isWarehouse || isBranch) && destinationAssigned);
 
+  const physicalBranchTransfer=Boolean(details&&
+    !String(details.transferNumber||'').startsWith('EC2-')&&
+    (details.source?.type||locations.find(l=>l.id===details.sourceId)?.type)==='WAREHOUSE'&&
+    (details.destination?.type||locations.find(l=>l.id===details.destinationId)?.type)==='BRANCH'
+  );
+  const routineDispatch=Boolean(physicalBranchTransfer&&canManageSource&&(isHQ||isRetailCentral)&&details?.status==='REQUESTED');
+  const canScanDispatch=Boolean(canManageSource&&(details?.status==='APPROVED'||routineDispatch));
+  const ownerShortageRequired=physicalBranchTransfer&&isRetailCentral&&!isHQ;
   const canCloseShortage=
-    isHQ || (isWarehouse && sourceAssigned);
+    isHQ || (isWarehouse && sourceAssigned && !ownerShortageRequired);
 
   /* R14D4_WAREHOUSE_BARCODE */
   const [dispatchScans,setDispatchScans]=
@@ -303,7 +312,7 @@ export default function TransferManagement({
   const dispatchItems=asArray(details?.items);
 
   const dispatchReady=Boolean(
-    details?.status==='APPROVED' &&
+    canScanDispatch &&
     dispatchItems.length>0 &&
     new Set(dispatchItems.map(x=>x.variantId)).size===
       dispatchItems.length &&
@@ -316,8 +325,7 @@ export default function TransferManagement({
 
   function scanDispatch(variantId:string):void|string{
 
-    if(busy||!canManageSource||
-       !details||details.status!=='APPROVED'){
+    if(busy||!canScanDispatch||!details){
       return 'Dispatch verification is unavailable.';
     }
 
@@ -373,7 +381,7 @@ export default function TransferManagement({
   } | null>(null);
 
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('ALL');
+  const [status, setStatus] = useState('OPEN');
 
   // R4-E2 RETRY PROTECTION
   // Retain the same key for an identical operation until it succeeds.
@@ -447,7 +455,7 @@ export default function TransferManagement({
       if(recordFocus?.kind==='transfer'){
        return t.id===recordFocus.id;
       }
-      if (status !== 'ALL' && t.status !== status) {
+      if (status === 'OPEN' ? !['REQUESTED','APPROVED','PICKING','DISPATCHED','PARTIALLY_RECEIVED'].includes(t.status) : status !== 'ALL' && t.status !== status) {
         return false;
       }
 
@@ -556,6 +564,8 @@ export default function TransferManagement({
       const messages: Record<string, string> = {
         approve: 'Transfer approved. Source stock is reserved.',
         dispatch: 'Transfer dispatched. Awaiting destination receipt.',
+        'retail-dispatch': 'Transfer approved and dispatched. Awaiting branch receipt.',
+        'retail-receive': 'All verified good stock received. Branch inventory updated.',
         receive: 'Receipt recorded. Stock balances have been updated.',
         'close-shortage': 'Transfer shortage closed and recorded.',
       };
@@ -629,7 +639,9 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
   ) {
     if (!selectedId || !details || busy || !canManageSource) return;
 
-    if(name==='dispatch'&&(
+    const dispatchAction=name==='dispatch'||name==='retail-dispatch';
+    if(name==='retail-dispatch'&&!routineDispatch)return;
+    if(dispatchAction&&(
       !canManageSource||
       !dispatchReady||
       !asArray(details.items).every(item=>
@@ -644,6 +656,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
     const allowed: Record<string, string[]> = {
       approve: ['REQUESTED'],
       dispatch: ['APPROVED'],
+      'retail-dispatch':['REQUESTED'],
     };
 
     if (!allowed[name]?.includes(String(details.status))) {
@@ -657,7 +670,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
         idempotencyKey:crypto.randomUUID(),
 
         /* R14D5_DISPATCH_EVIDENCE */
-        ...(name==='dispatch'?{
+        ...(dispatchAction?{
           items:asArray(details.items).map(item=>({
             variantId:item.variantId,
             scannedQty:dispatchScanRef.current[item.variantId]??0
@@ -724,6 +737,23 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
       },
       'Confirm the physical quantities received at this branch?',
     );
+  }
+
+  const canReceiveAllGood=Boolean(physicalBranchTransfer&&canReceiveDestination&&(isHQ||isBranch)&&
+    details?.status==='DISPATCHED'&&asArray(details.items).length>0&&
+    asArray(details.items).every(item=>Number(item.dispatchedQty)>0&&Number(item.dispatchedQty)===Number(item.requestedQty)&&
+      Number(item.receivedQty)===0&&Number(item.damagedQty)===0&&Number(item.shortageQty)===0)&&
+    receipt.every(item=>item.receivedQty===0&&item.damagedQty===0)
+  );
+  function receiveAllGood(){
+    if(!selectedId||!details||busy||!canReceiveAllGood)return;
+    const items=asArray(details.items).map(item=>({
+      variantId:item.variantId,receivedQty:Number(item.dispatchedQty),damagedQty:0
+    })).sort((a,b)=>a.variantId.localeCompare(b.variantId));
+    const total=items.reduce((n,item)=>n+item.receivedQty,0);
+    perform('/transfers/'+encodeURIComponent(selectedId)+'/retail-receive',{
+      items,confirmedGoodStock:true
+    },'Confirm that you physically counted all '+total+' units across '+items.length+' SKUs and checked that none are damaged or missing. Post the verified full receipt now? If any quantity differs, cancel and enter the actual quantities below.');
   }
 
   async function cancelTransfer() {
@@ -867,8 +897,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
       <h2>{operationsOnly?'Dispatch & receiving':'Warehouse & Branch Transfers'}</h2>
 
       <p className="muted">
-        Create, approve, dispatch and receive stock transfers.
-        Inventory changes are processed by the secured backend.
+        {isHQ||isRetailCentral?'For routine warehouse-to-branch transfers, scan the requested stock and approve & dispatch in one action.':'Request or receive stock at your assigned branch. Confirm actual good and damaged quantities.'}
       </p>
 
       {error && (
@@ -883,7 +912,8 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
         </div>
       )}
 
-      {!operationsOnly&&<div style={panel}>
+      {!operationsOnly&&<details style={panel}>
+        <summary style={{fontWeight:600,cursor:'pointer'}}>New stock transfer</summary>
         <h3>Create transfer request</h3>
         <label>Stock category <select style={input} value={stockChannel} disabled={busy} onChange={e=>{if((cartons.length||lines.some(l=>l.variantId))&&!window.confirm('Change category and clear the current draft?'))return;setStockChannel(e.target.value as 'RETAIL'|'NON_TRADE');setLines([{variantId:'',quantity:1}]);setCartons([]);}}><option value="RETAIL">Retail merchandise</option><option value="NON_TRADE">Operational supplies and equipment</option></select></label>
 
@@ -1116,13 +1146,13 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
         >
           Create transfer
         </button>
-      </div>}
+      </details>}
 
       <div style={panel}>
         <h3>{operationsOnly?'Open transfer work queue':'Transfer register'}</h3>
-        <p className="muted">Showing up to 200 {operationsOnly?'open':'recent'} transfers accessible to your account. Open a record to approve, dispatch, receive or review exceptions according to your role.</p>
+        <p className="muted">Open a record to dispatch, receive or review stock. Open transfers are shown by default; select All to see history.</p>
         {operationsOnly&&<div className="grid">{[
-          ['Awaiting approval',transfers.filter(t=>t.status==='REQUESTED').length],
+          ['Awaiting warehouse action',transfers.filter(t=>t.status==='REQUESTED').length],
           ['Ready to dispatch',transfers.filter(t=>t.status==='APPROVED').length],
           ['Awaiting receipt',transfers.filter(t=>['DISPATCHED','PARTIALLY_RECEIVED'].includes(t.status)).length],
           ['Outstanding pairs',transfers.reduce((sum,t)=>sum+asArray(t.items).reduce((n,l)=>n+remaining(l),0),0)]
@@ -1158,6 +1188,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               onChange={e => setStatus(e.target.value)}
             >
               {[
+                'OPEN',
                 'ALL',
                 'REQUESTED',
                 'APPROVED',
@@ -1168,7 +1199,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
                 'SHORTAGE_CLOSED',
                 'CANCELLED',
               ].filter(s=>!operationsOnly||!['RECEIVED','SHORTAGE_CLOSED','CANCELLED'].includes(s)).map(s => (
-                <option key={s} value={s}>{s}</option>
+                <option key={s} value={s}>{s==='OPEN'?'Open / in progress':s==='ALL'?'All statuses':s}</option>
               ))}
             </select>
           </label>
@@ -1220,7 +1251,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
                       disabled={busy}
                       onClick={() => openTransfer(t.id)}
                     >
-                      Manage
+                      {t.status==='REQUESTED'&&((isHQ||isRetailCentral)&&locations.some(l=>l.id===t.sourceId&&l.type==='WAREHOUSE'&&l.assigned===true)&&locations.some(l=>l.id===t.destinationId&&l.type==='BRANCH')&&!String(t.transferNumber||'').startsWith('EC2-'))?'Prepare dispatch':t.status==='REQUESTED'?'View request':['DISPATCHED','PARTIALLY_RECEIVED'].includes(t.status)&&(isHQ||locations.some(l=>l.id===t.destinationId&&l.assigned===true))?'Receive stock':'Manage'}
                     </button>
                   </td>
                 </tr>
@@ -1307,6 +1338,8 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
           </div>
 
           {details.cartonPlan&&<TransferCartonSummary plan={details.cartonPlan}/>}
+          <details key={details.id+':reports'} style={panel}>
+          <summary style={{cursor:'pointer',fontWeight:600}}>Reports, audit history and reconciliation</summary>
           {/* R4-D5 Transfer Reporting */}
           <div style={panel}>
             <h4>Transfer reporting</h4>
@@ -1686,9 +1719,10 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               </div>
             )}
           </div>
+          </details>
           {canManageSource && ['REQUESTED', 'APPROVED'].includes(details.status) && (
-            <div style={panel}>
-              <h4>Cancel transfer</h4>
+            <details style={panel}>
+              <summary style={{cursor:'pointer'}}>Cancel transfer (exception)</summary>
 
               <p className="muted">
                 Requested transfers can be cancelled without stock changes.
@@ -1717,9 +1751,9 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               >
                 Cancel transfer
               </button>
-            </div>
+            </details>
           )}
-          {canManageSource && details.status === 'REQUESTED' && (
+          {canManageSource && details.status === 'REQUESTED' && !routineDispatch && (
             <button
               style={button}
               disabled={busy}
@@ -1732,14 +1766,14 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
             </button>
           )}
 
-          {canManageSource && details.status === 'APPROVED' && (
+          {canScanDispatch && (
             <div style={panel}>
 
-              <h4>Physical dispatch verification</h4>
+              <h4>{routineDispatch?'Prepare and dispatch stock':'Physical dispatch verification'}</h4>
 
               <p className="muted">
-                Scan every physical unit before confirming dispatch.
-                All requested quantities must match.
+                Scan every physical unit before confirming dispatch. All requested quantities must match.
+                {routineDispatch&&' Stock availability and reservation are checked again when you approve & dispatch.'}
               </p>
 
               <InventoryBarcodeScanner
@@ -1828,12 +1862,17 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
                 style={button}
                 disabled={busy||!dispatchReady}
                 onClick={()=>action(
-                  'dispatch',
-                  'Confirm dispatch of all physically verified units?'
+                  routineDispatch?'retail-dispatch':'dispatch',
+                  routineDispatch?'Approve this request and dispatch all physically verified units now? Source stock will be removed and held in transit.':'Confirm dispatch of all physically verified units?'
                 )}
               >
-                Dispatch verified stock
+                {routineDispatch?'Approve & dispatch verified stock':'Dispatch verified stock'}
               </button>
+              {routineDispatch&&<details style={{marginTop:8}}>
+                <summary>Reserve stock for later dispatch</summary>
+                <p className="muted">Use only when the goods will not be dispatched yet.</p>
+                <button style={button} disabled={busy} onClick={()=>action('approve','Reserve the requested source stock without dispatching it?')}>Reserve stock only</button>
+              </details>}
 
             </div>
           )}
@@ -1843,6 +1882,11 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
           ) && (
             <div style={panel}>
               <h4>Receive stock at destination</h4>
+              {canReceiveAllGood&&<div style={{...panel,marginTop:8}}>
+                <strong>Everything arrived in good condition?</strong>
+                <p>Physically check every SKU and compare the received quantities with the dispatch record. If everything matches, confirm the full receipt. Otherwise enter actual good and damaged units below.</p>
+                <button style={button} disabled={busy} onClick={receiveAllGood}>Confirm all verified stock received</button>
+              </div>}
               {details.cartonPlan&&<TransferCartonReceiptFill key={details.id+':'+String(details.status)+':'+asArray(details.items).map(l=>l.receivedQty+':'+l.damagedQty).join(',')} plan={details.cartonPlan} items={asArray(details.items)} disabled={busy} onFill={values=>setReceipt(asArray(details.items).map(item=>({variantId:item.variantId,receivedQty:values[item.variantId]??0,damagedQty:0})))}/>}
 
               <ReceiptBarcodeScanner
@@ -1981,6 +2025,8 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
             </div>
           )}
 
+          {ownerShortageRequired&&['DISPATCHED','PARTIALLY_RECEIVED'].includes(String(details.status))&&
+            asArray(details.items).some(item=>remaining(item)>0)&&<p className="muted">If stock is missing, inform the owner. Only the owner can close the remaining shortage for a physical warehouse-to-branch transfer.</p>}
           {canCloseShortage && ['DISPATCHED','PARTIALLY_RECEIVED'].includes(String(details.status)) && (
             <div style={panel}>
               <h4>Close outstanding shortage</h4>

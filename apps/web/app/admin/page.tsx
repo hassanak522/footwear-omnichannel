@@ -40,7 +40,7 @@ import InventoryBarcodeScanner from './InventoryBarcodeScanner';
 import StaffManagement from './StaffManagement';
 import EnterpriseWorkspace from './EnterpriseWorkspace';
 import {HQ_TABS} from './EnterpriseNavigationModel';
-import {WAREHOUSE_TABS,BRANCH_TABS} from './ScopedWorkspaceNavigation';
+import {scopedTabsFor,BRANCH_TABS} from './ScopedWorkspaceNavigation';
 import {EnterpriseTable,buildRecordIndex} from './EnterpriseProductivity';
 import {Feedback} from './EnterpriseDesign';
 
@@ -71,12 +71,13 @@ export default function Admin(){
  const isBranch=roles.includes('BRANCH_MANAGER');
 
  const workspace=isHQ?'HQ Management':
+   roles.includes('RETAIL_CENTRAL_OPERATOR')?'Central Operations & Accounts':
    isWarehouse?'Warehouse Operations':
    isBranch?'Branch Operations':'Staff Workspace';
 
  const hqTabs=HQ_TABS;
 
- const warehouseTabs=WAREHOUSE_TABS;
+ const warehouseTabs=scopedTabsFor(roles);
  const branchTabs=BRANCH_TABS;
 
  const tabs=isHQ?hqTabs:
@@ -926,7 +927,7 @@ export default function Admin(){
     await req(`/stock-counts/${id}/post`, 'POST', {});
   }}
 /></section>}
-{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Count history'&&<StockCountHistory recordFocus={recordFocus} onClearFocus={()=>setRecordFocus(null)}/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Replenishment planner'&&<ReplenishmentPlanner/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Replenishment approvals'&&<ReplenishmentApprovals/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Dispatch & receiving'&&<DispatchReceiving/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Transfer exceptions'&&<TransferExceptions/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Fulfillment analytics'&&<FulfillmentAnalytics/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Demand planning'&&<DemandReplenishment/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='POS demand forecast'&&<PosDemandForecast/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Forecast accuracy'&&<ForecastAccuracy/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stock availability history'&&<StockAvailabilityHistory/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stockout intelligence'&&<StockoutIntelligence/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Availability-adjusted demand'&&<AvailabilityAdjustedDemand/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Customers'&&<section className="card stack"><h2>Customer directory</h2>{field('customerPhone','Search phone')}<button onClick={async()=>{try{const x=await req('/retail/customers?phone='+encodeURIComponent(form.customerPhone||''));setData(d=>({...d,customersSearch:x}))}catch(e:any){setError(e.message)}}}>Search</button><Table rows={data.customersSearch||[]}/>{field('customerName','Customer name')}{field('customerEmail','Email')}<button onClick={()=>mutate('/retail/customers',{name:form.customerName,phone:form.customerPhone,email:form.customerEmail||undefined,consentMarketing:false})}>Add customer (no marketing consent)</button></section>}
+{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Count history'&&<StockCountHistory recordFocus={recordFocus} onClearFocus={()=>setRecordFocus(null)}/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Replenishment planner'&&<ReplenishmentPlanner allowProcurementGap={isHQ}/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Replenishment approvals'&&<ReplenishmentApprovals/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Dispatch & receiving'&&<DispatchReceiving/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Transfer exceptions'&&<TransferExceptions/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Fulfillment analytics'&&<FulfillmentAnalytics/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Demand planning'&&<DemandReplenishment/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='POS demand forecast'&&<PosDemandForecast/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Forecast accuracy'&&<ForecastAccuracy/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stock availability history'&&<StockAvailabilityHistory/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stockout intelligence'&&<StockoutIntelligence/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Availability-adjusted demand'&&<AvailabilityAdjustedDemand/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Customers'&&<section className="card stack"><h2>Customer directory</h2>{field('customerPhone','Search phone')}<button onClick={async()=>{try{const x=await req('/retail/customers?phone='+encodeURIComponent(form.customerPhone||''));setData(d=>({...d,customersSearch:x}))}catch(e:any){setError(e.message)}}}>Search</button><Table rows={data.customersSearch||[]}/>{field('customerName','Customer name')}{field('customerEmail','Email')}<button onClick={()=>mutate('/retail/customers',{name:form.customerName,phone:form.customerPhone,email:form.customerEmail||undefined,consentMarketing:false})}>Add customer (no marketing consent)</button></section>}
 {identityReady&&tabs.includes(tab)&&dataReady&&tab==='Governance'&&<section className="card stack"><h2>Price approvals & branch performance</h2>{pick('priceVariant',variants(),'Variant')}{field('proposedPrice','Proposed price','number')}{field('priceReason','Reason')}<button onClick={()=>mutate('/governance/price-requests',{variantId:form.priceVariant,proposedPrice:Number(form.proposedPrice),reason:form.priceReason})}>Request price change</button><Table rows={list('/governance/price-requests').map(x=>({id:x.id,status:x.status,proposedPrice:x.proposedPrice,reason:x.reason}))}/><div className="stack">
  {list('/governance/price-requests')
   .filter(x=>x.status==='PENDING')

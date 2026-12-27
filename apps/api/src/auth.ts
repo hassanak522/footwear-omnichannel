@@ -102,6 +102,17 @@ export class JwtStrategy extends PassportStrategy(Strategy){
 export type Principal={id:string;email:string;roles:string[];locations:string[]};
 export const CurrentUser=createParamDecorator((_data:unknown,ctx:ExecutionContext):Principal=>ctx.switchToHttp().getRequest().user);
 export const Roles=(...roles:string[])=>SetMetadata('roles',roles);
+// ERP-SIM-03: an explicit, method-level opt-in for existing operational GET
+// endpoints which previously had no role metadata. Other users and all writes
+// retain their original authorization. A role-decorated endpoint cannot use
+// this opt-in to bypass its existing explicit roles.
+const RETAIL_CENTRAL_READ='walkifyRetailCentralRead';
+export const RetailCentralRead=()=>SetMetadata(RETAIL_CENTRAL_READ,true);
+function canRetailCentralRead(ctx:ExecutionContext,reflector:Reflector,user:Principal,required:string[]|undefined){
+ return isRetailCentralRoleSet(user.roles)&&user.locations.length===1&&
+  !required?.length&&ctx.switchToHttp().getRequest().method==='GET'&&
+  reflector.get<boolean>(RETAIL_CENTRAL_READ,ctx.getHandler())===true;
+}
 @Injectable()
 export class RolesGuard implements CanActivate {
  constructor(private reflector:Reflector){}
@@ -112,7 +123,7 @@ export class RolesGuard implements CanActivate {
   // ERP-SIM-01: only the explicitly provisioned exact retail profile
   // receives the union of its named, server-authorized responsibilities.
   if(user?.roles.includes(RETAIL_CENTRAL_PROFILE)){
-   if(!canRetailCentralAccess(user.roles,user.locations,required)){
+   if(!canRetailCentralAccess(user.roles,user.locations,required)&&!canRetailCentralRead(ctx,this.reflector,user,required)){
     throw new ForbiddenException('Endpoint is not authorized for the retail central account');
    }
    return true;
@@ -179,10 +190,11 @@ export class JwtAuthGuard extends AuthGuard('jwt'){
       ctx.getHandler()===AuthController.prototype.session){
     return true;
    }
-   const required=new Reflector().getAllAndOverride<string[]>(
+   const reflector=new Reflector();
+   const required=reflector.getAllAndOverride<string[]>(
     'roles',[ctx.getHandler(),ctx.getClass()]
    );
-   if(!canRetailCentralAccess(user.roles,user.locations,required)){
+   if(!canRetailCentralAccess(user.roles,user.locations,required)&&!canRetailCentralRead(ctx,reflector,user,required)){
     throw new ForbiddenException('Explicit retail central endpoint authorization required');
    }
    return true;
