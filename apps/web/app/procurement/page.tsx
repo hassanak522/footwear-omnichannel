@@ -671,7 +671,8 @@ export default function ProcurementPage(){
         ?String(r.cartonPlan.cartonCount)+' cartons / '+
          String(r.cartonPlan.loosePairs)+' loose pairs'
         :'Individual SKUs',
-       r.status,
+       r.retailApprovalDelegated&&r.status==='SUBMITTED'
+        ?'Awaiting owner approval':r.status,
        <div key={r.id} style={{display:'flex',gap:6}}>
         {r.status==='DRAFT'&&
          <button style={button} disabled={busy}
@@ -679,7 +680,7 @@ export default function ProcurementPage(){
            ()=>api('requisitions/'+r.id+'/submit',{
             expectedVersion:r.version
            }),
-           'Requisition submitted'
+           'Requisition processed. Check its current approval status.'
           )}>Submit</button>}
 
         {!r.purchaseOrderId&&
@@ -720,7 +721,8 @@ export default function ProcurementPage(){
            );
           }}>Cancel / withdraw</button>}
 
-        {session.canApprove&&
+        {session.canApprove&&r.requestedById!==session.actorId&&
+         (!r.retailApprovalDelegated||session.roles.includes('SUPER_ADMIN'))&&
          ['SUBMITTED','MANAGER_APPROVED'].includes(r.status)&&
          <button style={button} disabled={busy}
           onClick={()=>{
@@ -735,7 +737,7 @@ export default function ProcurementPage(){
       ])}/>
 
       {decision&&<div style={{...panel,marginTop:16}}>
-       <h3>Independent approval decision</h3>
+       <h3>Approval decision</h3>
 
        <CartonPlanSummary plan={requests.find(
         row=>row.id===decision.id

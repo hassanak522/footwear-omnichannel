@@ -17,6 +17,10 @@ import {Prisma} from '@prisma/client';
 import {isDeepStrictEqual} from 'node:util';
 import {randomUUID} from 'node:crypto';
 import {Db} from './db';
+import {
+ RETAIL_APPROVAL_ACTION,RETAIL_APPROVAL_MODE,
+ retailPurchaseActor,recordedRetailScope
+} from './retail-procurement-approval';
 import {procurementPlanningContext,validateProcurementProposal} from './procurement-planning';
 import {
  CARTON_PLAN_ACTION,
@@ -829,8 +833,19 @@ export class ProcurementController {
    this.db,rows.map(row=>row.id)
   );
 
+  const delegated=await this.db.auditLog.findMany({
+   where:{
+    entityType:'ProcurementRequisition',
+    entityId:{in:rows.map(row=>row.id)},
+    action:RETAIL_APPROVAL_ACTION,
+    after:{path:['mode'],equals:RETAIL_APPROVAL_MODE}
+   },select:{entityId:true}
+  });
+  const delegatedIds=new Set(delegated.map(row=>row.entityId));
+
   return rows.map(row=>({
    ...row,
+   retailApprovalDelegated:delegatedIds.has(row.id),
    cartonPlan:plans.get(row.id)??null
   }));
  }
@@ -1149,12 +1164,25 @@ export class ProcurementController {
    }
 
    const policy=await this.policy(tx);
+   // Scope the exception to the existing, explicitly assigned combined
+   // profile (or owner) and normal merchandise at a physical warehouse.
+   // Existing specialist, branch, services and non-trade paths are unchanged.
+   const delegated=req.requestedById===user.id&&
+    req.requestingLocationId===req.destinationLocationId&&
+    await retailPurchaseActor(tx,user,req.destinationLocationId,req.purpose);
+   const autoApproved=delegated&&(
+    user.roles.includes('SUPER_ADMIN')||req.estimatedTotal.lte(policy.limit)
+   );
+   const decisionReason=user.roles.includes('SUPER_ADMIN')
+    ?'Owner authorized the requisition at submission.'
+    :'System approval within the owner-configured procurement limit.';
 
    const result=await tx.procurementRequisition.update({
     where:{id},
     data:{
-     status:'SUBMITTED',
+     status:autoApproved?'APPROVED':'SUBMITTED',
      submittedAt:new Date(),
+     ...(autoApproved?{approvedAt:new Date()}:{}),
      approvalLimitSnapshot:policy.limit,
      approvalPolicyVersion:policy.version,
      version:{increment:1}
@@ -1165,6 +1193,27 @@ export class ProcurementController {
     tx,user,'PROCUREMENT_REQUISITION_SUBMITTED',
     'ProcurementRequisition',id,result
    );
+   if(delegated){
+    await audit(tx,user,RETAIL_APPROVAL_ACTION,'ProcurementRequisition',id,{
+     mode:RETAIL_APPROVAL_MODE,policyVersion:policy.version,
+     limit:policy.limit,amount:req.estimatedTotal,
+     autoApproved,ownerRequired:!autoApproved
+    });
+   }
+   if(autoApproved){
+    const approval=await tx.procurementApproval.create({
+     data:{
+      requestId:randomUUID(),requisitionId:id,approverId:user.id,
+      approvalLevel:1,decision:'APPROVE',reason:decisionReason,
+      amountSnapshot:req.estimatedTotal,policyVersion:policy.version,
+      requisitionVersion:req.version
+     }
+    });
+    await audit(tx,user,'PROCUREMENT_REQUISITION_DECISION',
+     'ProcurementRequisition',id,{
+      approval,result,authorization:'OWNER_DELEGATED_SUBMISSION'
+     });
+   }
 
    return result;
   });
@@ -1308,6 +1357,11 @@ export class ProcurementController {
     throw new ConflictException('Requisition not awaiting approval');
    }
 
+   const delegated=await recordedRetailScope(tx,id);
+   if(delegated&&!user.roles.includes('SUPER_ADMIN')){
+    throw new ForbiddenException('Owner review required: requisition exceeds the configured routine limit');
+   }
+
    const level=req.status==='SUBMITTED'?1:2;
 
    if(level===2&&!user.roles.includes('SUPER_ADMIN')){
@@ -1332,7 +1386,7 @@ export class ProcurementController {
 
    const status=decision==='REJECT'
     ?'REJECTED'
-    :level===1&&needsHQ
+    :level===1&&needsHQ&&!delegated
      ?'MANAGER_APPROVED'
      :'APPROVED';
 

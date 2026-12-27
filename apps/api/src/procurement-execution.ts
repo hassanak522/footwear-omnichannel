@@ -17,6 +17,9 @@ import {Prisma} from '@prisma/client';
 import {randomUUID} from 'node:crypto';
 import {Db} from './db';
 import {
+ retailPurchaseActor,recordedRetailScope
+} from './retail-procurement-approval';
+import {
  readCartonPlan,
  verifyFrozenCartonPlan,
  resolveCartonGroups,
@@ -853,9 +856,28 @@ export class ProcurementExecutionController{
    const snapshot=execution.commercialSnapshot as
     Record<string,unknown>;
 
+   const req=order.procurementRequisition;
+   const owner=user.roles.includes('SUPER_ADMIN');
+   const delegated=!!req&&
+    await recordedRetailScope(tx,req.id)&&
+    await retailPurchaseActor(tx,user,order.warehouseId,execution.purpose);
+   // The original approved requisition, active contract and commercial
+   // snapshot still bound the order. Any advance/rebate requires owner review.
+   const routineAuthorization=delegated&&!!req&&
+    req.destinationLocationId===order.warehouseId&&
+    execution.approvedTotal.eq(req.estimatedTotal)&&
+    (owner||(
+     execution.advancePercentage.eq(0)&&execution.rebatePercentage.eq(0)&&
+     (req.supplierId===order.supplierId||
+      (req.supplierId===null&&req.approvalLimitSnapshot!==null&&
+       req.estimatedTotal.lte(req.approvalLimitSnapshot)))
+    ));
+   if(delegated&&!owner&&!routineAuthorization){
+    throw new ForbiddenException('Owner approval required for changed or exceptional commercial terms');
+   }
    if(
-    snapshot.createdById===user.id||
-    order.procurementRequisition?.requestedById===user.id
+    (snapshot.createdById===user.id||req?.requestedById===user.id)&&
+    !routineAuthorization
    ){
     throw new ForbiddenException(
      'Independent purchase order approval required'
@@ -911,7 +933,8 @@ export class ProcurementExecutionController{
 
    await audit(
     tx,user,'PROCUREMENT_ORDER_APPROVED',
-    order.id,{reason:explanation,version:updated.version}
+    order.id,{reason:explanation,version:updated.version,
+     ...(routineAuthorization?{authorization:'APPROVED_REQUISITION_REUSED'}:{})}
    );
 
    return updated;
@@ -1318,7 +1341,7 @@ export class ProcurementExecutionController{
 
    await lock(tx,'procurement-receipt:'+uuid(id));
 
-   const {receipt}=await this.receipt(tx,id,user);
+   const {receipt,order}=await this.receipt(tx,id,user);
 
    await lock(tx,'procurement-quality-request:'+requestId);
 
@@ -1351,18 +1374,30 @@ export class ProcurementExecutionController{
     );
    }
 
-   if(receipt.createdById===user.id){
-    throw new ForbiddenException(
-     'Independent quality inspection required'
-    );
-   }
-
    const line=receipt.lines.find(
     l=>l.id===receiptLineId
    );
 
    if(!line){
     throw new BadRequestException('Invalid receipt line');
+   }
+
+   const cleanReceipt=receipt.lines.length>0&&
+    order.lines.every(ordered=>{
+     const remaining=ordered.orderedQty-ordered.receivedQty;
+     return remaining===0||receipt.lines.some(r=>
+      r.orderLineId===ordered.id&&r.deliveredQty===remaining);
+    })&&receipt.lines.every(r=>
+     r.deliveredQty===r.orderLine.orderedQty-r.orderLine.receivedQty
+    );
+   const delegatedInspection=receipt.createdById===user.id&&
+    cleanReceipt&&acceptedQty===line.deliveredQty&&
+    rejectedQty===0&&quarantinedQty===0&&
+    await retailPurchaseActor(tx,user,order.warehouseId,order.execution.purpose);
+   if(receipt.createdById===user.id&&!delegatedInspection){
+    throw new ForbiddenException(
+     'Independent quality inspection required for shortages, damage or other exceptions'
+    );
    }
 
    if(receipt.qualityReviews.some(
@@ -1422,7 +1457,9 @@ export class ProcurementExecutionController{
 
    await audit(
     tx,user,'PROCUREMENT_QUALITY_REVIEW',
-    receipt.id,review
+    receipt.id,delegatedInspection
+     ?{...review,authorization:'ROUTINE_PHYSICAL_INSPECTION'}
+     :review
    );
 
    return review;
@@ -1574,9 +1611,19 @@ export class ProcurementExecutionController{
     );
    }
 
-   if(receipt.createdById===user.id){
+   const delegatedPosting=receipt.createdById===user.id&&
+    receipt.lines.length>0&&
+    order.lines.every(ordered=>{
+     const remaining=ordered.orderedQty-ordered.receivedQty;
+     return remaining===0||receipt.lines.some(r=>
+      r.orderLineId===ordered.id&&r.deliveredQty===remaining);
+    })&&receipt.lines.every(r=>
+     r.deliveredQty===r.orderLine.orderedQty-r.orderLine.receivedQty&&
+     r.acceptedQty===r.deliveredQty&&r.rejectedQty===0&&r.quarantinedQty===0
+    )&&await retailPurchaseActor(tx,user,order.warehouseId,order.execution.purpose);
+   if(receipt.createdById===user.id&&!delegatedPosting){
     throw new ForbiddenException(
-     'Independent receipt posting required'
+     'Independent receipt posting required for shortages, damage or other exceptions'
     );
    }
 
@@ -1886,6 +1933,7 @@ export class ProcurementExecutionController{
      inventoryValue:inventoryValue.toFixed(2),
      destinationChannel:order.execution.destinationChannel,
      orderComplete:complete,
+     ...(delegatedPosting?{authorization:'ROUTINE_PHYSICAL_POSTING'}:{}),
      accountingPosted:false
     }
    );
@@ -2539,11 +2587,7 @@ export class ProcurementExecutionController{
     return prior;
    }
 
-   if(invoice.createdById===user.id){
-    throw new ForbiddenException(
-     'Independent invoice matching required'
-    );
-   }
+   const ownInvoice=invoice.createdById===user.id;
 
    if(
     !['MATCH_PENDING','EXCEPTION'].includes(invoice.status)||
@@ -2755,6 +2799,15 @@ export class ProcurementExecutionController{
          ?'RECEIPT_INCOMPLETE'
          :'AMOUNT_MISMATCH';
 
+   const delegatedMatch=ownInvoice&&result==='MATCHED'&&
+    !requiresTaxReview&&!requiresDiscountReview&&
+    await retailPurchaseActor(tx,user,order.warehouseId,order.execution.purpose);
+   if(ownInvoice&&!delegatedMatch){
+    throw new ForbiddenException(
+     'Independent invoice matching required for quantity, price, tax, discount or receipt exceptions'
+    );
+   }
+
    const match=await tx.procurementInvoiceMatch.create({
     data:{
      requestId,
@@ -2777,6 +2830,7 @@ export class ProcurementExecutionController{
       priceMismatch,
       receiptIncomplete,
       amountMismatch,
+      ...(delegatedMatch?{authorization:'EXACT_SYSTEM_MATCH'}:{}),
       financialAuthorization:false,
       paymentAuthorized:false
      })
