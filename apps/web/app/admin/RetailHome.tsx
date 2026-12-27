@@ -18,6 +18,7 @@ type Role=NonNullable<ReturnType<typeof retailRole>>;
 type Task=[string,string,string];
 const tasks:Record<Role,Task[]>={
  owner:[
+  ['Owner approvals','Owner approvals','Review requests and decide exceptions'],
   ['Overview','Business overview','Review sales and performance'],
   ['Attention','Operational priorities','Check stock, shifts and transfers'],
   ['Stock','Stock by location','Compare inventory across locations'],

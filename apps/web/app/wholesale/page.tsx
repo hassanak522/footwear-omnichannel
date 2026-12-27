@@ -2455,7 +2455,10 @@ export default function WholesalePage(){
    setSession(s);
    if(s.roles?.some((role:string)=>['SUPER_ADMIN','RETAIL_CENTRAL_OPERATOR'].includes(role))){
     const collect=s.roles.includes('RETAIL_CENTRAL_OPERATOR')&&window.location.hash==='#collections';
-    setTab(collect?'Invoices':'Orders');
+    const ownerTabs:Record<string,string>={'#owner-credit':'Customers','#owner-pricing':'Pricing',
+     '#owner-payments':'Payment verification','#owner-returns':'Returns'};
+    const destination=s.roles.includes('SUPER_ADMIN')?ownerTabs[window.location.hash]:undefined;
+    setTab(destination||(collect?'Invoices':'Orders'));
     if(collect)void run(loadInvoices);
     setDirect(s.fulfillmentEnabled===true);
    }
