@@ -72,7 +72,7 @@ const roleLabel=(role:string)=>
 export function scopedTabsFor(roles:string[]){
 
  if(roles.includes('WAREHOUSE_MANAGER')){
-  return WAREHOUSE_TABS;
+  return roles.includes('RETAIL_CENTRAL_OPERATOR')?['Catalog',...WAREHOUSE_TABS]:WAREHOUSE_TABS;
  }
 
  if(roles.includes('BRANCH_MANAGER')){
@@ -567,7 +567,7 @@ export function ScopedPortalSidebar({
 
   <div className="wf-u4-sidebar-heading">
    <strong>My workspaces</strong>
-   <small>{roles.map(roleLabel).join(' / ')}</small>
+   <small>{roles.includes('RETAIL_CENTRAL_OPERATOR')?'Central Operations & Accounts':roles.map(roleLabel).join(' / ')}</small>
   </div>
 
   <button type="button"

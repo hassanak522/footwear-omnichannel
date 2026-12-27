@@ -36,6 +36,7 @@ import {
 } from 'class-validator';
 
 import { Db } from './db';
+import { RETAIL_CENTRAL_PROFILE } from './retail-staff-profile';
 
 import {
  parseWholesalePacking,
@@ -267,6 +268,7 @@ export class WholesaleController {
    canManage:user.roles.some(
     role=>MANAGER_ROLES.includes(role)
    ),
+   canManageCommercialTerms:!user.roles.includes(RETAIL_CENTRAL_PROFILE)&&user.roles.some(role=>MANAGER_ROLES.includes(role)),
    currency:'PKR',
    fulfillmentEnabled:runtimeSetting('R12_WHOLESALE_CHANNEL_EXECUTION_ENABLED')==='true'
   };
@@ -376,6 +378,9 @@ export class WholesaleController {
  ){
   uuid(id);
 
+  if(user.roles.includes(RETAIL_CENTRAL_PROFILE)){
+   throw new ForbiddenException('Owner authorization required to change customer credit terms');
+  }
   const limit=money(dto.creditLimit,true);
   const reason=dto.reason.trim();
 
@@ -656,6 +661,9 @@ export class WholesaleController {
   @Body() dto:PriceDto,
   @CurrentUser() user:Principal
  ){
+  if(user.roles.includes(RETAIL_CENTRAL_PROFILE)){
+   throw new ForbiddenException('Owner authorization required to change wholesale price tiers');
+  }
   const price=money(dto.unitPrice);
 
   return this.db.$transaction(async tx=>{

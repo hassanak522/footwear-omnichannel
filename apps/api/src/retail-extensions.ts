@@ -5,6 +5,7 @@ import { IsEmail, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUUID, Min, MinLen
 import * as bcrypt from 'bcryptjs';
 import { Db } from './db';
 import { CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard, assertLocation } from './auth';
+import { RETAIL_CENTRAL_PROFILE, RETAIL_CENTRAL_COMPONENTS, isRetailCentralRoleSet } from './retail-staff-profile';
 // R10_3D35_MANAGED_PASSWORD_POLICY
 function validateManagedPassword(password:string){
  if(typeof password!=='string' ||
@@ -125,7 +126,8 @@ class CreateManagedStaffDto {
    'HR_MANAGER',
    'HR_OFFICER',
    'PAYROLL_MANAGER',
-   'PAYROLL_OFFICER'
+   'PAYROLL_OFFICER',
+   RETAIL_CENTRAL_PROFILE
  ]) role!:string;
  @IsUUID() locationId!:string;
 }
@@ -146,7 +148,8 @@ class UpdateManagedStaffDto {
    'HR_MANAGER',
    'HR_OFFICER',
    'PAYROLL_MANAGER',
-   'PAYROLL_OFFICER'
+   'PAYROLL_OFFICER',
+   RETAIL_CENTRAL_PROFILE
  ]) role?:string;
  @IsOptional() @IsUUID() locationId?:string;
  @IsOptional() @IsIn(['ACTIVE','DISABLED']) status?:'ACTIVE'|'DISABLED';
@@ -200,7 +203,27 @@ export class StaffManagementController {
   ].includes(role);
  }
 
- private async validateAssignment(
+ // Component role validation is unchanged. The composite uses
+ // one physical warehouse, never a branch/online location.
+ private async validateAssignments(role:string,locationId:string){
+  if(role!==RETAIL_CENTRAL_PROFILE){
+   return [await this.validateSingleAssignment(role,locationId)];
+  }
+  const location=await this.db.location.findUnique({where:{id:locationId}});
+  if(!location||!location.active||location.type!=='WAREHOUSE'){
+   throw new BadRequestException('Central operations & accounts requires an active warehouse');
+  }
+  const components=await Promise.all(
+   RETAIL_CENTRAL_COMPONENTS.map(code=>this.validateSingleAssignment(code,locationId))
+  );
+  const marker=await this.db.role.upsert({
+   where:{code:RETAIL_CENTRAL_PROFILE},update:{},
+   create:{code:RETAIL_CENTRAL_PROFILE,name:'Central Operations & Accounts'}
+  });
+  return [...components,marker];
+ }
+
+ private async validateSingleAssignment(
   role:string,
   locationId:string
  ){
@@ -304,9 +327,7 @@ private readonly select={
    throw new BadRequestException('Invalid staff name');
   }
 
-  const role=await this.validateAssignment(
-   dto.role,dto.locationId
-  );
+  const assignedRoles=await this.validateAssignments(dto.role,dto.locationId);
 
   const exists=await this.db.user.findUnique({
    where:{email}
@@ -325,7 +346,7 @@ private readonly select={
      email,
      name,
      passwordHash,
-     roles:{create:{roleId:role.id}},
+     roles:{create:assignedRoles.map(role=>({roleId:role.id}))},
      locations:{create:{locationId:dto.locationId}}
     },
     select:this.select
@@ -341,6 +362,7 @@ private readonly select={
       email,
       name,
       role:dto.role,
+      roles:assignedRoles.map(role=>role.code),
       locationId:dto.locationId
      }
     }
@@ -374,16 +396,27 @@ private readonly select={
    );
   }
 
+  const existingCodes=existing.roles.map(r=>r.role.code);
+  const existingCentral=isRetailCentralRoleSet(existingCodes);
+  if(existingCodes.includes(RETAIL_CENTRAL_PROFILE)&&
+     (!existingCentral||existing.locations.length!==1)){
+   throw new ConflictException('Invalid central account assignment requires privileged repair');
+  }
   if(
    (dto.role!==undefined || dto.locationId!==undefined) &&
-   (existing.roles.length!==1 || existing.locations.length!==1)
+   ((!existingCentral&&existing.roles.length!==1) || existing.locations.length!==1)
   ){
    throw new ConflictException(
     'Multi-assignment accounts require dedicated access management'
    );
   }
+  if(dto.role===RETAIL_CENTRAL_PROFILE&&!existingCentral&&
+     (existingCodes.length!==1||!this.allowedRoles.includes(existingCodes[0])||
+      ['HR_MANAGER','HR_OFFICER','PAYROLL_MANAGER','PAYROLL_OFFICER'].includes(existingCodes[0]))){
+   throw new ConflictException('Create a separate central operations account instead of converting specialist/employee access');
+  }
 
-  const currentRole=existing.roles[0]?.role.code;
+  const currentRole=existingCentral?RETAIL_CENTRAL_PROFILE:existing.roles[0]?.role.code;
   const currentLocation=existing.locations[0]?.locationId;
 
   const role=dto.role||currentRole;
@@ -393,7 +426,7 @@ private readonly select={
    throw new BadRequestException('Role and location required');
   }
 
-  const dbRole=await this.validateAssignment(role,locationId);
+  const assignedRoles=await this.validateAssignments(role,locationId);
 
   const email=dto.email===undefined
    ? existing.email
@@ -450,8 +483,8 @@ private readonly select={
     await tx.userRole.deleteMany({where:{userId:id}});
     await tx.userLocation.deleteMany({where:{userId:id}});
 
-    await tx.userRole.create({
-     data:{userId:id,roleId:dbRole.id}
+    await tx.userRole.createMany({
+     data:assignedRoles.map(dbRole=>({userId:id,roleId:dbRole.id}))
     });
 
     await tx.userLocation.create({
@@ -477,6 +510,7 @@ private readonly select={
       name,
       status:dto.status||existing.status,
       role,
+      roles:assignedRoles.map(dbRole=>dbRole.code),
       locationId
      }
     }

@@ -2456,6 +2456,7 @@ export default function WholesalePage(){
  },[]);
 
  const canManage=session?.canManage===true;
+ const canManageCommercialTerms=canManage&&session?.canManageCommercialTerms!==false&&!session?.roles?.includes('RETAIL_CENTRAL_OPERATOR');
 
  const canFinance=session?.roles?.some(
   (r:string)=>[
@@ -2867,7 +2868,7 @@ export default function WholesalePage(){
     </section>
 </details>
 
-    {canManage&&<details className="wf-r21b-action"><summary>Authorize customer credit terms</summary>
+    {canManageCommercialTerms&&<details className="wf-r21b-action"><summary>Authorize customer credit terms</summary>
 <section data-wf-u2-panel="true" style={panel}>
      <h2>Credit authorization</h2>
      <div style={grid}>
@@ -2933,7 +2934,7 @@ export default function WholesalePage(){
 
    {tab==='Pricing'&&<section data-wf-u2-panel="true" style={panel}>
     <h2>Wholesale pricing tiers</h2>
-    {canManage?<>
+    {canManageCommercialTerms?<>
 
      <div style={grid}>
       <Field label="SKU">{variantSelect}</Field>
@@ -2955,7 +2956,7 @@ export default function WholesalePage(){
       Save price tier
      </button>
 
-    </>:<p>Manager authorization required.</p>}
+    </>:<p>{session?.roles?.includes('RETAIL_CENTRAL_OPERATOR')?'Owner authorization required to change price tiers.':'Manager authorization required.'}</p>}
    </section>}
 
    {tab==='Orders'&&<>

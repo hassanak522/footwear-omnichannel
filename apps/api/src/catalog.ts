@@ -4,7 +4,8 @@ import { Type } from 'class-transformer';
 import { Db } from './db';
 import { Prisma } from '@prisma/client';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { JwtAuthGuard, RolesGuard, Roles, CurrentUser, Principal } from './auth';
+import { JwtAuthGuard, RolesGuard, Roles, CurrentUser, Principal, RetailCentralRead } from './auth';
+import { RETAIL_CENTRAL_PROFILE } from './retail-staff-profile';
 const CATALOG_ITEM_CLASSES=[
  'FOOTWEAR',
  'ACCESSORY',
@@ -140,8 +141,8 @@ export class CatalogController {
   return value;
  }
  constructor(private db:Db){}
- @Post('categories') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER') createCategory(@Body() dto:CategoryDto){return this.db.category.create({data:dto});}
- @Get('categories') categories(){return this.db.category.findMany({orderBy:{name:'asc'}});}
+ @Post('categories') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER',RETAIL_CENTRAL_PROFILE) createCategory(@Body() dto:CategoryDto){return this.db.category.create({data:dto});}
+ @Get('categories') @RetailCentralRead() categories(){return this.db.category.findMany({orderBy:{name:'asc'}});}
  // R12_CATALOG_TRADE_SCOPE
 
  private retailCatalogAccount(user:Principal):boolean{
@@ -151,6 +152,7 @@ export class CatalogController {
  }
 
  @Get('products')
+ @RetailCentralRead()
  async products(@CurrentUser() user:Principal){
 
   const retail=this.retailCatalogAccount(user);
@@ -176,6 +178,7 @@ export class CatalogController {
   return retail?products.map(p=>({...p,variants:p.variants.map(v=>({...v,cost:null}))})):products;
  }
  @Get('products/:id')
+ @RetailCentralRead()
  async product(
   @Param('id') id:string,
   @CurrentUser() user:Principal
@@ -210,7 +213,7 @@ export class CatalogController {
   return retail?{...product,variants:product.variants.map(v=>({...v,cost:null}))}:product;
  }
  @Post('products')
- @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER')
+ @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER',RETAIL_CENTRAL_PROFILE)
  createProduct(
   @Body() dto:ProductDto,
   @CurrentUser() user:Principal
@@ -219,6 +222,7 @@ export class CatalogController {
   if(
    dto.enterpriseItemClass&&
    dto.enterpriseItemClass!=='FOOTWEAR'&&
+   !(user.roles.includes(RETAIL_CENTRAL_PROFILE)&&dto.enterpriseItemClass==='ACCESSORY')&&
    !user.roles.includes('SUPER_ADMIN')
   ){
    throw new BadRequestException(
@@ -230,7 +234,7 @@ export class CatalogController {
    data:dto
   });
  }
- @Post('variants') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER')
+ @Post('variants') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER',RETAIL_CENTRAL_PROFILE)
  async createVariant(@Body() dto:VariantDto,@CurrentUser() user:Principal){
   const {productId,...row}=dto;
   const result=await this.createBulkVariants({productId,variants:[row]},user);
@@ -239,7 +243,7 @@ export class CatalogController {
  }
 
  @Post('variants/bulk')
- @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER')
+ @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER',RETAIL_CENTRAL_PROFILE)
  async createBulkVariants(
   @Body() dto:BulkVariantDto,
   @CurrentUser() user:Principal
@@ -304,9 +308,12 @@ export class CatalogController {
 
     const product=await tx.product.findUnique({
      where:{id:dto.productId},
-     select:{id:true,active:true}
+     select:{id:true,active:true,enterpriseItemClass:true}
     });
 
+    if(user.roles.includes(RETAIL_CENTRAL_PROFILE)&&product&&!['FOOTWEAR','ACCESSORY'].includes(product.enterpriseItemClass)){
+     throw new BadRequestException('Central operations can create footwear and accessory SKUs only');
+    }
     if(!product?.active){
      throw new BadRequestException(
       'An active product is required'

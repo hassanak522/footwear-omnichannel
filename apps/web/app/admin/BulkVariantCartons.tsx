@@ -34,6 +34,7 @@ type Props={
  products:Product[];
  initialProductId:string;
  initialMode:BulkMode;
+ entryOnly?:boolean;
  busy:boolean;
  onBusy:(value:boolean)=>void;
  onClose:()=>void;
@@ -1468,7 +1469,7 @@ export default function BulkVariantCartons(props:Props){
  );
 
  const [mode,setMode]=useState<BulkMode>(
-  props.initialMode
+  props.entryOnly?'variants':props.initialMode
  );
 
  const product=props.products.find(
@@ -1518,7 +1519,7 @@ export default function BulkVariantCartons(props:Props){
     ['variants','Create multiple variants'],
     ['pricing','Bulk price and cost editing'],
     ['cartons','Carton configurations']
-   ] as Array<[BulkMode,string]>).map(([value,label])=>
+   ] as Array<[BulkMode,string]>).filter(([value])=>!props.entryOnly||value==='variants').map(([value,label])=>
     <button type="button" key={value}
      disabled={props.busy}
      className={mode===value?'':'secondary'}
@@ -1545,7 +1546,7 @@ export default function BulkVariantCartons(props:Props){
     onChanged={props.onChanged}/>
   }
 
-  {product&&mode==='pricing'&&
+  {!props.entryOnly&&product&&mode==='pricing'&&
    <BulkPricing
     key={product.id}
     product={product}
@@ -1555,7 +1556,7 @@ export default function BulkVariantCartons(props:Props){
     onChanged={props.onChanged}/>
   }
 
-  {product&&mode==='cartons'&&
+  {!props.entryOnly&&product&&mode==='cartons'&&
    <CartonBuilder
     key={product.id}
     product={product}

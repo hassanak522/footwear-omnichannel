@@ -8,7 +8,7 @@ import {
  inventoryPosition,
  enrichRetailBalances
 } from './retail-availability';
-import { assertLocation, CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard } from './auth';
+import { assertLocation, CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard, RetailCentralRead } from './auth';
 import { isDeepStrictEqual } from 'node:util';
 class AdjustDto { @IsOptional() @IsUUID() valuationAuthorizationId?:string; @IsUUID() locationId!:string; @IsUUID() variantId!:string; @IsInt() delta!:number; @IsString() @MinLength(8) idempotencyKey!:string; @IsString() @MinLength(3) reason!:string; }
 class ReserveDto { @IsUUID() locationId!:string; @IsUUID() variantId!:string; @IsInt() @Min(1) quantity!:number; @IsEnum(ReservationPurpose) purpose!:ReservationPurpose; @IsString() @MinLength(3) referenceId!:string; @IsString() @MinLength(8) idempotencyKey!:string; }
@@ -363,8 +363,9 @@ export class InventoryController {
        u.locations.includes(location.id)
    }));
  }
-@Get('locations') locations(@CurrentUser() u:Principal){return this.db.location.findMany({where:u.roles.includes('SUPER_ADMIN')?{}:{id:{in:u.locations}}});}
+@Get('locations') @RetailCentralRead() locations(@CurrentUser() u:Principal){return this.db.location.findMany({where:u.roles.includes('SUPER_ADMIN')?{}:{id:{in:u.locations}}});}
  @Get('balances')
+ @RetailCentralRead()
  async balances(
   @CurrentUser() u:Principal,
   @Query('locationId') locationId?:string

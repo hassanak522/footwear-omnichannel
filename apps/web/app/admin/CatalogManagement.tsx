@@ -138,8 +138,8 @@ async function api(path:string,method='GET',body?:unknown){
 }
 
 export default function CatalogManagement({
-  recordFocus,onClearFocus
- }:FocusProps){
+  recordFocus,onClearFocus,entryOnly=false
+ }:FocusProps&{entryOnly?:boolean}){
  const [newCategory,setNewCategory]=useState({name:'',slug:''});
  const [newProduct,setNewProduct]=useState({
   title:'',slug:'',categoryId:'',description:'',enterpriseItemClass:'FOOTWEAR'
@@ -490,7 +490,7 @@ export default function CatalogManagement({
     Create multiple variants
    </button>
 
-   <button type="button" className="secondary"
+   {!entryOnly&&<><button type="button" className="secondary"
     disabled={busy}
     onClick={()=>setBulkPanel({
      productId:'',
@@ -506,7 +506,7 @@ export default function CatalogManagement({
      mode:'cartons'
     })}>
     Carton configurations
-   </button>
+   </button></>}
   </div>
 
      <label>Item classification filter <select value={classFilter} onChange={e=>setClassFilter(e.target.value)}><option value="">All classifications</option>{itemClasses.map(c=><option key={c} value={c}>{c.replaceAll('_',' ')}</option>)}</select></label>
@@ -515,6 +515,7 @@ export default function CatalogManagement({
        products={bulkPanel.mode==='pricing'?products:products.filter(p=>tradeItem(p.enterpriseItemClass))}
    initialProductId={bulkPanel.productId}
    initialMode={bulkPanel.mode}
+   entryOnly={entryOnly}
    busy={busy}
    onBusy={setBusy}
    onClose={()=>setBulkPanel(null)}
@@ -553,7 +554,7 @@ export default function CatalogManagement({
     <h3>2. Add product</h3>
      <label>Item classification<select value={newProduct.enterpriseItemClass}
       onChange={e=>setNewProduct({...newProduct,enterpriseItemClass:e.target.value})}>
-      {itemClasses.map(c=><option key={c} value={c}>{c.replaceAll('_',' ')}</option>)}
+      {itemClasses.filter(c=>!entryOnly||tradeItem(c)).map(c=><option key={c} value={c}>{c.replaceAll('_',' ')}</option>)}
      </select></label>
     <label>Product title<input required minLength={2}
      value={newProduct.title}
@@ -577,7 +578,7 @@ export default function CatalogManagement({
     <label>Product<select required value={newVariant.productId}
      onChange={e=>setNewVariant({...newVariant,productId:e.target.value,size:'',color:'',price:''})}>
      <option value="">Select product</option>
-     {products.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}
+     {products.filter(p=>!entryOnly||(p.active&&tradeItem(p.enterpriseItemClass))).map(p=><option key={p.id} value={p.id}>{p.title}</option>)}
     </select></label>
     {(['sku','barcode','size','color','price','cost'] as const).filter(k=>isTradeVariant||k!=='price').map(k=>
       <label key={k}>{!isTradeVariant&&k==='size'?'Specification (optional)':!isTradeVariant&&k==='color'?'Finish / type (optional)':k.toUpperCase()}
@@ -681,7 +682,7 @@ export default function CatalogManagement({
      Add variants
     </button>
 
-    <button type="button" className="secondary"
+    {!entryOnly&&<><button type="button" className="secondary"
      disabled={busy||!p.active}
      onClick={()=>setBulkPanel({
       productId:p.id,
@@ -703,7 +704,7 @@ export default function CatalogManagement({
     <button className="secondary" disabled={busy}
      onClick={()=>toggleProduct(p)}>
      {p.active?'Deactivate':'Activate'}
-    </button>
+    </button></>}
    </div>
    <div className="wf30b-product-meta">
      <span>{p.slug}</span>
@@ -763,12 +764,12 @@ export default function CatalogManagement({
            );
           }}/>
 
-         <button type="button"
+         {!entryOnly&&<button type="button"
           className="secondary"
           disabled={busy}
           onClick={()=>startVariant(v)}>
           Edit
-         </button>
+         </button>}
 
          <button type="button"
           className="secondary"
@@ -788,7 +789,7 @@ export default function CatalogManagement({
    </details>
   </article>)}
 
-  {editingProduct&&<form className="card stack"
+  {!entryOnly&&editingProduct&&<form className="card stack"
    onSubmit={e=>{e.preventDefault();void saveProduct();}}>
    <h3>Edit product</h3>
    <label>Title<input required minLength={2}
@@ -815,7 +816,7 @@ export default function CatalogManagement({
    </div>
   </form>}
 
-  {editingVariant&&<form className="card stack"
+  {!entryOnly&&editingVariant&&<form className="card stack"
    onSubmit={e=>{e.preventDefault();void saveVariant();}}>
    <h3>Edit variant</h3>
    {(['sku','barcode','size','color','price','cost'] as const)
