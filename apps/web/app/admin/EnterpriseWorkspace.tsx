@@ -17,6 +17,7 @@ import {
  tabEntry
 } from './EnterpriseNavigationModel';
 import type {Entry} from './EnterpriseNavigationModel';
+import {HOME,retailRole,dailyEntries,DailyMenu,RetailHome} from './RetailHome';
 import {useScopedNavigation} from './ScopedWorkspaceNavigation';
 import CompactWorkspaceNavigation from './CompactWorkspaceNavigation';
 import {WorkspaceContext} from './WorkflowNavigation';
@@ -29,6 +30,7 @@ import type {SearchRecord} from './EnterpriseProductivity';
 
 type Props={
  tabs:string[];
+ attention?:Record<string,unknown>;
  records:SearchRecord[];
  tab:string;
  roles:string[];
@@ -47,11 +49,13 @@ type Props={
 };
 
 export default function EnterpriseWorkspace({
- tabs,tab,roles,ready,busy,workspace,records,
+ tabs,tab,roles,ready,busy,workspace,records,attention,
  onNavigate,onRecordFocus,onRefresh,onLogout,children,
  canRefresh=true,onLoadSearchRecords,searchRecordsBusy=false,searchRecordsError=''
 }:Props){
 
+ const role=ready&&tabs.includes(HOME)?retailRole(roles):null;
+ const [all,setAll]=useState(false);
  const [collapsed,setCollapsed]=useState(false);
  const restoredWorkspace=useRef('');
 
@@ -89,6 +93,7 @@ export default function EnterpriseWorkspace({
     return;
    }
 
+   if(role)return;
    const previous=sessionStorage.getItem(preferenceKey);
 
    if(previous&&tabs.includes(previous)){
@@ -314,7 +319,7 @@ export default function EnterpriseWorkspace({
    )
   );
 
-  const remaining=tabs.filter(name=>!assigned.has(name));
+  const remaining=tabs.filter(name=>name!==HOME&&!assigned.has(name));
 
   if(remaining.length){
 
@@ -340,6 +345,18 @@ export default function EnterpriseWorkspace({
  },[ready,tabs.join('|'),isHQ,isStaff,scoped.groups]);
 
 
+ const items=role?dailyEntries(role,groups):[];
+ const showFull=!role||all;
+ function openAll(){
+  setAll(true);setCollapsed(false);
+  if(window.matchMedia('(max-width: 900px)').matches)setMobileOpen(true);
+  requestAnimationFrame(()=>document.querySelector('.wf-navigation')?.scrollTo({top:0}));
+ }
+ useEffect(()=>{
+  if(!role)return;
+  if(tab===HOME)setAll(false);
+  else if(!items.some(item=>item.entry.tab===tab))setAll(true);
+ },[tab,role]);
  const [r30Pinned,setR30Pinned]=useState<string[]>([]);
  const [r30Recent,setR30Recent]=useState<string[]>([]);
  const [r30Owner,setR30Owner]=useState('');
@@ -386,7 +403,7 @@ export default function EnterpriseWorkspace({
   if(
    !ready||
    r30Owner!==r30Key||
-   !tab||
+   !tab||tab===HOME||
    !tabs.includes(tab)
   )return;
 
@@ -540,6 +557,7 @@ export default function EnterpriseWorkspace({
   setQuery('');
 
   if(entry.tab&&tabs.includes(entry.tab)){
+   if(entry.tab===HOME)setAll(false);
 
    try{
     sessionStorage.setItem(preferenceKey,entry.tab);
@@ -683,12 +701,14 @@ export default function EnterpriseWorkspace({
    </div>
 
    <div className="wf-sidebar-caption">
-    BUSINESS WORKSPACES
+    {role&&!all?'DAILY WORK':'BUSINESS WORKSPACES'}
    </div>
 
    <nav className="wf-navigation">
 
-    {!collapsed&&ready&&r30Owner===r30Key&&
+    {role&&<DailyMenu items={items} go={navigate} tab={tab} all={all} collapsed={collapsed}
+      close={()=>setMobileOpen(false)} toggle={()=>{setCollapsed(false);setAll(value=>!value);}}/>}
+    {showFull&&!collapsed&&ready&&r30Owner===r30Key&&
      (r30VisiblePins.length>0||
       r30VisibleRecent.length>0)&&
 
@@ -721,7 +741,7 @@ export default function EnterpriseWorkspace({
      </div>
     }
 
-    {groups.map(group=>{
+    {showFull&&groups.map(group=>{
 
      const open=expanded.includes(group.id);
      const active=activeGroup?.id===group.id;
@@ -1194,7 +1214,7 @@ export default function EnterpriseWorkspace({
 
      <div>
 
-      <h1>{activeEntry?.label||workspace}</h1>
+      <h1>{role&&tab===HOME?(role==='owner'?'Owner dashboard':HOME):activeEntry?.label||workspace}</h1>
 
       {!isHQ&&<p>{workspace}</p>}
 
@@ -1202,6 +1222,7 @@ export default function EnterpriseWorkspace({
 
      <div className="wf-r30-heading-actions">
 
+      {role&&tab!==HOME&&<button type="button" className="wf-r30-pin" onClick={()=>navigate({tab:HOME,label:HOME})}>Daily tasks</button>}
       {ready&&activeEntry?.tab&&
        tabs.includes(tab)&&
        r30Owner===r30Key&&
@@ -1255,7 +1276,9 @@ export default function EnterpriseWorkspace({
     :
 
      <div className="wf-module-content">
-      {activeGroup&&(isHQ||!scoped.pending)&&<WorkspaceContext group={activeGroup} activeKey={tab} onTab={navigate}/>}
+      {role&&tab===HOME&&<RetailHome items={items} role={role} go={navigate}
+       attention={attention} pending={isHQ?busy:scoped.pending} showAll={openAll}/>}
+      {showFull&&activeGroup&&(isHQ||!scoped.pending)&&<WorkspaceContext group={activeGroup} activeKey={tab} onTab={navigate}/>}
 
       {busy&&
        <div className="wf-refresh-progress" role="status">

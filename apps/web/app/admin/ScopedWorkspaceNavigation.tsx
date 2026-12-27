@@ -2,6 +2,7 @@
 
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
+import {HOME,retailRole} from './RetailHome';
 import {PortalWorkspaceContext} from './WorkflowNavigation';
 
 import {
@@ -567,7 +568,9 @@ export function ScopedPortalSidebar({
 
   <div className="wf-u4-sidebar-heading">
    <strong>My workspaces</strong>
-   <small>{roles.map(roleLabel).join(' / ')}</small>
+   <small>{retailRole(roles)==='central'?'Central Operations & Accounts':
+    retailRole(roles)==='branch'?'Branch Manager / Cashier':roles.map(roleLabel).join(' / ')}</small>
+   {retailRole(roles)&&<Link href={workspaceHref(HOME)} className="wf-u4-link" prefetch={false}>Daily tasks</Link>}
   </div>
 
   <button type="button"
