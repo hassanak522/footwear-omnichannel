@@ -103,6 +103,7 @@ function amount(value:string){
 }
 
 function financeRead(user:Principal){
+ if(user.roles.includes('RETAIL_CENTRAL_OPERATOR'))return false;
  return user.roles.some(role=>
   FINANCE.includes(role)
  );

@@ -4,7 +4,7 @@ import {readRegisterPages} from '../register-pages';
 
 import {WorkflowTabs} from '../admin/WorkflowNavigation';
 
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import PortalSignIn from '../PortalSignIn';
 import OperationalTable from '../admin/OperationalTable';
 
@@ -70,11 +70,11 @@ async function api(path:string,body?:unknown){
  const result=await response.json().catch(()=>null);
 
  if(!response.ok){
-  throw new Error(
+  throw Object.assign(new Error(
    Array.isArray(result?.message)
     ?result.message.join('; ')
     :result?.message??`Request failed (${response.status})`
-  );
+  ),{status:response.status});
  }
 
  return result;
@@ -1311,9 +1311,7 @@ function WholesaleReturnsWorkspace({
   <h2>Wholesale returns and credit notes</h2>
 
   <p style={{color:'#64748b'}}>
-   Request returns against original invoice quantities,
-   obtain independent approval, receive and inspect goods,
-   and post eligible commercial credit notes.
+   {canFinance?'Review return requests independently. Post eligible credit notes after physical receipt.':'Request a return against its original invoice. After independent approval, record actual quantities and condition. The owner or finance manager posts the credit note.'}
   </p>
 
   {!enabled&&<p style={{
@@ -2357,7 +2355,12 @@ export default function WholesalePage(){
  const [validityDays,setValidityDays]=useState('14');
 
  const [selectedOrder,setSelectedOrder]=useState<Row|null>(null);
- const [terms,setTerms]=useState('CREDIT');
+ const [terms,setTerms]=useState('IMMEDIATE');
+ const [direct,setDirect]=useState(false);
+ const [customerSearch,setCustomerSearch]=useState('');
+ const [creating,setCreating]=useState(false);
+ const saleLock=useRef(false);
+ const orderPanel=useRef<HTMLElement|null>(null);
  const [dispatchQty,setDispatchQty]=useState<Record<string,string>>({});
  const [paymentMethod,setPaymentMethod]=useState('BANK_TRANSFER');
  const [paymentReference,setPaymentReference]=useState('');
@@ -2422,7 +2425,14 @@ export default function WholesalePage(){
 
   }
 
-  const result=await api(path,{...body,requestId});
+  let result;
+  try{
+   result=await api(path,{...body,requestId});
+   if(!result)throw Error('Response unavailable. Check the register before retrying.');
+  }catch(e){
+   if(!saved&&[400,403,422].includes((e as any)?.status))sessionStorage.removeItem(storageKey);
+   throw e;
+  }
 
   sessionStorage.removeItem(storageKey);
 
@@ -2443,6 +2453,10 @@ export default function WholesalePage(){
    if(!active)return;
 
    setSession(s);
+   if(s.roles?.some((role:string)=>['SUPER_ADMIN','RETAIL_CENTRAL_OPERATOR'].includes(role))){
+    setTab('Orders');
+    setDirect(s.fulfillmentEnabled===true);
+   }
    setWarehouses(w);
    setCustomers(c);
    setWarehouseId(w[0]?.id??'');
@@ -2456,6 +2470,9 @@ export default function WholesalePage(){
  },[]);
 
  const canManage=session?.canManage===true;
+ const owner=!!session?.roles?.includes('SUPER_ADMIN');
+ const routine=owner||!!session?.roles?.includes('RETAIL_CENTRAL_OPERATOR');
+ const decisionAccess=owner||!!session?.roles?.includes('FINANCE_MANAGER');
 
  const canFinance=session?.roles?.some(
   (r:string)=>[
@@ -2506,20 +2523,24 @@ export default function WholesalePage(){
   const order=await api('execution/orders/'+id);
 
   setSelectedOrder(order);
+  setPaymentReference('');setPaymentMethod('CASH');
   setDispatchQty({});
 
  }
 
  async function createCustomer(){
 
-  await api('customers',{
+  const created=await api('customers',{
    businessName,
    type:customerType,
    phone,
    city
   });
 
-  setCustomers(await api('customers'));
+  setCustomers(old=>[created,...old.filter(c=>c.id!==created.id)]);
+  setCustomerId(created.id);
+  setCreating(false);
+  setInvoices([]);setInvoiceId('');
   setBusinessName('');
   setPhone('');
   setCity('');
@@ -2551,6 +2572,40 @@ export default function WholesalePage(){
 
   setMessage('Wholesale price saved');
 
+ }
+
+ async function directSale(){
+  if(saleLock.current||!routine||!session?.fulfillmentEnabled)return;
+  if(!customerId||!warehouseId)throw Error('Select a customer and warehouse.');
+  const payload=buildWholesalePayload(draft);
+  const count=payload.lines.reduce((n,l)=>n+l.quantity,0);
+  const customer=customers.find(c=>c.id===customerId);
+  if(!customer?.active)throw Error('Select an active customer.');
+  if(!window.confirm('Reserve '+count+' units for '+customer.businessName+' at the applicable wholesale prices with '+terms+' terms? Review the final amount before physical dispatch.'))return;
+  saleLock.current=true;
+  try{
+   const order=await durablePost('direct:'+session.userId+':'+warehouseId,'orders',{
+    customerId,warehouseId,status:'DRAFT',notes:orderNotes,...payload
+   });
+   setDraft(emptyWholesaleDraft());setOrderNotes('');
+   setSelectedOrder(null);setDispatchQty({});setPaymentReference('');setOrderQuery('');setOrderPage(0);
+   setOrders(old=>[order,...old.filter(o=>o.id!==order.id)]);
+   let confirmed=false;
+   try{
+    await api('execution/orders/'+order.id+'/confirm',{paymentTerms:terms});
+    confirmed=true;
+   }catch(e){
+    setError('Order '+order.orderNumber+' saved. Check its status before retrying confirmation. '+(e instanceof Error?e.message:String(e)));
+   }
+   try{
+    await loadOrder(order.id);
+    window.setTimeout(()=>orderPanel.current?.scrollIntoView({block:'start'}),50);
+    await loadOrders();
+   }catch{
+    setError('Order '+order.orderNumber+' saved. Reload the order register before continuing. Do not create it again.');
+   }
+   if(confirmed)setMessage('Stock reserved for '+order.orderNumber+'. Review quantities and total before dispatch.');
+  }finally{saleLock.current=false;}
  }
 
  async function createOrder(){
@@ -2618,8 +2673,16 @@ export default function WholesalePage(){
    throw new Error('Enter valid dispatch quantities');
   }
 
+  if(selectedOrder.paymentTerms==='IMMEDIATE'&&!['CASH','CARD','BANK_TRANSFER'].includes(paymentMethod))throw Error('Select a supported payment method.');
+  if(selectedOrder.paymentTerms==='IMMEDIATE'&&paymentReference.trim().length<3)throw Error('Enter a payment reference of at least three characters.');
+  const amount=lines.reduce((sum:number,l:{orderLineId:string;quantity:number})=>{
+   const original=selectedOrder.lines.find((x:Row)=>x.id===l.orderLineId);
+   if(!original)throw Error('Reload this order before dispatch.');
+   return sum+Math.round(Number(original.unitPrice)*100)*l.quantity;
+  },0);
+  if(!Number.isSafeInteger(amount)||amount<=0)throw Error('Check dispatch value.');
   if(!window.confirm(
-   'Post physical dispatch and create the commercial invoice?'
+   'Confirm physical dispatch and invoice for PKR '+(amount/100).toFixed(2)+'? '+(selectedOrder.paymentTerms==='IMMEDIATE'?'Confirm payment received by '+paymentMethod+'.':'This sale will be on credit.')
   ))return;
 
   await durablePost(
@@ -2638,7 +2701,7 @@ export default function WholesalePage(){
   await loadOrder(selectedOrder.id);
   await loadOrders();
 
-  setMessage('Dispatch and invoice recorded');
+  setPaymentReference('');setMessage('Dispatch and invoice recorded');
 
  }
 
@@ -2688,7 +2751,7 @@ export default function WholesalePage(){
  const customerSelect=<select
   style={input}
   value={customerId}
-  onChange={e=>setCustomerId(e.target.value)}
+  onChange={e=>{setCustomerId(e.target.value);setInvoices([]);setInvoiceId('');setPaymentAmount('');setPaymentReference('');}}
  >
   <option value="">Select customer</option>
   {customers.map(c=>
@@ -2756,7 +2819,7 @@ export default function WholesalePage(){
       value={warehouseId}
       disabled={busy}
       onChange={e=>{
-       setWarehouseId(e.target.value);
+       setWarehouseId(e.target.value);setInvoices([]);setInvoiceId('');setPaymentReference('');
        setOrderPage(0);
        setCatalog([]);
        setOrders([]);
@@ -2785,7 +2848,7 @@ export default function WholesalePage(){
     <WorkflowTabs
      label="Wholesale workflow"
      value={tab}
-     onChange={setTab}
+     onChange={next=>{if(!busy){setTab(next);setPaymentReference('');setPaymentMethod('CASH');setInvoiceId('');setPaymentAmount('');}}}
      groups={[
       {label:'Overview',tabs:['Overview']},
       {label:'Customers',tabs:['Customers']},
@@ -2867,7 +2930,7 @@ export default function WholesalePage(){
     </section>
 </details>
 
-    {canManage&&<details className="wf-r21b-action"><summary>Authorize customer credit terms</summary>
+    {owner&&<details className="wf-r21b-action"><summary>Authorize customer credit terms</summary>
 <section data-wf-u2-panel="true" style={panel}>
      <h2>Credit authorization</h2>
      <div style={grid}>
@@ -2933,7 +2996,7 @@ export default function WholesalePage(){
 
    {tab==='Pricing'&&<section data-wf-u2-panel="true" style={panel}>
     <h2>Wholesale pricing tiers</h2>
-    {canManage?<>
+    {owner?<>
 
      <div style={grid}>
       <Field label="SKU">{variantSelect}</Field>
@@ -2955,16 +3018,38 @@ export default function WholesalePage(){
       Save price tier
      </button>
 
-    </>:<p>Manager authorization required.</p>}
+    </>:<p>Ask the owner to set standard or customer-specific price tiers.</p>}
    </section>}
 
    {tab==='Orders'&&<>
 
-    <details className="wf-r21b-action"><summary>New quotation or order</summary>
+    <details className="wf-r21b-action" open={routine}><summary>{routine?'New wholesale sale':'New quotation or order'}</summary>
 <section data-wf-u2-panel="true" style={panel}>
-     <h2>Prepare quotation or order</h2>
+     <h2>{direct?'Direct wholesale sale':'Prepare quotation or order'}</h2>
+     {routine&&session.fulfillmentEnabled&&<div style={{marginBottom:14}}>
+      <button type="button" style={button} onClick={()=>setDirect(!direct)}>{direct?'Prepare a quotation or draft':'Use direct sale'}</button>
+     </div>}
+     <div style={grid}>
+      <Field label="Find customer by name or phone"><input style={input} value={customerSearch} onChange={e=>setCustomerSearch(e.target.value)}/></Field>
+      <button type="button" style={button} onClick={()=>run(async()=>{
+       const rows:Row[]=await api('customers?q='+encodeURIComponent(customerSearch.trim()));
+       setCustomers(rows);setCustomerId(rows.length===1?rows[0].id:'');setInvoiceId('');setInvoices([]);
+       setMessage(rows.length+' customers found');
+      })}>Find customer</button>
+      <button type="button" style={button} onClick={()=>setCreating(!creating)}>{creating?'Close registration':'Add customer'}</button>
+     </div>
+     {creating&&<div style={grid}>
+      <Field label="Business name"><input style={input} value={businessName} onChange={e=>setBusinessName(e.target.value)}/></Field>
+      <Field label="Type"><select style={input} value={customerType} onChange={e=>setCustomerType(e.target.value)}>{['WHOLESALER','RETAILER','DISTRIBUTOR','DEALER','CORPORATE','OTHER'].map(t=><option key={t}>{t}</option>)}</select></Field>
+      <Field label="Phone"><input style={input} value={phone} onChange={e=>setPhone(e.target.value)}/></Field>
+      <Field label="City"><input style={input} value={city} onChange={e=>setCity(e.target.value)}/></Field>
+      <button type="button" style={button} onClick={()=>run(createCustomer)}>Register and select</button>
+     </div>}
      <div style={grid}>
       <Field label="Customer">{customerSelect}</Field>
+      {direct?<Field label="Payment terms"><select style={input} value={terms} onChange={e=>setTerms(e.target.value)}>
+       <option value="IMMEDIATE">Payment at dispatch</option><option value="CREDIT">Approved customer credit</option>
+      </select></Field>:<>
       <Field label="Document type">
        <select style={input} value={orderStatus}
         onChange={e=>setOrderStatus(e.target.value)}>
@@ -2976,7 +3061,7 @@ export default function WholesalePage(){
        <input style={input} type="number"
         min="1" max="90" value={validityDays}
         onChange={e=>setValidityDays(e.target.value)}/>
-      </Field>
+      </Field></>}
       <Field label="Notes">
        <input style={input} value={orderNotes}
         onChange={e=>setOrderNotes(e.target.value)}/>
@@ -2992,8 +3077,8 @@ export default function WholesalePage(){
       api={api}
      />
      <button style={{...button,marginTop:16}}
-      onClick={()=>run(createOrder)}>
-      Create {orderStatus.toLowerCase()}
+      onClick={()=>run(direct?directSale:createOrder)}>
+      {direct?'Create sale and reserve stock':'Create '+orderStatus.toLowerCase()}
      </button>
 
     </section>
@@ -3026,17 +3111,17 @@ export default function WholesalePage(){
 
     </section>
 
-    {selectedOrder&&<section data-wf-u2-panel="true" style={panel}>
+    {selectedOrder&&<section ref={orderPanel} data-wf-u2-panel="true" style={panel}>
 
      <h2>{selectedOrder.orderNumber}</h2>
-     <p>Status: {selectedOrder.status}</p>
+     <p>{selectedOrder.customerName} · {selectedOrder.status} · {selectedOrder.paymentTerms} · Order total PKR {String(selectedOrder.total)}</p>
 
      {selectedOrder.salePacking&&
       <WholesalePackingSummary packing={selectedOrder.salePacking}/>
      }
 
      <Table rows={selectedOrder.lines??[]} columns={[
-      {key:'variantId',label:'Variant'},
+      {key:'sku',label:'SKU'},
       {key:'quantity',label:'Quantity'},
       {key:'unitPrice',label:'Unit price'}
      ]}/>
@@ -3059,6 +3144,11 @@ export default function WholesalePage(){
         onClick={()=>run(confirmOrder)}>
         Confirm and reserve stock
        </button>
+       <button style={button} type="button" onClick={()=>run(async()=>{
+        if(!window.confirm('Cancel this unconfirmed order?'))return;
+        await api('orders/'+selectedOrder.id+'/cancel',{});
+        setSelectedOrder(null);setMessage('Unconfirmed order cancelled.');await loadOrders();
+       })}>Cancel unconfirmed order</button>
 
       </>}
 
@@ -3073,6 +3163,14 @@ export default function WholesalePage(){
         values={dispatchQty}
         onChange={setDispatchQty}
        />:<>
+       <button style={button} type="button" onClick={()=>{
+        const amounts:Record<string,string>={};
+        for(const line of selectedOrder.lines??[]){
+         const a=line.allocation;
+         if(a)amounts[line.id]=String(Math.max(0,a.reservedQty-a.dispatchedQty-a.releasedQty));
+        }
+        setDispatchQty(amounts);
+       }}>Select all remaining units</button>
        {(selectedOrder.lines??[]).map((line:Row)=>{
 
         const a=line.allocation;
@@ -3154,6 +3252,7 @@ export default function WholesalePage(){
       onClick={()=>run(loadInvoices)}>
       Load invoices
      </button>
+     {tab==='Invoices'&&invoices.length>0&&<p>Loaded invoices · Verified outstanding PKR {invoices.reduce((n,i)=>n+Number(i.outstanding),0).toFixed(2)} · Pending verification PKR {invoices.reduce((n,i)=>n+Number(i.pendingPayments),0).toFixed(2)}</p>}
      {tab==='Invoices'&&<Table rows={invoices} columns={[
       {key:'invoiceNumber',label:'Invoice'},
       {key:'total',label:'Total PKR'},
@@ -3175,7 +3274,7 @@ export default function WholesalePage(){
      key={'returns:'+warehouseId}
      invoices={invoices}
      canManage={canManage}
-     canFinance={canFinance}
+     canFinance={decisionAccess}
      enabled={session?.fulfillmentEnabled===true}
      onRegisterChange={async()=>{await Promise.all([loadInvoices(),api('customers').then(setCustomers)]);}}
     />}
@@ -3189,10 +3288,14 @@ export default function WholesalePage(){
     {tab==='Invoices'&&canFinance&&<details className="wf-r21b-action"><summary>Record customer payment</summary>
 <section data-wf-u2-panel="true" style={panel}>
      <h2>Record customer payment</h2>
+     {invoiceId&&<button type="button" style={button} onClick={()=>{
+      const i=invoices.find(row=>row.id===invoiceId);
+      if(i)setPaymentAmount((Math.max(0,Math.round(Number(i.outstanding)*100)-Math.round(Number(i.pendingPayments)*100))/100).toFixed(2));
+     }}>Use unpaid balance excluding pending payments</button>}
      <div style={grid}>
       <Field label="Invoice">
        <select style={input} value={invoiceId}
-        onChange={e=>setInvoiceId(e.target.value)}>
+        onChange={e=>{setInvoiceId(e.target.value);setPaymentAmount('');setPaymentReference('');}}>
         <option value="">Select invoice</option>
         {invoices.map(i=>
          <option key={i.id} value={i.id}>
