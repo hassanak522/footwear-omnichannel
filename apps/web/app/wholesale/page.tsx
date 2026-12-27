@@ -2,7 +2,7 @@
 
 import {readRegisterPages} from '../register-pages';
 
-import {WorkflowTabs} from '../admin/WorkflowNavigation';
+import {RetailWorkflowTabs,WorkflowTabs} from '../admin/WorkflowNavigation';
 
 import {useEffect,useRef,useState} from 'react';
 import PortalSignIn from '../PortalSignIn';
@@ -2454,7 +2454,7 @@ export default function WholesalePage(){
 
    setSession(s);
    if(s.roles?.some((role:string)=>['SUPER_ADMIN','RETAIL_CENTRAL_OPERATOR'].includes(role))){
-    const collect=s.roles.includes('RETAIL_CENTRAL_OPERATOR')&&window.location.hash==='#collections';
+    const collect=window.location.hash==='#collections';
     const ownerTabs:Record<string,string>={'#owner-credit':'Customers','#owner-pricing':'Pricing',
      '#owner-payments':'Payment verification','#owner-returns':'Returns'};
     const destination=s.roles.includes('SUPER_ADMIN')?ownerTabs[window.location.hash]:undefined;
@@ -2799,7 +2799,7 @@ export default function WholesalePage(){
    background:'#172b3a',
    color:'#fff'
   }}>
-   <h1 data-wf-u2-title="true" style={{marginTop:0}}>Walkify Wholesale</h1>
+   <h1 data-wf-u2-title="true" style={{marginTop:0}}>Wholesale</h1>
    <p>Business sales, inventory and customer accounts</p>
    <a data-wf-u2-light-text="true" href="/admin" style={{color:'#99f6e4'}}>
     Administration
@@ -2847,10 +2847,14 @@ export default function WholesalePage(){
     }}>
      {session.fulfillmentEnabled
       ?'Wholesale fulfillment enabled'
-      :'Wholesale fulfillment locked by deployment policy'}
+      :'Dispatch is disabled in settings. You can still prepare quotations.'}
     </p>
 
-    <WorkflowTabs
+    {routine?<RetailWorkflowTabs label="Wholesale tasks"
+     daily={['Orders','Customers','Invoices','Dispatch documents','Returns']}
+     advanced={['Overview','Catalog','Pricing','Payment verification','Profitability']}
+     labels={{Orders:'Sales & orders',Invoices:'Invoices & collections','Dispatch documents':'Dispatch',Pricing:'Price tiers','Payment verification':'Verify payments'}}
+     value={tab} disabled={busy} onChange={next=>{if(!busy){setTab(next);setPaymentReference('');setPaymentMethod('CASH');setInvoiceId('');setPaymentAmount('');}}}/>:<WorkflowTabs
      label="Wholesale workflow"
      value={tab}
      onChange={next=>{if(!busy){setTab(next);setPaymentReference('');setPaymentMethod('CASH');setInvoiceId('');setPaymentAmount('');}}}
@@ -2864,7 +2868,7 @@ export default function WholesalePage(){
       ]},
       {label:'Reports',tabs:['Profitability']}
      ]}
-    />
+    />}
 
    </section>
 
@@ -2977,7 +2981,7 @@ export default function WholesalePage(){
 
    {['Catalog','Pricing','Orders'].includes(tab)&&
     <section data-wf-u2-panel="true" style={panel}>
-     <h2>Warehouse catalog</h2>
+     <h2>{tab==='Orders'?'Find products for the sale':'Warehouse catalog'}</h2>
      <div style={grid}>
       <Field label="Search product or SKU">
        <input style={input} value={search}
@@ -3032,7 +3036,7 @@ export default function WholesalePage(){
 <section data-wf-u2-panel="true" style={panel}>
      <h2>{direct?'Direct wholesale sale':'Prepare quotation or order'}</h2>
      {routine&&session.fulfillmentEnabled&&<div style={{marginBottom:14}}>
-      <button type="button" style={button} onClick={()=>setDirect(!direct)}>{direct?'Prepare a quotation or draft':'Use direct sale'}</button>
+      <button type="button" style={button} onClick={()=>setDirect(!direct)}>{direct?'Quotation / draft instead':'Use direct sale'}</button>
      </div>}
      <div style={grid}>
       <Field label="Find customer by name or phone"><input style={input} value={customerSearch} onChange={e=>setCustomerSearch(e.target.value)}/></Field>
@@ -3067,10 +3071,10 @@ export default function WholesalePage(){
         min="1" max="90" value={validityDays}
         onChange={e=>setValidityDays(e.target.value)}/>
       </Field></>}
-      <Field label="Notes">
-       <input style={input} value={orderNotes}
-        onChange={e=>setOrderNotes(e.target.value)}/>
-      </Field>
+      <details><summary>Notes (optional)</summary>
+       <Field label="Sale notes"><input style={input} value={orderNotes}
+        onChange={e=>setOrderNotes(e.target.value)}/></Field>
+      </details>
      </div>
 
      <WholesalePacking

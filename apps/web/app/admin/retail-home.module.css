@@ -16,3 +16,7 @@
 .indicators strong{font-size:21px;color:#9be8d8}
 .home .more{justify-self:start;background:#155e56;color:white;border:0;border-radius:8px;padding:12px 16px;cursor:pointer;height:auto;white-space:normal}
 .notice{padding:14px 18px;margin:0;background:#e8f4f1;border-left:4px solid #13796d;color:#124d45;font-size:14px}
+
+.intro h2{font-size:19px;margin:0 0 4px}
+.intro p{font-size:14px;color:#52677a;margin:0}
+.home .task{min-height:86px}

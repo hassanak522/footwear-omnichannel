@@ -17,7 +17,7 @@ import {
  tabEntry
 } from './EnterpriseNavigationModel';
 import type {Entry} from './EnterpriseNavigationModel';
-import {HOME,retailRole,dailyEntries,DailyMenu,RetailHome} from './RetailHome';
+import {HOME,retailRole,dailyEntries,advancedGroups,DailyMenu,RetailHome} from './RetailHome';
 import {useScopedNavigation} from './ScopedWorkspaceNavigation';
 import CompactWorkspaceNavigation from './CompactWorkspaceNavigation';
 import {WorkspaceContext} from './WorkflowNavigation';
@@ -347,6 +347,8 @@ export default function EnterpriseWorkspace({
 
  const items=role?dailyEntries(role,groups):[];
  const showFull=!role||all;
+ const otherGroups=role?advancedGroups(groups,items):groups;
+ const activeDaily=items.find(item=>item.entry.tab===tab);
  function openAll(){
   setAll(true);setCollapsed(false);
   if(window.matchMedia('(max-width: 900px)').matches)setMobileOpen(true);
@@ -355,7 +357,7 @@ export default function EnterpriseWorkspace({
  useEffect(()=>{
   if(!role)return;
   if(tab===HOME)setAll(false);
-  else if(!items.some(item=>item.entry.tab===tab))setAll(true);
+  // Keep the daily menu stable. Advanced tools open only on request.
  },[tab,role]);
  const [r30Pinned,setR30Pinned]=useState<string[]>([]);
  const [r30Recent,setR30Recent]=useState<string[]>([]);
@@ -695,16 +697,16 @@ export default function EnterpriseWorkspace({
 
     <div className="wf-brand-copy">
      <strong>walkify<span>.</span></strong>
-     <small>Enterprise Management</small>
+     <small>Retail Management</small>
     </div>
 
    </div>
 
    <div className="wf-sidebar-caption">
-    {role&&!all?'DAILY WORK':'BUSINESS WORKSPACES'}
+    {role?'DAILY WORK':'BUSINESS WORKSPACES'}
    </div>
 
-   <nav className="wf-navigation">
+   <nav className={'wf-navigation'+(role?' wf-retail-menu':'')}>
 
     {role&&<DailyMenu items={items} go={navigate} tab={tab} all={all} collapsed={collapsed}
       close={()=>setMobileOpen(false)} toggle={()=>{setCollapsed(false);setAll(value=>!value);}}/>}
@@ -741,7 +743,7 @@ export default function EnterpriseWorkspace({
      </div>
     }
 
-    {showFull&&groups.map(group=>{
+    {showFull&&otherGroups.map(group=>{
 
      const open=expanded.includes(group.id);
      const active=activeGroup?.id===group.id;
@@ -1214,7 +1216,7 @@ export default function EnterpriseWorkspace({
 
      <div>
 
-      <h1>{role&&tab===HOME?(role==='owner'?'Owner dashboard':HOME):activeEntry?.label||workspace}</h1>
+      <h1>{role&&tab===HOME?(role==='owner'?'Owner dashboard':HOME):activeDaily?.label||activeEntry?.label||workspace}</h1>
 
       {!isHQ&&<p>{workspace}</p>}
 
@@ -1223,7 +1225,7 @@ export default function EnterpriseWorkspace({
      <div className="wf-r30-heading-actions">
 
       {role&&tab!==HOME&&<button type="button" className="wf-r30-pin" onClick={()=>navigate({tab:HOME,label:HOME})}>Daily tasks</button>}
-      {ready&&activeEntry?.tab&&
+      {showFull&&ready&&activeEntry?.tab&&
        tabs.includes(tab)&&
        r30Owner===r30Key&&
        <button
@@ -1278,7 +1280,7 @@ export default function EnterpriseWorkspace({
      <div className="wf-module-content">
       {role&&tab===HOME&&<RetailHome items={items} role={role} go={navigate}
        attention={attention} pending={isHQ?busy:scoped.pending} showAll={openAll}/>}
-      {showFull&&activeGroup&&(isHQ||!scoped.pending)&&<WorkspaceContext group={activeGroup} activeKey={tab} onTab={navigate}/>}
+      {showFull&&!activeDaily&&activeGroup&&(isHQ||!scoped.pending)&&<WorkspaceContext group={activeGroup} activeKey={tab} onTab={navigate}/>}
 
       {busy&&
        <div className="wf-refresh-progress" role="status">

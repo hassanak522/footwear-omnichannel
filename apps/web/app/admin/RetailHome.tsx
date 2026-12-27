@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import {Icon} from './EnterpriseNavigationModel';
+import {Icon,workspaceHref} from './EnterpriseNavigationModel';
 import type {Group,Entry} from './EnterpriseNavigationModel';
 import styles from './retail-home.module.css';
 
@@ -14,39 +14,44 @@ export function retailRole(roles:string[]){
  return null;
 }
 
-type Role=NonNullable<ReturnType<typeof retailRole>>;
+export type Role=NonNullable<ReturnType<typeof retailRole>>;
 type Task=[string,string,string];
 const tasks:Record<Role,Task[]>={
  owner:[
-  ['Owner approvals','Owner approvals','Review requests and decide exceptions'],
-  ['Overview','Business overview','Review sales and performance'],
-  ['Attention','Operational priorities','Check stock, shifts and transfers'],
-  ['Stock','Stock by location','Compare inventory across locations'],
-  ['/admin/finance-workspace','Finance','Review supplier balances and cash differences'],
-  ['/admin/expenses','Expenses','Review requests and posted expenses'],
-  ['Reports','Reports','Open executive reporting'],
-  ['Staff Management','Staff access','Manage users and assignments'],
-  ['Governance','Price approvals','Review prices and branch performance']
+  ['Owner approvals','Approvals','Review requests and decide exceptions'],
+  ['/admin/retail','Sales & returns','Review store sales and merchandise returns'],
+  ['Stock','Inventory','Check stock across locations'],
+  ['Catalog','Products','Manage products, sizes, barcodes and prices'],
+  ['Dispatch & receiving','Stock transfers','Dispatch stock and review receipts'],
+  ['/procurement','Purchasing','Buy stock, receive goods and match invoices'],
+  ['/wholesale','Wholesale','Create business sales and review invoices'],
+  ['/admin/finance-workspace','Accounts','Review supplier payments, collections and branch cash'],
+  ['/admin/expenses','Expenses','Record and review expenses and petty cash'],
+  ['Staff Management','Staff access','Manage the owner, central operator and branch accounts'],
+  ['/admin/hr','Employees','Manage employees and workforce records'],
+  ['Reports','Reports','Open business reports'],
+  ['/admin/system-configuration','Settings','Review business settings']
  ],
  central:[
-  ['/procurement','Purchases','Buy stock, receive goods and match invoices'],
+  ['/procurement','Purchasing','Buy stock, receive goods and match invoices'],
   ['Warehouse inventory','Warehouse stock','Find available stock at the warehouse'],
-  ['Dispatch & receiving','Dispatch and receive','Move physical stock between locations'],
-  ['Replenishment planner','Replenishment','Plan branch restocking'],
+  ['Dispatch & receiving','Stock transfers','Dispatch physical stock and review receipts'],
+  ['Replenishment planner','Branch replenishment','Plan branch restocking'],
   ['/wholesale','Wholesale','Create sales and review invoices'],
-  ['/admin/finance-workspace','Daily accounts','Review balances, collections and branch cash'],
-  ['/admin/expenses','Expenses and petty cash','Record expenses and reconcile petty cash'],
-  ['Transfer exceptions','Transfer issues','Review incomplete and damaged shipments']
+  ['/admin/finance-workspace','Accounts & collections','Review balances, collections and branch cash'],
+  ['/admin/expenses','Expenses & petty cash','Record expenses and reconcile petty cash'],
+  ['Transfer exceptions','Transfer issues','Review incomplete and damaged shipments'],
+  ['/admin/business-intelligence','Reports','View permitted business reports']
  ],
  branch:[
+  ['/admin/retail','Sales & daily review','Review sales, returns and the branch cash summary'],
   ['Branch stock','Branch stock','Check available products and sizes'],
   ['Stock requests','Request stock','Request replenishment from the warehouse'],
   ['Transfers','Receive stock','Review incoming transfers and record receipts'],
   ['Stock counts','Count stock','Record a physical inventory count'],
   ['Customers','Customers','Find customers and review loyalty details'],
-  ['/admin/retail','Sales and returns','Open the retail register'],
   ['/admin/expenses','Branch expenses','Record expenses and review petty cash'],
-  ['Count history','Previous counts','Review earlier stock counts']
+  ['/admin/business-intelligence','Reports','View permitted branch reports']
  ]
 };
 
@@ -58,25 +63,37 @@ export function dailyEntries(role:Role,groups:Group[]){
  });
 }
 type Items=ReturnType<typeof dailyEntries>;
+export function advancedGroups(groups:Group[],items:Items){
+ const keys=new Set(items.map(({entry})=>entry.href||entry.tab));
+ return groups.map(group=>({...group,entries:group.entries.filter(entry=>!keys.has(entry.href||entry.tab))})).filter(group=>group.entries.length);
+}
 type Go=(entry:Entry)=>void;
 
-export function DailyMenu({items,go,tab,all,toggle,close,collapsed}:{
- items:Items;go:Go;tab:string;all:boolean;toggle:()=>void;close:()=>void;collapsed:boolean;
+export function DailyMenu({items,go,tab,all,toggle,close,collapsed=false}:{
+ items:Items;go?:Go;tab:string;all:boolean;toggle:()=>void;close:()=>void;collapsed?:boolean;
 }){
+ const homeClass='wf-group-button'+(tab===HOME?' wf-active':'');
+ const mark=<><Icon name="dashboard"/><span className="wf-group-label">Dashboard</span></>;
  return <>
-  <button type="button" className="wf-group-button" title={HOME} aria-label={HOME}
-   aria-current={tab===HOME?'page':undefined} onClick={()=>go({tab:HOME,label:HOME})}>
-   <Icon name="dashboard"/><span className="wf-group-label">{HOME}</span>
-  </button>
-  {!all&&!collapsed&&<div className="wf-submenu">
-   {items.map(({entry,label})=>entry.href?
-    <Link href={entry.href} key={entry.href} prefetch={false} className="wf-submenu-entry" onClick={close}>{label}</Link>:
-    <button type="button" key={entry.tab} className={'wf-submenu-entry'+(entry.tab===tab?' wf-selected':'')}
-     aria-current={entry.tab===tab?'page':undefined} onClick={()=>go(entry)}>{label}</button>)}
+  {go?<button type="button" className={homeClass} title="Dashboard" aria-current={tab===HOME?'page':undefined}
+   onClick={()=>go({tab:HOME,label:'Dashboard'})}>{mark}</button>:
+   <Link href={workspaceHref(HOME)} prefetch={false} className={homeClass} onClick={close}>{mark}</Link>}
+  {!collapsed&&<div className="wf-submenu">
+   {items.map(({entry,label,icon})=>{
+    const key=entry.href||entry.tab||label;
+    const active=key===tab;
+    const className='wf-submenu-entry'+(active?' wf-selected':'');
+    const content=<><Icon name={icon}/><span>{label}</span></>;
+    return entry.href||!go?
+     <Link href={entry.href||workspaceHref(entry.tab||HOME)} key={key} prefetch={false} className={className}
+      aria-current={active?'page':undefined} onClick={close}>{content}</Link>:
+     <button type="button" key={key} className={className}
+      aria-current={active?'page':undefined} onClick={()=>go(entry)}>{content}</button>
+   })}
   </div>}
   <button type="button" className="wf-group-button" aria-expanded={all}
-   title={all?'Show daily menu':'All workspaces'} aria-label={all?'Show daily menu':'All workspaces'} onClick={toggle}>
-   <Icon name="menu"/><span className="wf-group-label">{all?'Show daily menu':'All workspaces'}</span>
+   title={all?'Hide advanced workspaces':'Advanced workspaces'} onClick={toggle}>
+   <Icon name="menu"/><span className="wf-group-label">{all?'Hide advanced workspaces':'Advanced workspaces'}</span>
   </button>
  </>;
 }
@@ -84,8 +101,9 @@ export function DailyMenu({items,go,tab,all,toggle,close,collapsed}:{
 export function RetailHome({items,role,go,attention,pending,showAll}:{
  items:Items;role:Role;go:Go;attention?:Record<string,unknown>;pending:boolean;showAll:()=>void;
 }){
- const review=items.find(item=>item.entry.tab==='Attention');
+ const review=role==='owner'?{entry:{tab:'Attention',label:'Operational priorities'}}:null;
  return <section className={styles.home} aria-label="Daily work">
+  <div className={styles.intro}><h2>Daily work</h2><p>{role==='owner'?'Run the business and review exceptions.':role==='central'?'Purchases, stock transfers, wholesale and accounts.':'Manage your assigned branch.'}</p></div>
   {role==='owner'&&review&&<div className={styles.summary}>
    <h2>Across locations</h2>
    <div className={styles.indicators}>
@@ -108,6 +126,6 @@ export function RetailHome({items,role,go,attention,pending,showAll}:{
      <button key={entry.tab} type="button" className={styles.task} onClick={()=>go(entry)}>{content}</button>;
    })}
   </div>
-  <button type="button" className={styles.more} onClick={showAll}>View all permitted workspaces</button>
+  <button type="button" className={styles.more} onClick={showAll}>Advanced workspaces</button>
  </section>;
 }

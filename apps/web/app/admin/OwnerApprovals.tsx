@@ -12,7 +12,7 @@ type Batch={key:string;rows:Item[];more:boolean;failed?:boolean};
 type Work={key:string;row:Item};
 type Info=[string,string,string];
 const categories:Record<string,Info>={
- purchase:['Direct purchases','/procurement','Approval issues the purchase order. Cancellation stops the order. Neither action pays the supplier.'],
+ purchase:['Direct purchases','/procurement#purchase-register','Approval issues the purchase order. Cancellation stops the order. Neither action pays the supplier.'],
  supplier:['Supplier payment requests','/admin/finance-workspace','Approve or reject the payment request. Record settlement separately.'],
  expense:['Expenses and petty cash','/admin/expenses','Approval leaves posting and additional sign-off requirements in place.'],
  receipt:['Wholesale collections','/wholesale#owner-payments','Check settlement evidence before verifying a receipt. Verification changes the outstanding balance.'],

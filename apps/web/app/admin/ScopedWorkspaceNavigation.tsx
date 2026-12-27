@@ -2,7 +2,7 @@
 
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
-import {HOME,retailRole} from './RetailHome';
+import {retailRole,dailyEntries,DailyMenu,advancedGroups} from './RetailHome';
 import {PortalWorkspaceContext} from './WorkflowNavigation';
 
 import {
@@ -505,6 +505,7 @@ export function ScopedPortalSidebar({
 }){
 
  const [open,setOpen]=useState(false);
+ const [all,setAll]=useState(false);
  const [signingOut,setSigningOut]=useState(false);
  const [error,setError]=useState('');
 
@@ -512,8 +513,12 @@ export function ScopedPortalSidebar({
   roles,true,scopedTabsFor(roles),pathname
  );
 
+ const profile=retailRole(roles);
+ const retail=profile==='central'||profile==='branch'?profile:null;
+ const items=retail?dailyEntries(retail,scoped.groups):[];
+ const advanced=retail?advancedGroups(scoped.groups,items):scoped.groups;
  useEffect(()=>{
-  setOpen(false);
+  setOpen(false);setAll(false);
  },[pathname]);
 
  async function logout(){
@@ -553,7 +558,7 @@ export function ScopedPortalSidebar({
   aria-label="Authorized workspaces"
   aria-busy={scoped.pending}
  >
-  {!scoped.pending&&<PortalWorkspaceContext groups={scoped.groups} activeKey={pathname}/>}
+  {!scoped.pending&&(!retail||(all&&!items.some(item=>item.entry.href===pathname)))&&<PortalWorkspaceContext groups={scoped.groups} activeKey={pathname}/>}
 
   <div className="wf-u5-brand">
 
@@ -561,16 +566,16 @@ export function ScopedPortalSidebar({
 
    <div>
     <strong>walkify.</strong>
-    <small>Enterprise Management</small>
+    <small>Retail Management</small>
    </div>
 
   </div>
 
   <div className="wf-u4-sidebar-heading">
-   <strong>My workspaces</strong>
+   <strong>{retail?'Daily work':'My workspaces'}</strong>
    <small>{retailRole(roles)==='central'?'Central Operations & Accounts':
     retailRole(roles)==='branch'?'Branch Manager / Cashier':roles.map(roleLabel).join(' / ')}</small>
-   {retailRole(roles)&&<Link href={workspaceHref(HOME)} className="wf-u4-link" prefetch={false}>Daily tasks</Link>}
+
   </div>
 
   <button type="button"
@@ -584,7 +589,7 @@ export function ScopedPortalSidebar({
 
   <nav
    id="wf-u4-menu"
-   className={'wf-u4-menu'+(open?' wf-u4-open':'')}
+   className={'wf-u4-menu'+(retail?' wf-retail-menu':'')+(open?' wf-u4-open':'')}
   >
 
    {scoped.pending&&
@@ -614,7 +619,8 @@ export function ScopedPortalSidebar({
     Refresh access
    </button>
 
-   {scoped.groups.map(group=>
+   {retail&&<DailyMenu items={items} tab={pathname} all={all} toggle={()=>setAll(value=>!value)} close={()=>setOpen(false)}/>}
+   {(!retail||all)&&advanced.map(group=>
     <div
      key={group.id}
      data-wf-u4-group={group.id}

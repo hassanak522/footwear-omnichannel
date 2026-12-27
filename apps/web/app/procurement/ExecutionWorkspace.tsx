@@ -1,7 +1,7 @@
 'use client';
 
 import {readRegisterPages} from '../register-pages';
-import {WorkflowTabs} from '../admin/WorkflowNavigation';
+import {WorkflowTabs,RetailWorkflowTabs} from '../admin/WorkflowNavigation';
 /* R14D3_OPERATIONAL_CONTROLS */
 
 import React,{useEffect,useRef,useState} from 'react';
@@ -128,7 +128,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
  const [costs,setCosts]=useState<any>(null);
  const [dispositions,setDispositions]=useState<any>(null);
 
- const [tab,setTab]=useState('Purchase orders');
+ const [tab,setTab]=useState(()=>roles.some(role=>['SUPER_ADMIN','RETAIL_CENTRAL_OPERATOR'].includes(role))&&!(typeof window!=='undefined'&&window.location.hash==='#purchase-register')?'New purchase':'Purchase orders');
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -288,6 +288,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
  );
 
  const tabs=[
+  ...(retailActor?['New purchase']:[]),
   'Purchase orders',
   'Receiving',
   'Quarantine',
@@ -299,19 +300,13 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
 
  return <section style={{marginTop:20}}>
 
-  {retailActor&&tab==='Purchase orders'&&
-   <RetailDirectPurchase onCreated={async id=>{
-    setSelected(id);setTab('Purchase orders');
-    await loadOrders();await loadDetails(id);
-   }}/>}
   <div style={panel}>
-   <h2>Purchase execution</h2>
+   <h2>{retailActor?'Purchases':'Purchase execution'}</h2>
    <p>
-    Controlled purchase orders, receipt evidence,
-    supplier claims and operational costing.
+    {retailActor?'Create a purchase, receive stock and match the supplier invoice.':'Purchase orders, receipt evidence, claims and operational costing.'}
    </p>
 
-   <div style={grid}>
+   {tab!=='New purchase'&&<div style={grid}>
     <label>
      Purchase order
      <select
@@ -340,7 +335,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
     </label>
 
     <label>
-     Business reason
+     Reason / exception explanation
      <input style={control}
       value={reason}
       onChange={e=>setReason(e.target.value)}/>
@@ -352,7 +347,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
       value={documentReference}
       onChange={e=>setDocumentReference(e.target.value)}/>
     </label>
-   </div>
+   </div>}
 
    <div style={{
     display:'flex',
@@ -360,7 +355,11 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
     flexWrap:'wrap',
     marginTop:16
    }}>
-    <WorkflowTabs
+    {retailActor?<RetailWorkflowTabs label="Purchase tasks"
+     daily={['New purchase','Purchase orders','Receiving','Invoices']}
+     advanced={['Quarantine','Claims and returns','Cost evidence','Barcodes']}
+     value={tab} onChange={setTab} available={tabs} disabled={busy}
+     labels={{'Purchase orders':'Purchase register','Receiving':'Receive stock','Invoices':'Supplier invoices','Quarantine':'Inspection & damaged stock'}}/>:<WorkflowTabs
      label="Purchase execution stages"
      available={tabs}
      value={tab}
@@ -372,7 +371,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
       {label:'Supplier invoices',tabs:['Invoices','Cost evidence']},
       {label:'Claims & returns',tabs:['Claims and returns']}
      ]}
-    />
+    />}
 
     <button style={button}
      disabled={busy}
@@ -395,7 +394,12 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
   {Object.keys(detailErrors).length>0&&<div role="alert" style={{...panel,color:'#b45309'}}>Unavailable connected records (not empty or zero): {Object.entries(detailErrors).map(([name,detail])=>name+': '+detail).join(' | ')}. Refresh to retry.</div>}
   {busy&&<p>Processing...</p>}
 
-  <ExecutionForms
+  {retailActor&&tab==='New purchase'&&<RetailDirectPurchase onCreated={async id=>{
+    await loadOrders();await loadDetails(id);
+    setSelected(id);setTab('Purchase orders');
+    setNotice('Purchase recorded. Review the order status before receiving stock.');
+   }}/>}
+  {tab!=='New purchase'&&<ExecutionForms
    key={selected+':'+tab}
    order={order}
    receipts={receipts}
@@ -413,12 +417,12 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
      setBarcodes(await request('barcode-jobs'));
     }
    }}
-  />
+  />}
 
 
   {tab==='Purchase orders'&&
    <div style={panel}>
-    <h3>Controlled purchase orders</h3>
+    <h3>{retailActor?'Purchase register':'Controlled purchase orders'}</h3>
 
     <Table
      headers={[

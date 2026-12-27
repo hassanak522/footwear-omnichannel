@@ -82,6 +82,30 @@ export function WorkflowTabs({
  </div>;
 }
 
+// Flat daily actions stay visible while specialist tasks remain discoverable.
+export function RetailWorkflowTabs({label,daily,advanced,value,onChange,available,disabled=false,labels={}}:{
+ label:string;daily:string[];advanced:string[];value:string;onChange:(next:string)=>void;
+ available?:string[];disabled?:boolean;labels?:Record<string,string>;
+}){
+ const permitted=new Set(available??[...daily,...advanced]);
+ const primary=daily.filter(tab=>permitted.has(tab));
+ const extra=[...new Set([...advanced,...(available??[])])].filter(tab=>permitted.has(tab)&&!primary.includes(tab));
+ const [expanded,setExpanded]=useState(false);
+ const visible=expanded||extra.includes(value);
+ const render=(tab:string)=><button key={tab} type="button" disabled={disabled}
+  aria-pressed={value===tab} className={value===tab?'active':''} onClick={()=>onChange(tab)}>{labels[tab]||tab}</button>;
+ return <div className="wf-r21b-workflow" role="group" aria-label={label}>
+  <div className="wf-r21b-primary-tabs">
+   {primary.map(render)}
+   {!!extra.length&&<button type="button" aria-expanded={visible} disabled={disabled}
+    onClick={()=>{if(extra.includes(value)){if(primary.length)onChange(primary[0]);setExpanded(false);}else setExpanded(old=>!old);}}>
+    {visible?'Hide advanced tasks':'Advanced tasks'}
+   </button>}
+  </div>
+  {visible&&!!extra.length&&<div className="wf-r21b-task-tabs" role="group" aria-label="Advanced tasks">{extra.map(render)}</div>}
+ </div>;
+}
+
 function entryKey(entry:Entry){
  return entry.href||entry.tab||entry.label;
 }

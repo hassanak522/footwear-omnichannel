@@ -1,6 +1,7 @@
 'use client';
 
 import {useEffect,useState} from 'react';
+import {RetailWorkflowTabs} from '../WorkflowNavigation';
 
 type Row=Record<string,any>;
 
@@ -1069,9 +1070,10 @@ export default function ExpensesPage(){
    if(!active)return;
 
    setSession(result);
-   if(result.retailCentral){
+   if(result.retailCentral||result.canConsolidate||result.canRequest){
     const action=window.location.hash;
-    if(action==='#expense'||action==='#fund'||action==='#return'){
+    if(!action&&result.canRequest)setTab(result.canConsolidate?'Overview':'New request');
+    if(result.canRequest&&(action==='#expense'||action==='#fund'||action==='#return')){
      setTab('New request');
      if(action!=='#expense')setForm({...initialForm,
       kind:action==='#fund'?'PETTY_CASH_FUNDING':'PETTY_CASH_RETURN',method:'BANK_TRANSFER'});
@@ -1378,12 +1380,11 @@ export default function ExpensesPage(){
 
     }
 
-    {session?.retailCentral&&<a href="/admin/finance-workspace">Back to daily accounts</a>}
+    {(session?.retailCentral||session?.canConsolidate)&&<a href="/admin/finance-workspace">Back to accounts</a>}
     <h1 data-wf-u2-title="true">Expenses and Petty Cash</h1>
 
     <p style={{color:'#64748b'}}>
-     Controlled operating expenses, cash funding,
-     independent approval and location reconciliation.
+     Record expenses, review requests and count petty cash.
     </p>
 
     {!enabled&&<p style={{color:'#92400e'}}>
@@ -1510,7 +1511,7 @@ export default function ExpensesPage(){
       ['Petty cash expenses',summary.pettyCashExpenses],
       ['Unused cash returned',summary.totalCashReturned]
 
-     ].map(([name,value])=>
+     ].filter(([name])=>tab==='Overview'||['Petty cash balance','Net posted expenses'].includes(String(name))).map(([name,value])=>
 
       <div data-wf-u2-panel="true" key={String(name)} style={panel}>
 
@@ -1530,34 +1531,10 @@ export default function ExpensesPage(){
 
     <section data-wf-u2-panel="true" style={panel}>
 
-     <div style={{
-      display:'flex',
-      flexWrap:'wrap',
-      gap:8
-     }}>
-
-      {[
-       'Overview',
-       'New request',
-       'Requests',
-       'Cash reconciliation',
-       'Governance'
-      ].map(name=>
-
-       <button data-wf-u2-tab="true" data-wf-u2-active={tab===name} aria-pressed={tab===name}
-        key={name}
-        style={{
-         ...button,
-         background:tab===name?'#0f766e':'#475569'
-        }}
-        onClick={()=>setTab(name)}
-       >
-        {name}
-       </button>
-
-      )}
-
-     </div>
+     <RetailWorkflowTabs label="Expense tasks"
+      daily={['New request','Requests','Cash reconciliation','Overview']}
+      advanced={['Governance']} labels={{'New request':'New expense / cash request',Requests:'Expense register','Cash reconciliation':'Count & reconcile cash',Overview:'Balances'}}
+      value={tab} onChange={setTab} disabled={busy}/>
 
     </section>
 

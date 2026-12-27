@@ -12,6 +12,7 @@ import {
 } from './admin/EnterpriseNavigationModel';
 
 import './admin/enterprise-workspace.css';
+import {dailyEntries,DailyMenu,advancedGroups} from './admin/RetailHome';
 import {ScopedPortalSidebar} from './admin/ScopedWorkspaceNavigation';
 
 export default function EnterprisePortalNavigation({
@@ -22,13 +23,14 @@ export default function EnterprisePortalNavigation({
 
  const [roles,setRoles]=useState<string[]>([]);
  const [open,setOpen]=useState(false);
+ const [all,setAll]=useState(false);
  const [verifiedPath,setVerifiedPath]=useState('');
  const [expanded,setExpanded]=useState<string[]>([]);
  const [signingOut,setSigningOut]=useState(false);
  const [signOutError,setSignOutError]=useState('');
 
  useEffect(()=>{
-  setOpen(false);
+  setOpen(false);setAll(false);
 
   const group=routeGroup(pathname);
 
@@ -221,19 +223,22 @@ export default function EnterprisePortalNavigation({
  }
 
  const currentGroup=routeGroup(pathname);
+ const items=dailyEntries('owner',groups);
+ const advanced=advancedGroups(groups,items);
+ const activeDaily=items.some(item=>item.entry.href===pathname);
 
  return (
   <aside
    className="wf-portal-navigation wf-u-sidebar wf-shell"
    aria-label="Primary navigation"
   >
-   <PortalWorkspaceContext groups={groups} activeKey={pathname}/>
+   {all&&!activeDaily&&<PortalWorkspaceContext groups={groups} activeKey={pathname}/>}
 
    <div className="wf-brand">
     <div className="wf-brand-mark">W</div>
     <div className="wf-brand-copy">
      <strong>walkify<span>.</span></strong>
-     <small>Enterprise Management</small>
+     <small>Retail Management</small>
     </div>
    </div>
 
@@ -244,23 +249,24 @@ export default function EnterprisePortalNavigation({
     aria-controls="wf-u-navigation"
     onClick={()=>setOpen(value=>!value)}
    >
-    {open?'Close workspaces':'Business workspaces'}
+    {open?'Close menu':'Daily work'}
    </button>
 
    <div className="wf-sidebar-caption">
-    BUSINESS WORKSPACES
+    DAILY WORK
    </div>
 
    <nav
     id="wf-u-navigation"
     className={
-     'wf-navigation wf-u-links'+
+     'wf-navigation wf-u-links wf-retail-menu'+
      (open?' wf-u-mobile-open':'')
     }
-    aria-label="Enterprise workspace navigation"
+    aria-label="Retail workspace navigation"
    >
 
-    {groups.map(group=>{
+    <DailyMenu items={items} tab={pathname} all={all} toggle={()=>setAll(value=>!value)} close={()=>setOpen(false)}/>
+    {all&&advanced.map(group=>{
 
      const expandedGroup=expanded.includes(group.id);
      const active=currentGroup?.id===group.id;

@@ -1953,3 +1953,30 @@
   justify-self:start;
  }
 }
+
+/* ERP-SIM-09: matching daily navigation in the main and standalone ERP shells. */
+.wf-retail-menu .wf-submenu{display:grid;gap:3px;padding:4px 0;margin:0 0 10px;border-left:0}
+.wf-retail-menu .wf-submenu-entry,.wf-retail-menu .wf-group-button{
+ display:flex;align-items:center;gap:10px;min-height:38px;text-align:left;white-space:normal;
+ font-size:13px;line-height:1.35;text-decoration:none
+}
+.wf-retail-menu .wf-submenu-entry svg{flex:none;width:17px;height:17px}
+.wf-retail-menu .wf-group-button .wf-group-label{white-space:normal}
+.wf-retail-menu .wf-submenu-entry{padding:9px 10px}
+.wf-u4-sidebar .wf-retail-menu .wf-group-button,.wf-retail-menu>a.wf-group-button{
+ width:100%;box-sizing:border-box;padding:9px 12px;border:0;border-radius:8px;
+ background:transparent;color:inherit;font:inherit;cursor:pointer;text-align:left
+}
+.wf-u4-sidebar .wf-retail-menu .wf-submenu-entry{
+ width:100%;box-sizing:border-box;background:transparent;color:inherit;border:0;border-radius:7px;font:inherit
+}
+.wf-retail-menu .wf-submenu-entry.wf-selected,.wf-retail-menu .wf-submenu-entry:hover,
+.wf-retail-menu .wf-group-button:hover,.wf-retail-menu .wf-group-button.wf-active{
+ background:rgba(29,151,135,.18);color:inherit
+}
+.wf-retail-menu :is(a,button):focus-visible{outline:2px solid #43b5a4;outline-offset:-2px}
+.wf-collapsed .wf-retail-menu .wf-submenu{display:none}
+@media(max-width:900px){.wf-collapsed .wf-sidebar.wf-mobile-open .wf-retail-menu .wf-submenu{display:grid}}
+
+.wf-shell .wf-retail-menu .wf-submenu-entry{display:flex;align-items:center;gap:9px}
+.wf-shell .wf-retail-menu .wf-submenu-entry.wf-selected{background:#155e56;color:white}

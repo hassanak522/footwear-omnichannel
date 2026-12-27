@@ -1,6 +1,7 @@
 'use client';
 
 import {useEffect,useState} from 'react';
+import {RetailWorkflowTabs} from '../WorkflowNavigation';
 type Row=Record<string,any>;
 const API='/api/v1';
 const panel:React.CSSProperties={
@@ -49,6 +50,7 @@ const summaryLabels:Record<string,string>={
 export default function RetailOperations(){
  const [token,setToken]=useState('');
  const [receiptSearch,setReceiptSearch]=useState('');
+ const [tab,setTab]=useState('Sales');
  const [locations,setLocations]=useState<Row[]>([]),[location,setLocation]=useState('');
  const [sales,setSales]=useState<Row[]>([]),[returns,setReturns]=useState<Row[]>([]);
  const [summary,setSummary]=useState<Row|null>(null),[date,setDate]=useState(new Date().toISOString().slice(0,10));
@@ -156,12 +158,11 @@ export default function RetailOperations(){
     </div>
 
     <h1 data-wf-u2-title="true" style={{color:"#172438",margin:"8px 0"}}>
-     Sales and Merchandise Returns
+     Sales & returns
     </h1>
 
     <p style={{color:"#64748b"}}>
-     Review sales, approve merchandise returns
-     and monitor daily branch reconciliation.
+     Review branch sales and returns. Use the desktop POS for checkout and end-of-shift closing.
     </p>
    </header>
 
@@ -229,7 +230,11 @@ export default function RetailOperations(){
       </div>
      </section>
 
-     {summary&&(
+     <RetailWorkflowTabs label="Branch retail tasks"
+      daily={['Sales','Returns','Daily review']} advanced={[]} labels={{Sales:'Sales register',Returns:'Returns', 'Daily review':'Daily review'}}
+      value={tab} onChange={setTab} disabled={busy}/>
+     {tab==='Daily review'&&!summary&&<p>Choose a branch and date, then load branch records.</p>}
+     {summary&&tab==='Daily review'&&(
       <section data-wf-u2-panel="true" style={panel}>
        <div className="wf30d-heading"><span>Daily controls</span><h2>Daily Reconciliation</h2></div>
 
@@ -289,7 +294,7 @@ export default function RetailOperations(){
       </section>
      )}
 
-     <section data-wf-u2-panel="true" style={panel}>
+     {tab==='Sales'&&<section data-wf-u2-panel="true" style={panel}>
       <div className="wf30d-toolbar">
         <div className="wf30d-heading">
          <span>Transaction register</span>
@@ -392,9 +397,10 @@ export default function RetailOperations(){
         No sales loaded for this branch.
        </p>
       )}
-     </section>
+     </section>}
 
-     <details className="wf-r21b-action"><summary>Approve merchandise return</summary>
+     {tab==='Returns'&&<>
+     <details className="wf-r21b-action" open><summary>Approve merchandise return</summary>
 <section data-wf-u2-panel="true" style={panel}>
       <h2 style={{color:"#104c72"}}>
        Approve Merchandise Return
@@ -610,7 +616,7 @@ export default function RetailOperations(){
         No approved returns loaded.
        </p>
       )}
-     </section>
+     </section></>}
     </>
    )}
 

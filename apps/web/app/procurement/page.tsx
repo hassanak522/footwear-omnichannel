@@ -1,7 +1,7 @@
 'use client';
 
 import {readRegisterPages} from '../register-pages';
-import {WorkflowTabs,DeferredAction} from '../admin/WorkflowNavigation';
+import {WorkflowTabs,DeferredAction,RetailWorkflowTabs} from '../admin/WorkflowNavigation';
 /* R14D3_OPERATIONAL_CONTROLS */
 
 import React,{useEffect,useState,useRef} from 'react';
@@ -282,12 +282,14 @@ export default function ProcurementPage(){
 
    if(!commercial){setSuppliers([]);setContracts([]);setScorecards([]);}
 
+   const retailFlow=s.roles.some((role:string)=>['SUPER_ADMIN','RETAIL_CENTRAL_OPERATOR'].includes(role));
    const execution=s.roles.some((role:string)=>[
     'SUPER_ADMIN','PROCUREMENT_MANAGER','PROCUREMENT_OFFICER','WAREHOUSE_MANAGER'
    ].includes(role));
 
    if((['Suppliers','Rate contracts','Reorder','Scorecards'].includes(tab)&&!commercial)||
-      (tab==='Purchase execution'&&!execution)){
+      (tab==='Purchase execution'&&!execution)||
+      (tab==='Convert requisitions'&&(!retailFlow||!commercial||!execution))){
     setLoadedTab('');
     setTab('Requisitions');
     return;
@@ -299,11 +301,11 @@ export default function ProcurementPage(){
    if(tab==='Requisitions'){sources.push({key:'receiving-warehouses',apply:setReceivingWarehouses});sources.push({key:'catalog?purpose='+encodeURIComponent(request.purpose),apply:setCatalog});}
    if(['Rate contracts','Purchase execution'].includes(tab))
     sources.push({key:'catalog',apply:setCatalog});
-   if(['Requisitions','Purchase execution'].includes(tab))
+   if(tab==='Requisitions'||tab==='Convert requisitions'||(tab==='Purchase execution'&&!retailFlow))
     sources.push({key:'requisitions',apply:setRequests});
    if(commercial&&['Requisitions','Suppliers','Rate contracts'].includes(tab))
     sources.push({key:'suppliers',apply:setSuppliers});
-   if(commercial&&['Requisitions','Rate contracts','Purchase execution'].includes(tab))
+   if(commercial&&(['Requisitions','Rate contracts','Convert requisitions'].includes(tab)||(tab==='Purchase execution'&&!retailFlow)))
     sources.push({key:'contracts',apply:setContracts});
    if(commercial&&tab==='Scorecards')
     sources.push({key:'scorecards',apply:value=>setScorecards(value.rows)});
@@ -411,11 +413,13 @@ export default function ProcurementPage(){
   ].includes(role)
  );
 
+ const retail=!!session?.roles?.some((role:string)=>['SUPER_ADMIN','RETAIL_CENTRAL_OPERATOR'].includes(role));
  const tabs=[
   ...(commercialAccess
    ?['Requisitions','Suppliers','Rate contracts','Reorder','Scorecards']
    :['Requisitions']),
-  ...(executionAccess?['Purchase execution']:[])
+  ...(executionAccess?['Purchase execution']:[]),
+  ...(retail&&commercialAccess&&executionAccess?['Convert requisitions']:[])
  ];
 
  return <main data-wf-u2-page="procurement" style={{
@@ -433,7 +437,7 @@ export default function ProcurementPage(){
    }}>
     <div>
      <div style={{fontSize:12,letterSpacing:2}}>WALKIFY</div>
-     <h1 data-wf-u2-title="true" style={{margin:'6px 0'}}>Procurement workspace</h1>
+     <h1 data-wf-u2-title="true" style={{margin:'6px 0'}}>{retail?'Purchasing':'Procurement workspace'}</h1>
      <div data-wf-u2-light-text="true" style={{fontSize:13,color:'#cbd5e1'}}>
       Purchases, suppliers, receiving and invoice reconciliation
      </div>
@@ -473,7 +477,9 @@ export default function ProcurementPage(){
    {!session&&<PortalSignIn portal="procurement"/>}
 
    {session&&<>
-    <WorkflowTabs
+    {retail?<RetailWorkflowTabs label="Purchasing tasks" daily={['Purchase execution','Suppliers']}
+     advanced={['Requisitions','Convert requisitions','Rate contracts','Reorder','Scorecards']} available={tabs} value={tab} onChange={setTab}
+     disabled={busy} labels={{'Purchase execution':'Purchases & receiving','Suppliers':'Suppliers'}}/>:<WorkflowTabs
      label="Procurement workflow"
      disabled={busy}
      available={tabs}
@@ -484,7 +490,7 @@ export default function ProcurementPage(){
       {label:'Suppliers & contracts',tabs:['Suppliers','Rate contracts','Scorecards']},
       {label:'Purchase execution',tabs:['Purchase execution']}
      ]}
-    />
+    />}
 
     {loadedTab!==tab&&<p role="status">{busy?'Loading selected procurement records...':'Selected task data unavailable. Use Refresh to retry.'}</p>}
     {loadedTab===tab&&['Requisitions','Purchase execution'].includes(tab)&&!(tab==='Purchase execution'&&session?.roles?.some((role:string)=>['SUPER_ADMIN','RETAIL_CENTRAL_OPERATOR'].includes(role)))&&<div style={fieldGrid}>
@@ -508,16 +514,14 @@ export default function ProcurementPage(){
     {loadedTab===tab&&tab==='Purchase execution'&&executionAccess&&
      <>
       <ExecutionWorkspace roles={session.roles} catalog={catalog}/>
-      <DeferredAction label="Advanced: convert approved requisitions into purchase orders">
-      <PurchaseConversion
-       requests={requests}
-       contracts={contracts}
-       roles={session.roles}
-      />
-      </DeferredAction>
+      {!retail&&<DeferredAction label="Advanced: convert approved requisitions into purchase orders">
+       <PurchaseConversion requests={requests} contracts={contracts} roles={session.roles}/>
+      </DeferredAction>}
      </>
     }
 
+    {loadedTab===tab&&tab==='Convert requisitions'&&retail&&commercialAccess&&executionAccess&&
+     <PurchaseConversion requests={requests} contracts={contracts} roles={session.roles}/>}
     {loadedTab===tab&&tab==='Requisitions'&&<>
      <details className="wf-r21b-action" open={createRequestOpen} onToggle={e=>setCreateRequestOpen(e.currentTarget.open)}><summary>New purchase requisition</summary>
 <section data-wf-u2-panel="true" style={panel}>

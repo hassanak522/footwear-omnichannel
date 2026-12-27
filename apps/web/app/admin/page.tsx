@@ -72,7 +72,7 @@ export default function Admin(){
  const isWarehouse=roles.includes('WAREHOUSE_MANAGER');
  const isBranch=roles.includes('BRANCH_MANAGER');
 
- const workspace=isHQ?'HQ Management':
+ const workspace=isHQ?'Owner':
    roles.includes('RETAIL_CENTRAL_OPERATOR')?'Central Operations & Accounts':
    isWarehouse?'Warehouse Operations':
    isBranch?'Branch Manager / Cashier':'Staff Workspace';
@@ -625,7 +625,7 @@ export default function Admin(){
     </p>
    </div>
 
-   <small>Walkify Enterprise Management</small>
+   <small>Walkify Retail Management</small>
 
   </div>
 
