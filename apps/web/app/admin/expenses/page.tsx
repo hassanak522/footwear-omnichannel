@@ -1069,6 +1069,16 @@ export default function ExpensesPage(){
    if(!active)return;
 
    setSession(result);
+   if(result.retailCentral){
+    const action=window.location.hash;
+    if(action==='#expense'||action==='#fund'||action==='#return'){
+     setTab('New request');
+     if(action!=='#expense')setForm({...initialForm,
+      kind:action==='#fund'?'PETTY_CASH_FUNDING':'PETTY_CASH_RETURN',method:'BANK_TRANSFER'});
+    }
+    if(action==='#approved'||action==='#register')setTab('Requests');
+    if(action==='#count')setTab('Cash reconciliation');
+   }
 
    setUnresolved(
     Boolean(localStorage.getItem(storageKey(result.actorId)))
@@ -1082,7 +1092,13 @@ export default function ExpensesPage(){
 
     const data=await api('locations/'+first);
 
-    if(active)setWorkspace(data);
+    if(active){
+     setWorkspace(data);
+     if(result.retailCentral&&window.location.hash==='#approved'){
+      const approved=data.requests?.filter((row:Row)=>row.status==='APPROVED')??[];
+      if(approved.length===1)setSelectedId(approved[0].id);
+     }
+    }
 
    }
 
@@ -1362,6 +1378,7 @@ export default function ExpensesPage(){
 
     }
 
+    {session?.retailCentral&&<a href="/admin/finance-workspace">Back to daily accounts</a>}
     <h1 data-wf-u2-title="true">Expenses and Petty Cash</h1>
 
     <p style={{color:'#64748b'}}>
@@ -1756,7 +1773,8 @@ export default function ExpensesPage(){
       </p>
 
       <Table
-       rows={loaded.requests??[]}
+       rows={session?.retailCentral?[...(loaded.requests??[])].sort((a,b)=>
+        Number(b.status==='APPROVED')-Number(a.status==='APPROVED')):loaded.requests??[]}
        onSelect={row=>{
 
         setSelectedId(row.id);

@@ -1816,6 +1816,36 @@ export class WholesaleExecutionController {
   });
  }
 
+ @Get('daily-receivables')
+ @Roles('FINANCE_OFFICER')
+ async dailyReceivables(@CurrentUser() user:Principal){
+  if(!user.roles.includes('RETAIL_CENTRAL_OPERATOR')||user.locations.length!==1){
+   throw new ForbiddenException('Assigned central operator required');
+  }
+  const warehouseId=user.locations[0];
+  return this.transact(async tx=>{
+   const warehouse=await tx.location.findFirst({
+    where:{id:warehouseId,active:true,type:'WAREHOUSE'},select:{id:true}
+   });
+   if(!warehouse)throw new ForbiddenException('Active warehouse required');
+   const rows=await tx.wholesaleInvoice.findMany({
+    where:{order:{warehouseId}},select:{id:true,total:true,dueAt:true}
+   });
+   const settlements=await loadWholesaleSettlements(tx,rows.map(row=>row.id));
+   let outstanding=new Prisma.Decimal(0);
+   let pendingPayments=new Prisma.Decimal(0);
+   let overdue=0;
+   const now=Date.now();
+   for(const invoice of rows){
+    const entry=requireWholesaleSettlement(settlements,invoice);
+    outstanding=outstanding.plus(entry.outstanding);
+    pendingPayments=pendingPayments.plus(entry.pendingPayments);
+    if(entry.outstanding.gt(0)&&invoice.dueAt.getTime()<now)overdue++;
+   }
+   return {outstanding:outstanding.toFixed(2),pendingPayments:pendingPayments.toFixed(2),overdue};
+  });
+ }
+
  @Get('invoices')
  @Roles(...READ_ROLES)
  async invoices(

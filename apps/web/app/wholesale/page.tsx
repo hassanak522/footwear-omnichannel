@@ -2454,7 +2454,9 @@ export default function WholesalePage(){
 
    setSession(s);
    if(s.roles?.some((role:string)=>['SUPER_ADMIN','RETAIL_CENTRAL_OPERATOR'].includes(role))){
-    setTab('Orders');
+    const collect=s.roles.includes('RETAIL_CENTRAL_OPERATOR')&&window.location.hash==='#collections';
+    setTab(collect?'Invoices':'Orders');
+    if(collect)void run(loadInvoices);
     setDirect(s.fulfillmentEnabled===true);
    }
    setWarehouses(w);
@@ -3244,6 +3246,8 @@ export default function WholesalePage(){
    {['Invoices','Dispatch documents','Returns'].includes(tab)&&<>
 
     <section data-wf-u2-panel="true" style={panel}>
+     {tab==='Invoices'&&session?.roles?.includes('RETAIL_CENTRAL_OPERATOR')&&
+      <a href="/admin/finance-workspace">Back to daily accounts</a>}
      <h2>{tab==='Invoices'?'Invoice register':'Invoice selection'}</h2>
      <Field label="Filter by customer">
       {customerSelect}
@@ -3253,7 +3257,8 @@ export default function WholesalePage(){
       Load invoices
      </button>
      {tab==='Invoices'&&invoices.length>0&&<p>Loaded invoices · Verified outstanding PKR {invoices.reduce((n,i)=>n+Number(i.outstanding),0).toFixed(2)} · Pending verification PKR {invoices.reduce((n,i)=>n+Number(i.pendingPayments),0).toFixed(2)}</p>}
-     {tab==='Invoices'&&<Table rows={invoices} columns={[
+     {tab==='Invoices'&&<Table rows={invoices.map(row=>({...row,customerName:row.order?.customerName}))} columns={[
+      {key:'customerName',label:'Customer'},
       {key:'invoiceNumber',label:'Invoice'},
       {key:'total',label:'Total PKR'},
       {key:'creditNotes',label:'Posted credits'},
@@ -3299,7 +3304,7 @@ export default function WholesalePage(){
         <option value="">Select invoice</option>
         {invoices.map(i=>
          <option key={i.id} value={i.id}>
-          {i.invoiceNumber} - {i.outstanding}
+          {i.invoiceNumber} - {i.order?.customerName} - {i.outstanding}
          </option>
         )}
        </select>
