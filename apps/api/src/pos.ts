@@ -1,4 +1,5 @@
 import {assertOfflineIssuance} from './offline-release';
+import {isSingleBranchOperator} from './retail-branch-approval';
 import {runtimeSetting} from './runtime-configuration';
 import {
  inventoryPosition,
@@ -527,7 +528,8 @@ export class PosService {
      );
     }
 
-    if(authorization.cashierId===u.id){
+    if(authorization.cashierId===u.id&&
+       !await isSingleBranchOperator(tx,u,authorization.locationId)){
      throw new ForbiddenException(
       'Independent manager reconciliation required'
      );
@@ -720,6 +722,7 @@ export class PosService {
        shiftId:authorization.shiftId,
        finalSequence:actualLast,
        acceptedCash:actualCash.toFixed(2),
+       ...(authorization.cashierId===u.id?{authorization:'SINGLE_BRANCH_OPERATOR_SYSTEM_RECONCILIATION'}:{}),
        released,
        note:dto.note.trim()
       }
@@ -983,7 +986,8 @@ export class PosService {
 
     this.branchAccess(u,record.locationId);
 
-    if(record.cashierId===u.id){
+    if(record.cashierId===u.id&&
+       !await isSingleBranchOperator(tx,u,record.locationId)){
      throw new ForbiddenException(
       'Independent manager required'
      );
@@ -1385,7 +1389,8 @@ export class PosService {
 
     this.branchAccess(u,record.locationId);
 
-    if(record.cashierId===u.id){
+    if(record.cashierId===u.id&&
+       !await isSingleBranchOperator(tx,u,record.locationId)){
      throw new ForbiddenException(
       'Independent manager required'
      );
@@ -1541,7 +1546,8 @@ export class PosService {
      );
     }
 
-    if(shift.cashierId===u.id){
+    if(shift.cashierId===u.id&&
+       !await isSingleBranchOperator(tx,u,shift.locationId)){
      throw new ForbiddenException(
       'Independent manager authorization required'
      );
@@ -1782,7 +1788,8 @@ const outstanding=
        shiftId:shift.id,
        cashierId:shift.cashierId,
        expiresAt:expiresAt.toISOString(),
-       terminalPolicy:{authorizedById:policy.authorizedById,reviewReference:policy.reviewReference,maxUnits:policy.maxUnits,maxPkr:policy.maxPkr,allocatedPkr:authorizedTotal.toFixed(2)},
+       terminalPolicy:{authorizedById:policy.authorizedById,reviewReference:policy.reviewReference,maxUnits:policy.maxUnits,maxPkr:policy.maxPkr,allocatedPkr:authorizedTotal.toFixed(2),
+        ...(policy.singleOperatorId===shift.cashierId?{singleOperatorId:shift.cashierId}:{})},
        allocations
       }
      }

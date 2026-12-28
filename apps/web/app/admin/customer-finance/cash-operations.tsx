@@ -393,8 +393,9 @@ export default function CashOperations({request}:Props){
      </div>
 
      <p>
-      Management actions require authorized accounts
-      and independent review.
+      A verified, exact cash count can be system-approved for a single
+      assigned Branch Manager / Cashier. Discrepancies and physical cash
+      handover receipt still require independent review.
      </p>
 
      <h3>

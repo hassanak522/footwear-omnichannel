@@ -2,12 +2,13 @@ import {BadRequestException,ConflictException} from '@nestjs/common';
 import {Prisma} from '@prisma/client';
 import type {Principal} from './auth';
 import {reauthenticateOwner,soleOwner} from './owner-authorization';
+import {singleBranchOperatorId} from './retail-branch-approval';
 
 type Tx=Prisma.TransactionClient;
 type Values=Record<string,string|null>;
 type Row=Record<string,unknown>;
 type Device={id:string;code:string;locationId:string;location:{id:string;code:string;name:string;type:string;active:boolean};active:boolean};
-type Policy={enabled:boolean;deviceId:string;locationId:string;maxUnits:number;maxPkr:number;reviewReference:string;reason:string;authorizedById:string;authorizedAt:string};
+type Policy={enabled:boolean;deviceId:string;locationId:string;maxUnits:number;maxPkr:number;reviewReference:string;reason:string;authorizedById:string;authorizedAt:string;singleOperatorId?:string};
 const PREFIX='R24_OFFLINE_DEVICE:';
 export const OFFLINE_FLAG='POS_OFFLINE_AUTHORIZATION_ENABLED';
 const RUNTIME='R22_RUNTIME_CONFIGURATION';
@@ -67,13 +68,14 @@ async function deviceFacts(tx:Tx,device:Device,values:Values,accountingReady:boo
  const blockers:string[]=[];
  if(!device.active||!device.location.active||device.location.type!=='BRANCH')blockers.push('Active registered branch terminal required');
  if(!accountingReady||!mappingReady)blockers.push('Active costing, posted-accounting cutover and classified retail account mappings required');
- if(!r.independent)blockers.push('Assign distinct active cashier and branch manager');
+ const singleOperatorId=r.independent?null:await singleBranchOperatorId(tx,device.locationId);
+ if(!r.independent&&!singleOperatorId)blockers.push('Assign a single-location Branch Manager / Cashier or distinct active cashier and manager');
  if(r.stockExceptions||r.reservationExceptions)blockers.push('Reconcile stock, cost and offline allocation balances');
  if(r.openCounts)blockers.push('Close or cancel open physical stock counts');
  if(r.offlineExceptions)blockers.push('Resolve existing offline exceptions');
  if(r.outstanding)blockers.push('Reconcile existing terminal authorization before new issuance');
  if(!r.eligibleRows)blockers.push('No positively valued trade SKU with stock available');
- return {...r,mappingReady,blockers,ready:blockers.length===0};
+ return {...r,singleOperatorId,mappingReady,blockers,ready:blockers.length===0};
 }
 
 async function registeredDevices(tx:Tx):Promise<Device[]>{
@@ -87,10 +89,14 @@ export async function offlineReleaseReadiness(tx:Tx,values:Values,version:number
  const accountingReady=await globalChecks(tx,values);
  const rows=await Promise.all(devices.map(async device=>{
   const row=policies.find(p=>p.code===PREFIX+device.id);
-  return {...device,...await deviceFacts(tx,device,values,accountingReady),policy:policyOf(row?.value,device),policyVersion:row?.version??0};
+  const facts=await deviceFacts(tx,device,values,accountingReady);
+  const policy=policyOf(row?.value,device);
+  const authorizationCurrent=!!policy?.enabled&&
+   (facts.independent||!!facts.singleOperatorId&&policy.singleOperatorId===facts.singleOperatorId);
+  return {...device,...facts,policy,authorizationCurrent,policyVersion:row?.version??0};
  }));
  return {version,pending,enabled:values[OFFLINE_FLAG]==='true',accountingReady,canOwnerAuthorize:await soleOwner(tx,user),devices:rows,
-  eligibleDevices:rows.filter(d=>d.ready&&d.policy?.enabled).length,issuanceScope:'CASH_ONLY_TERMINAL_POLICY',authorizationHours:4};
+  eligibleDevices:rows.filter(d=>d.ready&&d.authorizationCurrent).length,issuanceScope:'CASH_ONLY_TERMINAL_POLICY',authorizationHours:4};
 }
 
 export async function setOfflineDevicePolicy(tx:Tx,values:Values,version:number,pending:boolean,body:any,user:Principal){
@@ -110,12 +116,15 @@ export async function setOfflineDevicePolicy(tx:Tx,values:Values,version:number,
  const maxPkr=body.enabled?body.maxPkr:prior!.maxPkr;
  if(reviewReference.length<5||reviewReference.length>250||!Number.isInteger(maxUnits)||maxUnits<1||maxUnits>500||
   !Number.isInteger(maxPkr)||maxPkr<1||maxPkr>1000000)throw new BadRequestException('Evidence reference and valid offline quantity/value limits required');
+ let singleOperatorId=prior?.singleOperatorId;
  if(body.enabled){
   if(body.reviewed!==true)throw new BadRequestException('Explicit terminal, staff and offline risk review required');
   const facts=await deviceFacts(tx,device,values,await globalChecks(tx,values));
   if(!facts.ready)throw new ConflictException(facts.blockers.join('; '));
+  singleOperatorId=facts.singleOperatorId??undefined;
  }
- const policy:Policy={enabled:body.enabled,deviceId:device.id,locationId:device.locationId,maxUnits,maxPkr,reviewReference,reason,authorizedById:user.id,authorizedAt:new Date().toISOString()};
+ const policy:Policy={enabled:body.enabled,deviceId:device.id,locationId:device.locationId,maxUnits,maxPkr,reviewReference,reason,authorizedById:user.id,authorizedAt:new Date().toISOString(),
+  ...(singleOperatorId?{singleOperatorId}:{})};
  const value=JSON.parse(JSON.stringify(policy)) as Prisma.InputJsonObject;
  const saved=await tx.enterprisePolicy.upsert({where:{code},create:{code,description:'Owner-authorized terminal offline issuance limits',value,updatedById:user.id},update:{value,version:{increment:1},updatedById:user.id}});
  await tx.auditLog.create({data:{actorId:user.id,entityType:'R24OfflineDevicePolicy',entityId:device.id,
@@ -129,7 +138,10 @@ export async function validateOfflineFlagEnable(tx:Tx,values:Values){
  const policies=await tx.enterprisePolicy.findMany({where:{code:{startsWith:PREFIX}},select:{code:true,value:true}});
  for(const device of devices){
   const row=policies.find(p=>p.code===PREFIX+device.id);
-  if(policyOf(row?.value,device)?.enabled&&(await deviceFacts(tx,device,values,true)).ready)return;
+  const policy=policyOf(row?.value,device);
+  if(!policy?.enabled)continue;
+  const facts=await deviceFacts(tx,device,values,true);
+  if(facts.ready&&(facts.independent||!!facts.singleOperatorId&&policy.singleOperatorId===facts.singleOperatorId))return;
  }
  throw new ConflictException('Authorize at least one ready terminal and complete its offline issuance prerequisites first');
 }
@@ -143,15 +155,18 @@ export async function assertOfflineIssuance(tx:Tx,device:Device,actor:Principal,
  const settings=obj(obj(rows.find(r=>r.code===RUNTIME)?.value).values) as Values;
  const policy=policyOf(rows.find(r=>r.code===PREFIX+device.id)?.value,device);
  if(settings[OFFLINE_FLAG]!=='true'||!policy?.enabled)throw new ConflictException('Terminal offline issuance has not been authorized or is suspended');
- if(actor.id===cashierId)throw new ConflictException('Independent manager and cashier required');
+ const facts=await deviceFacts(tx,device,settings,await globalChecks(tx,settings));
+ if(!facts.ready)throw new ConflictException(facts.blockers.join('; '));
+ const singleOperator=!!facts.singleOperatorId&&
+  policy.singleOperatorId===facts.singleOperatorId&&cashierId===facts.singleOperatorId;
+ if(!facts.independent&&!singleOperator)throw new ConflictException('Owner must authorize the current single-operator terminal assignment');
+ if(actor.id===cashierId&&!singleOperator)throw new ConflictException('Independent manager and cashier required');
  const [actorValid]=await tx.$queryRaw<{manager:boolean;cashier:boolean}[]>`
   SELECT EXISTS(SELECT 1 FROM "User" u JOIN "UserRole" ur ON ur."userId"=u.id JOIN "Role" r ON r.id=ur."roleId"
     WHERE u.id=${actor.id}::uuid AND u.status='ACTIVE' AND (r.code='SUPER_ADMIN' OR (r.code='BRANCH_MANAGER' AND EXISTS(SELECT 1 FROM "UserLocation" ul WHERE ul."userId"=u.id AND ul."locationId"=${device.locationId}::uuid)))) AS manager,
    EXISTS(SELECT 1 FROM "User" u JOIN "UserRole" ur ON ur."userId"=u.id JOIN "Role" r ON r.id=ur."roleId"
-    JOIN "UserLocation" ul ON ul."userId"=u.id WHERE u.id=${cashierId}::uuid AND u.status='ACTIVE' AND r.code='CASHIER' AND ul."locationId"=${device.locationId}::uuid) AS cashier
+    JOIN "UserLocation" ul ON ul."userId"=u.id WHERE u.id=${cashierId}::uuid AND u.status='ACTIVE' AND (r.code='CASHIER' OR (${singleOperator} AND r.code='BRANCH_MANAGER')) AND ul."locationId"=${device.locationId}::uuid) AS cashier
  `;
  if(!actorValid?.manager||!actorValid?.cashier)throw new ConflictException('Current database manager and cashier assignments required');
- const facts=await deviceFacts(tx,device,settings,await globalChecks(tx,settings));
- if(!facts.ready)throw new ConflictException(facts.blockers.join('; '));
  return policy;
 }

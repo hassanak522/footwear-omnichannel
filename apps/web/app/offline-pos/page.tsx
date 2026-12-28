@@ -693,7 +693,7 @@ export default function OfflinePosPage(){
 
        <p>
         Final reconciliation requires the terminal's
-        sealed journal and independent manager approval.
+        sealed journal and authorized manager approval.
         Suspension does not release inventory or
         immediately disable a disconnected terminal.
        </p>

@@ -6,6 +6,9 @@ import { BadRequestException, Body, ConflictException, Controller, ForbiddenExce
 import { IsEnum, IsNumber, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import { CashReconciliationStatus, Prisma } from '@prisma/client';
 import { Db } from './db';
+import {isSingleBranchOperator} from './retail-branch-approval';
+
+const MATCHED_CASH_NOTE='System matched closing snapshot and verified cash denominations; no variance. Physical handover remains separate.';
 import { assertLocation, CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard } from './auth';
 
 class SubmitCashDto {
@@ -38,22 +41,32 @@ export class CashReconciliationController {
  }
   @Post('submit') @Roles('SUPER_ADMIN','BRANCH_MANAGER','CASHIER')
   async submit(@Body() d:SubmitCashDto,@CurrentUser() u:Principal){
-    const shift=await this.db.posShift.findUniqueOrThrow({where:{id:d.shiftId}});
-    assertLocation(u,shift.locationId);
-    if(shift.status!=='CLOSED')throw new ConflictException('Close the POS shift before reconciliation');
-    if(!this.isManager(u)&&shift.cashierId!==u.id)throw new ForbiddenException('Only the shift cashier may submit');
-    const snapshot=await this.db.posShiftClosingSnapshot.findUnique({where:{shiftId:d.shiftId}});
-    if(!snapshot)throw new ConflictException('Closed legacy shift has no verified closing snapshot; manual review required');
-    const countedCents=Math.round(d.countedCash*100);
-    const snapshotCountedCents=Math.round(snapshot.countedCash.toNumber()*100);
-    if(countedCents!==snapshotCountedCents)throw new ConflictException('Reconciliation counted cash must equal the shift closing snapshot; record a separate recount discrepancy');
     try{
-      return await this.db.cashReconciliation.create({data:{
-        shiftId:shift.id,locationId:shift.locationId,
-        openingCash:snapshot.openingCash,recordedCashSales:snapshot.cashSales,
-        expectedCash:snapshot.expectedCash,countedCash:snapshot.countedCash,variance:snapshot.variance,
-        cashierNote:d.note.trim(),submittedById:u.id
-      }});
+      return await this.db.$transaction(async tx=>{
+        const {shift,snapshot}=await this.cashOperationsContext(tx,d.shiftId,u);
+        const countedCents=Math.round(d.countedCash*100);
+        const snapshotCountedCents=Math.round(snapshot.countedCash.toNumber()*100);
+        if(countedCents!==snapshotCountedCents)throw new ConflictException('Reconciliation counted cash must equal the shift closing snapshot; record a separate recount discrepancy');
+        const matched=await this.routineCashMatch(tx,shift,snapshot,u);
+        const record=await tx.cashReconciliation.create({data:{
+          shiftId:shift.id,locationId:shift.locationId,
+          openingCash:snapshot.openingCash,recordedCashSales:snapshot.cashSales,
+          expectedCash:snapshot.expectedCash,countedCash:snapshot.countedCash,variance:snapshot.variance,
+          cashierNote:d.note.trim(),submittedById:u.id,
+          status:matched?'APPROVED':'SUBMITTED',
+          ...(matched?{reviewedById:u.id,reviewedAt:new Date(),reviewNote:MATCHED_CASH_NOTE}:{})
+        }});
+        if(matched)await tx.auditLog.create({data:{
+          actorId:u.id,action:'CASH_RECONCILIATION_REVIEWED',entityType:'CashReconciliation',
+          entityId:record.id,before:{status:'SUBMITTED'},after:{
+           status:'APPROVED',shiftId:shift.id,locationId:shift.locationId,
+           submittedById:u.id,reviewedById:u.id,variance:record.variance.toString(),
+           reviewNote:MATCHED_CASH_NOTE,authorization:'SYSTEM_MATCHED_SINGLE_BRANCH_OPERATOR',
+           independentPhysicalReceipt:false
+          }
+        }});
+        return record;
+      },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
     }catch(e){if(e instanceof Prisma.PrismaClientKnownRequestError&&e.code==='P2002')throw new ConflictException('Reconciliation already submitted for this shift');throw e;}
   }
  @Get()
@@ -128,6 +141,22 @@ export class CashReconciliationController {
    }
 
    return {shift,snapshot};
+ }
+
+ private async routineCashMatch(
+   tx:Prisma.TransactionClient,
+   shift:{id:string;locationId:string;deviceId:string;cashierId:string;status:string},
+   snapshot:{locationId:string;deviceId:string;cashierId:string;variance:Prisma.Decimal;countedCash:Prisma.Decimal;expectedCash:Prisma.Decimal;conflictedSales:number},
+   u:Principal
+ ){
+   if(shift.status!=='CLOSED'||shift.cashierId!==u.id||
+      snapshot.locationId!==shift.locationId||snapshot.deviceId!==shift.deviceId||
+      snapshot.cashierId!==shift.cashierId||!snapshot.variance.eq(0)||
+      !snapshot.countedCash.eq(snapshot.expectedCash)||snapshot.conflictedSales!==0||
+      !await isSingleBranchOperator(tx,u,shift.locationId))return false;
+   const count=await tx.posCashDenominationCount.findUnique({where:{shiftId:shift.id}});
+   return !!count&&count.recordedById===u.id&&count.locationId===shift.locationId&&
+    count.total.eq(snapshot.countedCash);
  }
 
  @Get('operations/:shiftId')
@@ -804,25 +833,24 @@ export class CashReconciliationController {
   if(rec.status!=='SUBMITTED')throw new ConflictException('Already reviewed');
   if(d.status!=='APPROVED'&&d.status!=='DISPUTED')throw new BadRequestException('Review must APPROVE or DISPUTE');
   if(!d.note.trim())throw new BadRequestException('Review note required');
-  // R10_3D24A_INDEPENDENT_REVIEW
-  // R10_3D33_INDEPENDENT_SHIFT_REVIEW
-   const reviewedShift=await this.db.posShift.findUniqueOrThrow({
-    where:{id:rec.shiftId}
-   });
-
-   if(reviewedShift.cashierId===u.id){
-    throw new ForbiddenException(
-     'Shift cashier cannot approve or dispute their own cash reconciliation'
-    );
-   }
-
-   if(rec.submittedById===u.id){
-   throw new ForbiddenException(
-    'Reconciliation submitter cannot review their own submission'
-   );
-  }
-
   return this.db.$transaction(async tx=>{
+   await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(hashtext(${'pos-shift-id:'+rec.shiftId}))
+   `;
+   const current=await tx.cashReconciliation.findUniqueOrThrow({where:{id}});
+   const reviewedShift=await tx.posShift.findUniqueOrThrow({where:{id:current.shiftId}});
+   const own=reviewedShift.cashierId===u.id||current.submittedById===u.id;
+   let matched=false;
+   if(own&&d.status==='APPROVED'&&current.submittedById===u.id){
+    const snapshot=await tx.posShiftClosingSnapshot.findUnique({where:{shiftId:current.shiftId}});
+    matched=!!snapshot&&current.locationId===snapshot.locationId&&
+     current.variance.eq(0)&&current.expectedCash.eq(snapshot.expectedCash)&&
+     current.countedCash.eq(snapshot.countedCash)&&
+     await this.routineCashMatch(tx,reviewedShift,snapshot,u);
+   }
+   if(own&&!matched)throw new ForbiddenException(
+    'Independent owner or finance review required for discrepancies or unverified counts'
+   );
 
    const result=await tx.cashReconciliation.updateMany({
     where:{
@@ -833,7 +861,7 @@ export class CashReconciliationController {
      status:d.status,
      reviewedById:u.id,
      reviewedAt:new Date(),
-     reviewNote:d.note.trim()
+     reviewNote:matched?MATCHED_CASH_NOTE:d.note.trim()
     }
    });
 
@@ -863,13 +891,14 @@ export class CashReconciliationController {
       submittedById:reviewed.submittedById,
       reviewedById:u.id,
       variance:reviewed.variance.toString(),
-      reviewNote:d.note.trim()
+      reviewNote:reviewed.reviewNote,
+      ...(matched?{authorization:'SYSTEM_MATCHED_SINGLE_BRANCH_OPERATOR',independentPhysicalReceipt:false}:{})
      }
     }
    });
 
    return reviewed;
 
-  });
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
 }

@@ -6,7 +6,7 @@ import type {CSSProperties} from 'react';
 type Values=Record<string,string|null>;
 type Device={
  id:string;code:string;location:{code:string;name:string};cashiers:number;managers:number;
- eligibleRows:number;outstanding:number;blockers:string[];ready:boolean;policyVersion:number;
+ eligibleRows:number;outstanding:number;blockers:string[];ready:boolean;policyVersion:number;singleOperatorId:string|null;authorizationCurrent:boolean;
  policy:{enabled:boolean;maxUnits:number;maxPkr:number;reviewReference:string;authorizedAt:string}|null;
 };
 type Model={version:number;pending:boolean;enabled:boolean;canOwnerAuthorize:boolean;devices:Device[];eligibleDevices:number};
@@ -67,7 +67,7 @@ export default function OfflineReleaseControls({values,editable,dirty,version,se
   <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
    <h2 style={{margin:0}}>Offline POS release</h2><button disabled={busy} onClick={()=>void load()}>Refresh terminals</button>
   </div>
-  <p>Controlled cash-only issuance, up to four hours per authorization. Every request requires an active device, open cashier shift, independent manager, available stock and matching costing. Existing authorizations can be synchronized and reconciled even after suspension.</p>
+  <p>Controlled cash-only issuance, up to four hours per authorization. Every request requires an active device, open cashier shift, authorized manager, available stock and matching costing. A single assigned Branch Manager / Cashier may authorize their own shift only under the owner's terminal policy. Existing authorizations can be synchronized and reconciled even after suspension.</p>
   {error&&<p role="alert" style={{color:'#991b1b'}}>{error}</p>}
   {notice&&<p role="status" style={{color:'#166534'}}>{notice}</p>}
   {model&&<>
@@ -78,8 +78,8 @@ export default function OfflineReleaseControls({values,editable,dirty,version,se
     <tbody>{model.devices.map(d=><tr key={d.id} style={{borderTop:'1px solid #e2e8f0'}}>
      <td style={{padding:'8px 4px'}}><button disabled={busy} onClick={()=>select(d)}>{d.code}</button><div>{d.location.code}</div></td>
      <td>{d.policy?.enabled?d.policy.maxUnits+' units / PKR '+d.policy.maxPkr.toLocaleString():'Not authorized'}</td>
-     <td>{d.cashiers} / {d.managers}</td><td>{d.eligibleRows}</td><td>{d.outstanding}</td>
-     <td style={{color:d.ready?'#166534':'#92400e'}}>{d.ready?'Ready':d.blockers.join('; ')}</td>
+     <td>{d.singleOperatorId?'Single manager / cashier':d.cashiers+' / '+d.managers}</td><td>{d.eligibleRows}</td><td>{d.outstanding}</td>
+     <td style={{color:d.ready?'#166534':'#92400e'}}>{d.ready?(d.policy?.enabled&&!d.authorizationCurrent?'Owner reauthorization required':'Ready'):d.blockers.join('; ')}</td>
     </tr>)}</tbody>
    </table></div>}
    {device&&<div style={{marginTop:16,border:'1px solid #e2e8f0',borderRadius:8,padding:12}}>
