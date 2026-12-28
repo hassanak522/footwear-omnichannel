@@ -1,4 +1,5 @@
 'use client';
+import TaskViews from '../../TaskViews';
 
 import {useEffect,useState} from 'react';
 import type {CSSProperties} from 'react';
@@ -370,6 +371,9 @@ export default function FinalSettlementWorkspace(){
 
    </section>
 
+   <div className="settlement-no-print">
+   <TaskViews label="Settlement evidence" busy={busy} views={{
+    'Payroll history':<>
    <section data-wf-u2-panel="true" style={panel}
     className="settlement-no-print">
 
@@ -419,7 +423,8 @@ export default function FinalSettlementWorkspace(){
     </div>
 
    </section>
-
+    </>,
+    'Credit agreements':<>
    <section data-wf-u2-panel="true" style={panel}
     className="settlement-no-print">
 
@@ -473,6 +478,9 @@ export default function FinalSettlementWorkspace(){
     </p>
 
    </section>
+    </>,
+   }}/>
+   </div>
 
    <section data-wf-u2-panel="true" style={panel}
     className="settlement-no-print">

@@ -1,4 +1,5 @@
 'use client';
+import {RecordWorkspace} from '../../RecordWorkspace';
 
 import OperationalTable from '../../OperationalTable';
 
@@ -63,6 +64,8 @@ export default function EmployeeAccounts(){
 
  const [employees,setEmployees]=useState<Row[]>([]);
  const [selectedId,setSelectedId]=useState('');
+ const [accountView,setAccountView]=useState('Account');
+ const [loadingAudit,setLoadingAudit]=useState(false);
  const [search,setSearch]=useState('');
  const [email,setEmail]=useState('');
  const [password,setPassword]=useState('');
@@ -97,6 +100,7 @@ export default function EmployeeAccounts(){
 
  async function selectEmployee(item:Row){
 
+  setAccountView('Account');setLoadingAudit(true);
   setSelectedId(item.id);
   setEmail(item.user?.email||item.email||'');
   setPassword('');
@@ -121,14 +125,13 @@ export default function EmployeeAccounts(){
   }catch(error:any){
 
    setError(error.message);
-
-  }
+  }finally{setLoadingAudit(false)}
 
  }
 
  async function execute(){
 
-  if(busy||!selected)return;
+  if(busy||loadingAudit||!selected)return;
 
   if(operation==='disable'&&
    !window.confirm(
@@ -260,10 +263,11 @@ export default function EmployeeAccounts(){
     <small>Up to 200 matching employees are displayed.</small>
    </section>
 
-   {selected&&<section data-wf-u2-panel="true" style={panel}>
-
-    <h2>{selected.fullName}</h2>
-
+   {selected&&<RecordWorkspace title={selected.fullName} subtitle={selected.employeeNumber}
+    sections={['Account','Audit history']} current={accountView} onSelect={setAccountView}
+    busy={busy||loadingAudit} onBack={()=>{setPassword('');setSelectedId('');setHistory([])}}
+    feedback={<>{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}</>}>
+    <div hidden={accountView!=='Account'}>
     {selected.user&&!dedicated?(
      <p>
       This employee has an operational account.
@@ -336,14 +340,15 @@ export default function EmployeeAccounts(){
        lowercase, number and symbol.
       </p>
 
-      <button style={button} disabled={busy}>
+      <button style={button} disabled={busy||loadingAudit}>
        {busy?'Processing...':'Apply account operation'}
       </button>
 
      </form>
     )}
 
-    <h3>Account audit history</h3>
+    </div>
+    {accountView==='Audit history'&&<>
 
     {!history.length&&<p>No account audit records.</p>}
 
@@ -362,7 +367,7 @@ export default function EmployeeAccounts(){
      </div>
     ))}
 
-   </section>}
+    </>}</RecordWorkspace>}
 
   </main>
  );

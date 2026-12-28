@@ -1,4 +1,5 @@
 'use client';
+import TaskViews from '../../TaskViews';
 
 import {useEffect,useState} from 'react';
 import type {CSSProperties,FormEvent,ReactNode} from 'react';
@@ -407,6 +408,8 @@ export default function AdvancedCompensation(){
    </>}
 
    {tab==='Policies'&&<>
+   <TaskViews label="Compensation policies" busy={busy} views={{
+    'New policy':<>
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Create compensation policy</h2>
 
@@ -650,7 +653,8 @@ export default function AdvancedCompensation(){
       </button>
      </form>
     </section>
-
+    </>,
+    'Policy register':<>
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Policy register</h2>
 
@@ -692,9 +696,13 @@ export default function AdvancedCompensation(){
 
      {!policies.length&&<p>No policies recorded.</p>}
     </section>
+    </>,
+   }}/>
    </>}
 
    {tab==='Loans & Advances'&&<>
+   <TaskViews label="Employee credit" busy={busy} views={{
+    'New request':<>
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Employee credit request</h2>
 
@@ -778,7 +786,8 @@ export default function AdvancedCompensation(){
       before approval can generate the repayment schedule.
      </p>
     </section>
-
+    </>,
+    'Credit and repayments':<>
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Credit and repayment register</h2>
 
@@ -824,9 +833,13 @@ export default function AdvancedCompensation(){
 
      {!credits.length&&<p>No credit requests recorded.</p>}
     </section>
+    </>,
+   }}/>
    </>}
 
    {tab==='Sales Attribution'&&<>
+   <TaskViews label="Sales attribution" busy={busy} views={{
+    'Attribute sale':<>
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Attribute accepted POS sale</h2>
 
@@ -878,7 +891,8 @@ export default function AdvancedCompensation(){
       earning or payment entitlement.
      </p>
     </section>
-
+    </>,
+    'Attribution register':<>
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Sales attribution register</h2>
 
@@ -905,9 +919,14 @@ export default function AdvancedCompensation(){
 
      {!assignments.length&&<p>No sales attributed.</p>}
     </section>
+    </>,
+   }}/>
    </>}
 
    {tab==='Approval Queue'&&<>
+   <p role="status">Pending policies · {pendingPolicies.length}　 Pending credit requests · {pendingCredits.length}</p>
+   <TaskViews label="Independent approvals" busy={busy} views={{
+    'Policies':<>
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Pending policy decisions</h2>
 
@@ -945,7 +964,8 @@ export default function AdvancedCompensation(){
 
      {!pendingPolicies.length&&<p>No pending policies.</p>}
     </section>
-
+    </>,
+    'Credit requests':<>
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Pending credit decisions</h2>
 
@@ -981,6 +1001,8 @@ export default function AdvancedCompensation(){
 
      {!pendingCredits.length&&<p>No pending credit requests.</p>}
     </section>
+    </>,
+   }}/>
    </>}
 
    {tab==='Final Settlements'&&

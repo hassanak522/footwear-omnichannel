@@ -1,4 +1,5 @@
 'use client';
+import {RecordWorkspace} from '../../../RecordWorkspace';
 
 import OperationalTable from '../../../OperationalTable';
 
@@ -138,6 +139,7 @@ export default function PayrollReporting(){
  const [busy,setBusy]=useState(false);
  const [truncated,setTruncated]=useState(false);
  const [selected,setSelected]=useState<Row|null>(null);
+ const [evidenceView,setEvidenceView]=useState('Statutory');
 
  async function api(path:string){
 
@@ -528,7 +530,7 @@ export default function PayrollReporting(){
    ...columns.map(c=>money(e[c[0]])),
    <>
           <button style={button}
-           onClick={()=>setSelected(e)}
+           onClick={()=>{setEvidenceView('Statutory');setSelected(e)}}
           >View evidence</button>
 
           {e.contributionEvidenceMissing&&
@@ -689,14 +691,10 @@ export default function PayrollReporting(){
   }
 
   {selected&&
-   <section data-wf-u2-panel="true" style={panel}>
-
-    <button style={button}
-     onClick={()=>setSelected(null)}
-    >Close evidence</button>
-
-    <h2>{selected.employeeName}</h2>
-
+   <RecordWorkspace title={selected.employeeName} subtitle="Payroll calculation evidence" busy={busy}
+    sections={['Statutory','Commission','Employer contributions']} current={evidenceView}
+    onSelect={setEvidenceView} onBack={()=>setSelected(null)}>
+    {evidenceView==='Statutory'&&<>
     <h3>Statutory calculation evidence</h3>
     <pre style={{
      whiteSpace:'pre-wrap',
@@ -706,7 +704,8 @@ export default function PayrollReporting(){
       selected.statutoryPolicyEvidence,null,2
      )}
     </pre>
-
+    </>}
+    {evidenceView==='Commission'&&<>
     <h3>Commission calculation evidence</h3>
     <pre style={{
      whiteSpace:'pre-wrap',
@@ -716,7 +715,8 @@ export default function PayrollReporting(){
       selected.commissionEvidence,null,2
      )}
     </pre>
-
+    </>}
+    {evidenceView==='Employer contributions'&&<>
     <h3>Employer contribution evidence</h3>
     <pre style={{
      whiteSpace:'pre-wrap',
@@ -726,8 +726,8 @@ export default function PayrollReporting(){
       selected.employerContributionEvidence,null,2
      )}
     </pre>
-
-   </section>
+    </>}
+   </RecordWorkspace>
   }
 
  </main>;

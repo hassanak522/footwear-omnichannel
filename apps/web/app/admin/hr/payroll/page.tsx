@@ -1,4 +1,6 @@
 'use client';
+import TaskViews from '../TaskViews';
+import {RegisterPages} from '../../RecordWorkspace';
 
 import {WorkflowTabs} from '../../WorkflowNavigation';
 
@@ -68,7 +70,9 @@ function PayrollWorkspaceContent(){
  const [effectiveFrom,setEffectiveFrom]=useState(monthStart());
  const [basic,setBasic]=useState('');
  const [overtimeRate,setOvertimeRate]=useState('0');
- const [reason,setReason]=useState('');
+ const [reasons,setReasons]=useState<Record<string,string>>({});
+ const reason=reasons[tab]??'';
+ const setReason=(value:string)=>setReasons(old=>({...old,[tab]:value}));
 
  const [components,setComponents]=useState<Row[]>([]);
  const [kind,setKind]=useState('EARNING');
@@ -82,6 +86,7 @@ function PayrollWorkspaceContent(){
 
  const [runId,setRunId]=useState('');
  const [selectedSlip,setSelectedSlip]=useState('');
+ const [payPage,setPayPage]=useState(0);
 
  async function api(path:string,body?:Row){
 
@@ -126,6 +131,7 @@ function PayrollWorkspaceContent(){
    await load();
 
    if(result.runId){
+    setPayPage(0);setSelectedSlip('');
     setRunId(result.runId);
     setRegister(await api(
      'register?runId='+encodeURIComponent(result.runId)
@@ -144,6 +150,7 @@ function PayrollWorkspaceContent(){
  async function loadRegister(){
   setError('');
   setBusy(true);
+  setPayPage(0);
   setSelectedSlip('');
 
   try{
@@ -199,6 +206,7 @@ function PayrollWorkspaceContent(){
 
  const rows:Row[]=register?.run?.employees||[];
  const slip=rows.find(r=>r.id===selectedSlip);
+ const activePage=Math.min(payPage,Math.max(0,Math.ceil(rows.length/20)-1));
 
  return <main data-wf-u2-page="admin/hr/payroll" style={{
   padding:24,
@@ -283,6 +291,8 @@ function PayrollWorkspaceContent(){
 
   {tab==='Salary structures'&&<>
 
+   <TaskViews label="Salary structures" busy={busy} views={{
+    'Salary revision':<>
    <section data-wf-u2-panel="true" style={panel}>
     <div className="wf30c-heading"><span className="wf30c-label">Compensation</span><h2>Create compensation revision</h2></div>
 
@@ -359,7 +369,8 @@ function PayrollWorkspaceContent(){
      })}
     >Save salary revision</button>
    </section>
-
+    </>,
+    'Employee records':<>
    <section data-wf-u2-panel="true" style={panel}>
     <div className="wf30c-heading"><span className="wf30c-label">Employee records</span><h2>Compensation history</h2></div>
 
@@ -381,6 +392,8 @@ function PayrollWorkspaceContent(){
      <small>{s.reason}</small>
     </article>)}
    </section>
+    </>,
+   }}/>
   </>}
 
   {tab==='Payroll periods'&&<section data-wf-u2-panel="true" style={panel}>
@@ -411,6 +424,8 @@ function PayrollWorkspaceContent(){
 
   {tab==='Adjustments'&&<>
 
+   <TaskViews label="Adjustments" busy={busy} views={{
+    'New adjustment':<>
    <section data-wf-u2-panel="true" style={panel}>
     <div className="wf30c-heading"><span className="wf30c-label">Adjustments</span><h2>Request additional earning or deduction</h2></div>
 
@@ -468,7 +483,8 @@ function PayrollWorkspaceContent(){
      })}
     >Submit adjustment request</button>
    </section>
-
+    </>,
+    'Independent review':<>
    <section data-wf-u2-panel="true" style={panel}>
     <div className="wf30c-heading"><span className="wf30c-label">Independent review</span><h2>Independent adjustment review</h2></div>
 
@@ -514,6 +530,8 @@ function PayrollWorkspaceContent(){
      </article>;
     })}
    </section>
+    </>,
+   }}/>
   </>}
 
   {tab==='Calculate payroll'&&<section data-wf-u2-panel="true" style={panel}>
@@ -544,13 +562,14 @@ function PayrollWorkspaceContent(){
 
   {tab==='Payroll register'&&<>
 
+   <div hidden={!!slip}>
    <section data-wf-u2-panel="true" style={panel}>
     <div className="wf30c-heading"><span className="wf30c-label">Payroll history</span><h2>Versioned payroll register</h2></div>
 
     <select
      style={field}
      value={runId}
-     onChange={e=>setRunId(e.target.value)}
+     disabled={busy} onChange={e=>{setRunId(e.target.value);setRegister(null);setSelectedSlip('')}}
     >
      <option value="">Select payroll calculation</option>
 
@@ -587,6 +606,7 @@ function PayrollWorkspaceContent(){
      </article>)}
     </section>
 
+    <RegisterPages page={activePage} count={rows.length} size={20} onPage={setPayPage}/>
     <section data-wf-u2-tablewrap="true" style={{...panel,overflowX:'auto'}}>
      <table data-wf-u2-table="true" style={{
       width:'100%',
@@ -605,7 +625,7 @@ function PayrollWorkspaceContent(){
       </thead>
 
       <tbody>
-       {rows.map(r=><tr key={r.id}>
+       {rows.slice(activePage*20,activePage*20+20).map(r=><tr key={r.id}>
         <td style={{padding:10}}>
          {r.employeeNumber} - {r.employeeName}
         </td>
@@ -622,9 +642,9 @@ function PayrollWorkspaceContent(){
      </table>
     </section>
    </>}
-
+   </div>
    {slip&&<section data-wf-u2-panel="true" id="payroll-slip" style={panel}>
-
+    <button type="button" className="no-print" style={button} onClick={()=>setSelectedSlip('')}>Back to payroll register</button>
     <h2>Walkify - Draft Payslip</h2>
     <p>Not approved for payment</p>
 

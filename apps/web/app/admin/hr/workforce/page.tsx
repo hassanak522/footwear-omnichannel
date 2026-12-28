@@ -1,4 +1,5 @@
 'use client';
+import {RegisterPages,RecordWorkspace} from '../../RecordWorkspace';
 
 import {WorkflowTabs} from '../../WorkflowNavigation';
 
@@ -73,6 +74,10 @@ export default function Workforce(){
  const [grace,setGrace]=useState(0);
  const [reason,setReason]=useState('');
  const [overtime,setOvertime]=useState(0);
+ const [rosterId,setRosterId]=useState('');
+ const [reviewNote,setReviewNote]=useState('');
+ const [index,setIndex]=useState(0);
+ const [query,setQuery]=useState('');
 
  async function api(path:string,body?:Row,signal?:AbortSignal){
   const response=await fetch('/api/v1/hr/workforce/'+path,{
@@ -125,6 +130,7 @@ export default function Workforce(){
   try{
    await api(path,body);
    setNotice('Operation recorded successfully.');
+   if(path==='reviews'){setRosterId('');setReviewNote('');setOvertime(0);}
    await load();
   }catch(e:any){
    setError(e.message);
@@ -176,6 +182,8 @@ export default function Workforce(){
 
  const employeeName=(id:string)=>
   employees.find(e=>e.id===id)?.fullName||id;
+ const matches=rosters.filter(r=>[employeeName(r.employeeId),locationName(r.locationId)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+ const page=Math.min(index,Math.max(0,Math.ceil(matches.length/12)-1));
 
  const locationSelect=<select style={input}
   value={locationId} onChange={e=>{
@@ -247,7 +255,7 @@ export default function Workforce(){
   <section data-wf-u2-panel="true" style={panel}>
    <Field label="Working date">
     <input type="date" style={input}
-     value={date} disabled={writing} onChange={e=>setDate(e.target.value)}/>
+     value={date} disabled={writing} onChange={e=>{setIndex(0);setQuery('');setDate(e.target.value)}}/>
    </Field>
    <WorkflowTabs
     label="Workforce workflow"
@@ -334,22 +342,15 @@ export default function Workforce(){
   {tab==='Attendance'&&<section data-wf-u2-panel="true" style={panel}>
    <div className="wf30c-heading"><span className="wf30c-label">Attendance</span><h2>Daily attendance</h2></div>
 
-   {data.canManage&&<div style={grid}>
-    <Field label="Approval reason">
-     <input style={input} value={reason}
-      onChange={e=>setReason(e.target.value)}/>
-    </Field>
-    <Field label="Approve overtime minutes">
-     <input type="number" min={0} style={input}
-      value={overtime}
-      onChange={e=>setOvertime(Number(e.target.value))}/>
-    </Field>
-   </div>}
-
+   <label>Find employee or workplace
+    <input style={input} type="search" value={query} onChange={e=>{setQuery(e.target.value);setIndex(0)}}/>
+   </label>
+   <RegisterPages page={page} count={matches.length} size={12} onPage={setIndex}/>
    {effectiveError&&<p role="alert" style={{color:'#b91c1c'}}>{effectiveError}</p>}
    {rosters.length===0&&<p>No scheduled employees for this date.</p>}
-
-   {rosters.map(r=>{
+   {!!rosters.length&&!matches.length&&<p>No matching shifts.</p>}
+   {matches.slice(page*12,page*12+12).map(r=>{
+    const reason=reviewNote;
     const first=punches.find(p=>p.rosterId===r.id&&p.kind==='IN');
     const last=punches.find(p=>p.rosterId===r.id&&p.kind==='OUT');
     const review=reviews.find(p=>p.rosterId===r.id);
@@ -358,11 +359,26 @@ export default function Workforce(){
     );
     const locked=locks.some(l=>l.locationId===r.locationId);
 
-    return <article key={r.id} style={{
-     ...panel,marginTop:12,padding:16
-    }}>
-     <h3>{employeeName(r.employeeId)}</h3>
-     <p>{locationName(r.locationId)}</p>
+    return <article key={r.id} style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',padding:'14px 0',borderBottom:'1px solid #dbe3ed'}}>
+     <div style={{flex:'1 1 220px'}}>
+      <strong>{employeeName(r.employeeId)}</strong>
+      <div>{locationName(r.locationId)} · {time(r.scheduledStart)} – {time(r.scheduledEnd)}</div>
+     </div>
+     <span>{locked?'Day locked':review?'Reviewed':!first?'Scheduled':!last?'Checked in':'Checked out'}</span>
+     <span>{effective?.outcome||'Effective status unavailable'}</span>
+      {!first&&!locked&&<button style={button} disabled={busy}
+       onClick={()=>submit('punches',{rosterId:r.id,kind:'IN'})}>
+       Check in
+      </button>}
+      {first&&!last&&!locked&&<button style={button} disabled={busy}
+       onClick={()=>submit('punches',{rosterId:r.id,kind:'OUT'})}>
+       Check out
+      </button>}
+     <button type="button" style={button} disabled={busy} onClick={()=>{
+      setRosterId(r.id);setReviewNote('');setOvertime(0);setError('');setNotice('');
+     }}>{data.canManage&&first&&last&&!review&&!locked?'Review attendance':'Details'}</button>
+     {rosterId===r.id&&<RecordWorkspace title={employeeName(r.employeeId)} subtitle={locationName(r.locationId)+' · '+date}
+      busy={writing} onBack={()=>setRosterId('')} feedback={<>{error&&<p role="alert">{error}</p>}{effectiveError&&<p role="alert">{effectiveError}</p>}</>}>
      <p>{time(r.scheduledStart)} - {time(r.scheduledEnd)}</p>
      <p><strong>Effective attendance:</strong> {effective?.outcome||'Unavailable'}</p>
      {effective&&<p>
@@ -379,22 +395,25 @@ export default function Workforce(){
       Early: {review.earlyMinutes} min |
       Approved overtime: {review.approvedOvertimeMinutes} min
      </p>}
-     <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-      {!first&&!locked&&<button style={button} disabled={busy}
-       onClick={()=>submit('punches',{rosterId:r.id,kind:'IN'})}>
-       Check in
-      </button>}
-      {first&&!last&&!locked&&<button style={button} disabled={busy}
-       onClick={()=>submit('punches',{rosterId:r.id,kind:'OUT'})}>
-       Check out
-      </button>}
-      {data.canManage&&first&&last&&!review&&!locked&&
+      {data.canManage&&first&&last&&!review&&!locked&&<>
+       <div style={grid}>
+    <Field label="Approval reason">
+     <input style={input} value={reason}
+      onChange={e=>setReviewNote(e.target.value)}/>
+    </Field>
+    <Field label="Approve overtime minutes">
+     <input type="number" min={0} style={input}
+      value={overtime}
+      onChange={e=>setOvertime(Number(e.target.value))}/>
+    </Field>
+   </div>
        <button style={button} disabled={busy}
         onClick={()=>submit('reviews',{
          rosterId:r.id,reason,approvedOvertimeMinutes:overtime
-        })}>Approve attendance</button>}
-     </div>
+        })}>Approve attendance</button>
+      </>}
      {locked&&<strong>Day locked</strong>}
+     </RecordWorkspace>}
     </article>;
    })}
   </section>}

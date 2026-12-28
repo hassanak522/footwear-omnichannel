@@ -1,4 +1,5 @@
 'use client';
+import TaskViews from './TaskViews';
 
 import {WorkflowTabs} from '../WorkflowNavigation';
 
@@ -357,6 +358,7 @@ export default function HrWorkspace(){
 
   </section>:<>
 
+   {tab==='Employees'&&<>
    <div style={grid}>
 
     {[
@@ -378,6 +380,7 @@ export default function HrWorkspace(){
     )}
 
    </div>
+   </>}
 
    <nav style={{
     display:'flex',
@@ -715,6 +718,8 @@ export default function HrWorkspace(){
 
    {tab==='Organization'&&<>
 
+   <TaskViews label="Organization setup" busy={busy} views={{
+    'Departments':<>
     <section data-wf-u2-panel="true" style={panel}>
 
      <div className="wf30c-heading">
@@ -766,7 +771,8 @@ export default function HrWorkspace(){
      )}
 
     </section>
-
+    </>,
+    'Designations':<>
     <section data-wf-u2-panel="true" style={panel}>
 
      <div className="wf30c-heading">
@@ -827,6 +833,8 @@ export default function HrWorkspace(){
      )}
 
     </section>
+    </>,
+   }}/>
 
    </>}
 

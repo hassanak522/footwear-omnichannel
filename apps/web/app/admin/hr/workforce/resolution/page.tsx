@@ -1,4 +1,6 @@
 'use client';
+import TaskViews from '../../TaskViews';
+import {RecordWorkspace} from '../../../RecordWorkspace';
 
 import {useEffect,useState} from 'react';
 
@@ -57,8 +59,11 @@ export default function ResolutionWorkspace(){
  const [days,setDays]=useState(0);
  const [startDate,setStartDate]=useState(today());
  const [endDate,setEndDate]=useState(today());
- const [reason,setReason]=useState('');
+ const [reasons,setReasons]=useState<Record<string,string>>({});
+ const reason=reasons[tab]??'';
+ const setReason=(value:string)=>setReasons(old=>({...old,[tab]:value}));
  const [reviewReason,setReviewReason]=useState('');
+ const [reviewId,setReviewId]=useState('');
  const [rosterId,setRosterId]=useState('');
  const [outcome,setOutcome]=useState('ABSENT');
  const [checkIn,setCheckIn]=useState('');
@@ -104,6 +109,7 @@ export default function ResolutionWorkspace(){
   try{
    await api(path,body);
    setNotice('Operation recorded successfully.');
+   if(path==='leave-decisions'||path==='attendance-decisions'){setReviewId('');setReviewReason('')}
    await load();
   }catch(e:any){
    setError(e.message);
@@ -275,6 +281,48 @@ export default function ResolutionWorkspace(){
   </section>}
 
   {tab==='Leave applications'&&<section data-wf-u2-panel="true" style={panel}>
+   <TaskViews label="Leave applications" busy={busy} views={{
+    'Applications':<>
+<h2>Leave applications</h2>{!applications.length&&<p>No applications.</p>}
+   {applications.map(a=>{
+    const d=leaveDecisions.find(d=>d.applicationId===a.id);
+
+    return <article key={a.id} style={{...panel,marginTop:12}}>
+     <strong>{employeeName(a.employeeId)}</strong>
+     <p>{typeName(a.leaveTypeId)} - {a.days} days</p>
+     <p>{a.startDate.slice(0,10)} to {a.endDate.slice(0,10)}</p>
+     <p>Status: {d?.decision||'PENDING'}</p>
+
+     {data.canManage&&!d&&a.requestedById!==data.actorId&&
+      <>
+       <button type="button" style={button} disabled={busy} onClick={()=>{
+        setReviewReason('');setReviewId(a.id);setError('');setNotice('');
+       }}>Review</button>
+       {reviewId===a.id&&<RecordWorkspace title="Leave decision" busy={busy}
+        onBack={()=>{setReviewId('');setReviewReason('')}}
+        feedback={<>{error&&<p role="alert">{error}</p>}{cancelledStatusError&&<p role="alert">{cancelledStatusError}</p>}</>}>
+     <strong>{employeeName(a.employeeId)}</strong>
+     <p>{typeName(a.leaveTypeId)} - {a.days} days</p>
+     <p>{a.startDate.slice(0,10)} to {a.endDate.slice(0,10)}</p>
+     <p>Status: PENDING</p>
+   {data.canManage&&<Field label="Decision reason">
+    <input style={field} value={reviewReason}
+     onChange={e=>setReviewReason(e.target.value)}/>
+   </Field>}
+      <div style={{display:'flex',gap:8}}>
+       {['APPROVED','REJECTED'].map(result=>
+        <button key={result} style={button} disabled={busy}
+         onClick={()=>submit('leave-decisions',{
+          applicationId:a.id,decision:result,reason:reviewReason
+         })}>{result==='APPROVED'?'Approve':'Reject'}</button>
+       )}
+      </div>
+       </RecordWorkspace>}
+      </>}
+    </article>;
+   })}
+    </>,
+    'New application':<>
    <h2>Submit leave application</h2>
    <p>Leave is currently counted in calendar days.</p>
 
@@ -298,37 +346,61 @@ export default function ResolutionWorkspace(){
       employeeId,leaveTypeId,startDate,endDate,reason
      })}>Submit application</button>
    </div>
-
-   {data.canManage&&<Field label="Decision reason">
-    <input style={field} value={reviewReason}
-     onChange={e=>setReviewReason(e.target.value)}/>
-   </Field>}
-
-   {applications.map(a=>{
-    const d=leaveDecisions.find(d=>d.applicationId===a.id);
-
-    return <article key={a.id} style={{...panel,marginTop:12}}>
-     <strong>{employeeName(a.employeeId)}</strong>
-     <p>{typeName(a.leaveTypeId)} - {a.days} days</p>
-     <p>{a.startDate.slice(0,10)} to {a.endDate.slice(0,10)}</p>
-     <p>Status: {d?.decision||'PENDING'}</p>
-
-     {data.canManage&&!d&&a.requestedById!==data.actorId&&
-      <div style={{display:'flex',gap:8}}>
-       {['APPROVED','REJECTED'].map(result=>
-        <button key={result} style={button} disabled={busy}
-         onClick={()=>submit('leave-decisions',{
-          applicationId:a.id,decision:result,reason:reviewReason
-         })}>{result==='APPROVED'?'Approve':'Reject'}</button>
-       )}
-      </div>}
-    </article>;
-   })}
+    </>,
+   }}/>
   </section>}
 
   {tab==='Attendance exceptions'&&<section data-wf-u2-panel="true" style={panel}>
+   <TaskViews label="Attendance exceptions" busy={busy} views={{
+    'Requests':<>
    <h2>Attendance resolution requests</h2>
+{!resolutions.length&&<p>No resolution requests.</p>}
+   {resolutions.map(r=>{
+    const d=resolutionDecisions.find(d=>d.resolutionId===r.id);
+    const roster=rosters.find(a=>a.id===r.rosterId);
 
+    return <article key={r.id} style={{...panel,marginTop:12}}>
+     <strong>{employeeName(roster?.employeeId||'')}</strong>
+     <p>{r.outcome} - {d?.decision||'PENDING'}</p>
+     <p>{r.reason}</p>
+     {r.outcome==='CORRECTED'&&<p>
+      Worked minutes: {r.workedMinutes} |
+      Requested overtime: {r.approvedOvertimeMinutes}
+     </p>}
+
+     {data.canManage&&!d&&r.requestedById!==data.actorId&&
+      <>
+       <button type="button" style={button} disabled={busy} onClick={()=>{
+        setReviewReason('');setReviewId(r.id);setError('');setNotice('');
+       }}>Review</button>
+       {reviewId===r.id&&<RecordWorkspace title="Attendance decision" busy={busy}
+        onBack={()=>{setReviewId('');setReviewReason('')}}
+        feedback={<>{error&&<p role="alert">{error}</p>}{cancelledStatusError&&<p role="alert">{cancelledStatusError}</p>}</>}>
+     <strong>{employeeName(roster?.employeeId||'')}</strong>
+     <p>{r.outcome} - PENDING</p>
+     <p>{r.reason}</p>
+     {r.outcome==='CORRECTED'&&<p>
+      Worked minutes: {r.workedMinutes} |
+      Requested overtime: {r.approvedOvertimeMinutes}
+     </p>}
+   {data.canManage&&<Field label="Independent decision reason">
+    <input style={field} value={reviewReason}
+     onChange={e=>setReviewReason(e.target.value)}/>
+   </Field>}
+      <div style={{display:'flex',gap:8}}>
+       {['APPROVED','REJECTED'].map(result=>
+        <button key={result} style={button} disabled={busy}
+         onClick={()=>submit('attendance-decisions',{
+          resolutionId:r.id,decision:result,reason:reviewReason
+         })}>{result==='APPROVED'?'Approve':'Reject'}</button>
+       )}
+      </div>
+       </RecordWorkspace>}
+      </>}
+    </article>;
+   })}
+    </>,
+    'New resolution':<>
    <div style={grid}>
     <Field label="Scheduled employee">
      <select style={field} value={rosterId}
@@ -392,50 +464,27 @@ export default function ResolutionWorkspace(){
       ...(outcome==='LEAVE'?{leaveApplicationId}:{})
      })}>Submit resolution</button>
    </div>
-
-   {data.canManage&&<Field label="Independent decision reason">
-    <input style={field} value={reviewReason}
-     onChange={e=>setReviewReason(e.target.value)}/>
-   </Field>}
-
-   {resolutions.map(r=>{
-    const d=resolutionDecisions.find(d=>d.resolutionId===r.id);
-    const roster=rosters.find(a=>a.id===r.rosterId);
-
-    return <article key={r.id} style={{...panel,marginTop:12}}>
-     <strong>{employeeName(roster?.employeeId||'')}</strong>
-     <p>{r.outcome} - {d?.decision||'PENDING'}</p>
-     <p>{r.reason}</p>
-     {r.outcome==='CORRECTED'&&<p>
-      Worked minutes: {r.workedMinutes} |
-      Requested overtime: {r.approvedOvertimeMinutes}
-     </p>}
-
-     {data.canManage&&!d&&r.requestedById!==data.actorId&&
-      <div style={{display:'flex',gap:8}}>
-       {['APPROVED','REJECTED'].map(result=>
-        <button key={result} style={button} disabled={busy}
-         onClick={()=>submit('attendance-decisions',{
-          resolutionId:r.id,decision:result,reason:reviewReason
-         })}>{result==='APPROVED'?'Approve':'Reject'}</button>
-       )}
-      </div>}
-    </article>;
-   })}
+    </>,
+   }}/>
   </section>}
 
   {tab==='Approval history'&&<section data-wf-u2-panel="true" style={panel}>
+   <TaskViews label="Decision history" busy={busy} views={{
+    'Leave':<>
    <h2>Leave decision history</h2>
    {leaveDecisions.map(d=><article key={d.id}>
     <p>{d.decision} - {d.reason}</p>
     <small>{d.createdAt}</small>
    </article>)}
-
+    </>,
+    'Attendance':<>
    <h2>Attendance decision history</h2>
    {resolutionDecisions.map(d=><article key={d.id}>
     <p>{d.decision} - {d.reason}</p>
     <small>{d.createdAt}</small>
    </article>)}
+    </>,
+   }}/>
   </section>}
  </main>;
 }

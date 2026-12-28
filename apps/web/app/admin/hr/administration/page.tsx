@@ -1,4 +1,5 @@
 'use client';
+import TaskViews from '../TaskViews';
 
 import {useEffect,useState} from 'react';
 
@@ -528,6 +529,8 @@ export default function WorkforceAdministration(){
      </button>
 
      {history&&<>
+   <TaskViews label="Decision history" busy={busy} views={{
+    'Probation reviews':<>
       <h3>Probation reviews</h3>
       {history.probation.map((r:Row)=>(
        <article key={r.id}>
@@ -536,7 +539,8 @@ export default function WorkforceAdministration(){
         <p>{new Date(r.createdAt).toLocaleString()}</p>
        </article>
       ))}
-
+    </>,
+    'Employment changes':<>
       <h3>Employment changes</h3>
       {history.changes.map((r:Row)=>(
        <article key={r.id}>
@@ -553,6 +557,8 @@ export default function WorkforceAdministration(){
         </details>
        </article>
       ))}
+    </>,
+   }}/>
      </>}
     </section>
    )}

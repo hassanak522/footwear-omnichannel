@@ -1,4 +1,6 @@
 'use client';
+import TaskViews from '../TaskViews';
+import {RecordWorkspace} from '../../RecordWorkspace';
 
 import {useEffect,useState} from 'react';
 
@@ -243,6 +245,28 @@ export default function LifecycleWorkspace(){
    )}
 
    {tab==='Recruitment'&&<>
+   <TaskViews label="Recruitment" busy={busy} views={{
+    'Vacancies':<>
+    <section data-wf-u2-panel="true" style={panel}>
+     <h2>Vacancy register</h2>
+     {data.vacancies.map((r:Row)=>(
+      <div key={r.id} style={{padding:12,borderBottom:'1px solid #ddd'}}>
+       <strong>{r.title}</strong>
+       <p>{r.openings} openings - {r.status}</p>
+       {canManage&&r.status==='OPEN'&&(
+        <button style={button} disabled={busy}
+         onClick={()=>run(async()=>{
+          await api('vacancies/'+r.id,{status:'CLOSED'},'PATCH');
+          await load();
+         })}>
+         Close vacancy
+        </button>
+       )}
+      </div>
+     ))}
+    </section>
+    </>,
+    'New vacancy':(canManage)&&<>
     {canManage&&<section data-wf-u2-panel="true" style={panel}>
      <h2>Create vacancy</h2>
      <div style={grid}>
@@ -271,26 +295,8 @@ export default function LifecycleWorkspace(){
       Create vacancy
      </button>
     </section>}
-
-    <section data-wf-u2-panel="true" style={panel}>
-     <h2>Vacancy register</h2>
-     {data.vacancies.map((r:Row)=>(
-      <div key={r.id} style={{padding:12,borderBottom:'1px solid #ddd'}}>
-       <strong>{r.title}</strong>
-       <p>{r.openings} openings - {r.status}</p>
-       {canManage&&r.status==='OPEN'&&(
-        <button style={button} disabled={busy}
-         onClick={()=>run(async()=>{
-          await api('vacancies/'+r.id,{status:'CLOSED'},'PATCH');
-          await load();
-         })}>
-         Close vacancy
-        </button>
-       )}
-      </div>
-     ))}
-    </section>
-
+    </>,
+    'Register candidate':<>
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Register candidate</h2>
      <div style={grid}>
@@ -324,7 +330,8 @@ export default function LifecycleWorkspace(){
       Register candidate
      </button>
     </section>
-
+    </>,
+    'Candidates':<>
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Candidate pipeline</h2>
      {data.candidates.map((r:Row)=>(
@@ -347,8 +354,10 @@ export default function LifecycleWorkspace(){
      ))}
 
      {canManage&&decision.candidateId&&(
-      <div style={{...panel,marginTop:15}}>
-       <h3>Recruitment decision</h3>
+      <RecordWorkspace title="Recruitment decision" busy={busy}
+       subtitle={data.candidates.find((r:Row)=>r.id===decision.candidateId)?.fullName}
+       feedback={error?<p role="alert">{error}</p>:null}
+       onBack={()=>setDecision({candidateId:'',status:'',interviewAt:'',employeeId:''})}>
        <select style={input} value={decision.status}
         onChange={e=>setDecision({
          ...decision,status:e.target.value
@@ -398,12 +407,39 @@ export default function LifecycleWorkspace(){
         })}>
         Save decision
        </button>
-      </div>
+      </RecordWorkspace>
      )}
     </section>
+    </>,
+   }}/>
    </>}
 
    {(tab==='Onboarding'||tab==='Offboarding')&&<>
+   <TaskViews label="Employment tasks" busy={busy} views={{
+    'Checklist register':<>
+    <section data-wf-u2-panel="true" style={panel}>
+     <h2>Checklist register</h2>
+     {data.tasks.filter(
+      (r:Row)=>r.phase===tab.toUpperCase()
+     ).map((r:Row)=>(
+      <div key={r.id} style={{padding:12,borderBottom:'1px solid #ddd'}}>
+       <strong>{r.title}</strong>
+       <p>{employeeName(r.employeeId)} - {r.status}</p>
+       {r.dueDate&&<p>Due: {r.dueDate.slice(0,10)}</p>}
+       {canManage&&r.status==='PENDING'&&(
+        <button style={button} disabled={busy}
+         onClick={()=>run(async()=>{
+          await api('tasks/'+r.id+'/complete',{},'PATCH');
+          await load();
+         })}>
+         Mark completed
+        </button>
+       )}
+      </div>
+     ))}
+    </section>
+    </>,
+    'New task':<>
     <section data-wf-u2-panel="true" style={panel}>
      <h2>{tab} checklist</h2>
      <div style={grid}>
@@ -432,30 +468,8 @@ export default function LifecycleWorkspace(){
       Add checklist task
      </button>
     </section>
-
-    <section data-wf-u2-panel="true" style={panel}>
-     <h2>Checklist register</h2>
-     {data.tasks.filter(
-      (r:Row)=>r.phase===tab.toUpperCase()
-     ).map((r:Row)=>(
-      <div key={r.id} style={{padding:12,borderBottom:'1px solid #ddd'}}>
-       <strong>{r.title}</strong>
-       <p>{employeeName(r.employeeId)} - {r.status}</p>
-       {r.dueDate&&<p>Due: {r.dueDate.slice(0,10)}</p>}
-       {canManage&&r.status==='PENDING'&&(
-        <button style={button} disabled={busy}
-         onClick={()=>run(async()=>{
-          await api('tasks/'+r.id+'/complete',{},'PATCH');
-          await load();
-         })}>
-         Mark completed
-        </button>
-       )}
-      </div>
-     ))}
-    </section>
-
-    {tab==='Offboarding'&&canManage&&(
+    </>,
+    'Clearance':(tab==='Offboarding'&&canManage)&&<>
      <section data-wf-u2-panel="true" style={panel}>
       <h2>Employment clearance review</h2>
       <select style={input} value={employeeId}
@@ -484,7 +498,8 @@ export default function LifecycleWorkspace(){
        </p>
       </>}
      </section>
-    )}
+    </>,
+   }}/>
    </>}
 
    {tab==='Confidential records'&&canManage&&(
