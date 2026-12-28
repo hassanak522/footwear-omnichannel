@@ -4,6 +4,7 @@ import {useLayoutEffect,useRef,type ReactNode} from 'react';
 import ui from './record-workspace.module.css';
 
 type WorkspaceProps = {
+  visible?:boolean;
   title:string;
   subtitle?:string;
   sections?:string[];
@@ -16,10 +17,11 @@ type WorkspaceProps = {
   children:ReactNode;
 };
 
-export function RecordWorkspace({title,subtitle,sections,current,onSelect,onBack,busy,feedback,compact,children}:WorkspaceProps){
+export function RecordWorkspace({visible=true,title,subtitle,sections,current,onSelect,onBack,busy,feedback,compact,children}:WorkspaceProps){
   const dialog=useRef<HTMLDialogElement>(null);
   const body=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
+    if(!visible)return;
     const element=dialog.current!;
     const trigger=document.activeElement;
     element.showModal();
@@ -31,10 +33,10 @@ export function RecordWorkspace({title,subtitle,sections,current,onSelect,onBack
       element.close();
       if(trigger instanceof HTMLElement && trigger.isConnected)trigger.focus({preventScroll:true});
     };
-  },[]);
+  },[visible]);
   useLayoutEffect(()=>{
     if(body.current)body.current.scrollTop=0;
-  },[current,title]);
+  },[current,title,visible]);
   return <dialog ref={dialog} aria-label={title} className={ui.workspace}
     data-compact={compact?'yes':'no'}
     onCancel={e=>{e.preventDefault();if(!busy)onBack();}}>

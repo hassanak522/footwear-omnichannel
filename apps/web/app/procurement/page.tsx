@@ -1,7 +1,8 @@
 'use client';
 
 import {readRegisterPages} from '../register-pages';
-import {WorkflowTabs,DeferredAction} from '../admin/WorkflowNavigation';
+import {WorkflowTabs} from '../admin/WorkflowNavigation';
+import {RecordWorkspace} from '../admin/RecordWorkspace';
 /* R14D3_OPERATIONAL_CONTROLS */
 
 import React,{useEffect,useState,useRef} from 'react';
@@ -193,6 +194,9 @@ export default function ProcurementPage(){
  const activeTab=useRef(tab);
  activeTab.current=tab;
  const [createRequestOpen,setCreateRequestOpen]=useState(false);
+ const [supplierOpen,setSupplierOpen]=useState(false);
+ const [contractOpen,setContractOpen]=useState(false);
+ const [tierId,setTierId]=useState('');
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -411,6 +415,32 @@ export default function ProcurementPage(){
   ...(executionAccess?['Purchase execution']:[])
  ];
 
+ const tiers=contracts.find(c=>c.id===tierId);
+ const feedback=<>
+   {error&&<div role="alert" style={{
+    ...panel,color:'#b91c1c',borderColor:'#fecaca'
+   }}>
+    {error}
+    {error.includes('Initialize a valid procurement approval policy')&&
+     <div style={{marginTop:12}}>
+      <strong>Procurement configuration required</strong>
+      <p>Ask the Super Admin to initialize the procurement approval limit in HQ. Your current requisition remains on this page.</p>
+      <a href="/admin/procurement-settings"
+       target="_blank"
+       rel="noopener noreferrer"
+       style={{color:'#0f766e',fontWeight:700,textDecoration:'underline'}}>
+       Open HQ Procurement Settings (Super Admin)
+      </a>
+      <p>After the policy is saved, return here and retry submission.</p>
+     </div>
+    }
+   </div>}
+
+   {notice&&<div role="status" style={{
+    ...panel,color:'#15803d'
+   }}>{notice}</div>}
+ </>;
+ function clearMessage(){setError('');setNotice('');}
  return <main data-wf-u2-page="procurement" style={{
   minHeight:'100vh',
   background:'#f5f7fa',
@@ -440,28 +470,7 @@ export default function ProcurementPage(){
 
   <div data-wf-u2-container="true" style={{maxWidth:1500,margin:'auto',padding:24}}>
 
-   {error&&<div role="alert" style={{
-    ...panel,color:'#b91c1c',borderColor:'#fecaca'
-   }}>
-    {error}
-    {error.includes('Initialize a valid procurement approval policy')&&
-     <div style={{marginTop:12}}>
-      <strong>Procurement configuration required</strong>
-      <p>Ask the Super Admin to initialize the procurement approval limit in HQ. Your current requisition remains on this page.</p>
-      <a href="/admin/procurement-settings"
-       target="_blank"
-       rel="noopener noreferrer"
-       style={{color:'#0f766e',fontWeight:700,textDecoration:'underline'}}>
-       Open HQ Procurement Settings (Super Admin)
-      </a>
-      <p>After the policy is saved, return here and retry submission.</p>
-     </div>
-    }
-   </div>}
-
-   {notice&&<div role="status" style={{
-    ...panel,color:'#15803d'
-   }}>{notice}</div>}
+   {feedback}
 
    {!session&&<PortalSignIn portal="procurement"/>}
 
@@ -480,7 +489,7 @@ export default function ProcurementPage(){
     />
 
     {loadedTab!==tab&&<p role="status">{busy?'Loading selected procurement records...':'Selected task data unavailable. Use Refresh to retry.'}</p>}
-    {loadedTab===tab&&['Requisitions','Purchase execution'].includes(tab)&&<div style={fieldGrid}>
+    {loadedTab===tab&&tab==='Requisitions'&&<div style={fieldGrid}>
      {[
       ['Requisitions',requests.length],
       ['Awaiting approval',requests.filter(
@@ -500,21 +509,22 @@ export default function ProcurementPage(){
 
     {loadedTab===tab&&tab==='Purchase execution'&&executionAccess&&
      <>
-      <DeferredAction label="Convert approved requisitions into purchase orders">
       <PurchaseConversion
        requests={requests}
        contracts={contracts}
        roles={session.roles}
       />
-      </DeferredAction>
       <ExecutionWorkspace roles={session.roles} catalog={catalog}/>
      </>
     }
 
     {loadedTab===tab&&tab==='Requisitions'&&<>
-     <details className="wf-r21b-action" open={createRequestOpen} onToggle={e=>setCreateRequestOpen(e.currentTarget.open)}><summary>New purchase requisition</summary>
+
+     <button type="button" style={button} disabled={busy}
+      onClick={()=>{clearMessage();setCreateRequestOpen(true);}}>+ New requisition</button>
+     <RecordWorkspace title="New purchase requisition" visible={createRequestOpen}
+      busy={busy} feedback={createRequestOpen?feedback:null} onBack={()=>setCreateRequestOpen(false)}>
 <section data-wf-u2-panel="true" style={panel}>
-      <h2>Create purchase requisition</h2>
 
       <div style={fieldGrid}>
        <Select label="Requesting location"
@@ -590,7 +600,7 @@ export default function ProcurementPage(){
             });
 
            setRequestId(crypto.randomUUID());
-           setActionAfterCartonSave();
+           setActionAfterCartonSave();setCreateRequestOpen(false);
 
           },'Carton purchase requisition created');
          }}
@@ -649,12 +659,13 @@ export default function ProcurementPage(){
         setRequestId(crypto.randomUUID());
         setLines([{...blankLine}]);
         setRequest(previous=>({...previous,reason:''}));
+       setCreateRequestOpen(false);
        },'Purchase requisition created')}>
        Save requisition
       </button>
       </>}
      </section>
-</details>
+     </RecordWorkspace>
 
      <section data-wf-u2-panel="true" style={panel}>
       <h2>Purchase requisition register</h2>
@@ -726,7 +737,7 @@ export default function ProcurementPage(){
          ['SUBMITTED','MANAGER_APPROVED'].includes(r.status)&&
          <button style={button} disabled={busy}
           onClick={()=>{
-           setDecision({
+           clearMessage();setDecision({
             id:r.id,
             expectedVersion:r.version,
             requestId:crypto.randomUUID()
@@ -736,9 +747,12 @@ export default function ProcurementPage(){
        </div>
       ])}/>
 
-      {decision&&<div style={{...panel,marginTop:16}}>
-       <h3>Approval decision</h3>
 
+      {decision&&session.canApprove&&<RecordWorkspace title="Approval decision" compact busy={busy}
+       feedback={feedback} onBack={()=>setDecision(null)}>
+       <div style={panel}>
+        {requests.filter(row=>row.id===decision.id).map(row=>
+         <p key={row.id}><strong>{row.reference}</strong> · {row.requestingLocation?.name} · PKR {Number(row.estimatedTotal).toLocaleString('en-PK')}</p>)}
        <CartonPlanSummary plan={requests.find(
         row=>row.id===decision.id
        )?.cartonPlan}/>
@@ -766,17 +780,19 @@ export default function ProcurementPage(){
           {value}
          </button>
         )}
-        <button style={button}
-         onClick={()=>setDecision(null)}>Close</button>
        </div>
-      </div>}
+       </div>
+      </RecordWorkspace>}
      </section>
     </>}
 
     {loadedTab===tab&&tab==='Suppliers'&&<>
-     {session.canManageCommercial&&<details className="wf-r21b-action"><summary>Register supplier</summary>
+     {session.canManageCommercial&&<>
+      <button style={button} type="button" disabled={busy}
+       onClick={()=>{clearMessage();setSupplierOpen(true);}}>+ Register supplier</button>
+      <RecordWorkspace title="Register supplier" visible={supplierOpen} busy={busy}
+       feedback={supplierOpen?feedback:null} onBack={()=>setSupplierOpen(false)}>
 <section data-wf-u2-panel="true" style={panel}>
-      <h2>Register supplier</h2>
       <div style={fieldGrid}>
         <Field label="Supplier code" value={supplier.code}
          onChange={v=>setSupplier({...supplier,code:v})}/>
@@ -797,12 +813,13 @@ export default function ProcurementPage(){
       <button style={{...button,marginTop:12}} disabled={busy}
        onClick={()=>run(async()=>{
         await api('suppliers',supplierPayload(supplier));
-        setSupplier(blankSupplier);
+        setSupplier(blankSupplier);setSupplierOpen(false);
        },'Supplier registered')}>
        Create supplier
       </button>
      </section>
-</details>}
+      </RecordWorkspace>
+     </>}
 
      <section data-wf-u2-panel="true" style={panel}>
       <h2>Supplier commercial register</h2>
@@ -815,18 +832,19 @@ export default function ProcurementPage(){
        s.procurementBlocked?'BLOCKED':s.active?'ACTIVE':'INACTIVE',
        session.canManageCommercial?
         <button key={s.id} style={button}
-         onClick={()=>setProfile({
+         disabled={busy} onClick={()=>{clearMessage();setProfile({
           ...s,
           category:s.procurementCategory,
           expectedVersion:s.procurementVersion,
           blockReason:s.procurementBlockReason||'',
           reason:''
-         })}>Edit profile</button>:null
+         });}}>Edit profile</button>:null
       ])}/>
      </section>
 
-     {profile&&<section data-wf-u2-panel="true" style={panel}>
-      <h2>Commercial profile: {profile.name}</h2>
+     {profile&&session.canManageCommercial&&<RecordWorkspace title="Supplier profile"
+      subtitle={profile.name} busy={busy} feedback={feedback} onBack={()=>setProfile(null)}>
+      <section data-wf-u2-panel="true" style={panel}>
 
       <div style={fieldGrid}>
         {supplierFields.map(([key,label])=>
@@ -864,16 +882,18 @@ export default function ProcurementPage(){
          setProfile(null);
         },'Commercial profile updated')}>Save profile</button>
 
-       <button style={button}
-        onClick={()=>setProfile(null)}>Close</button>
       </div>
-     </section>}
+      </section>
+     </RecordWorkspace>}
     </>}
 
     {loadedTab===tab&&tab==='Rate contracts'&&<>
-     {session.canManageCommercial&&<details className="wf-r21b-action"><summary>New rate contract</summary>
+     {session.canManageCommercial&&<>
+      <button style={button} type="button" disabled={busy}
+       onClick={()=>{clearMessage();setContractOpen(true);}}>+ New rate contract</button>
+      <RecordWorkspace title="New rate contract" visible={contractOpen} busy={busy}
+       feedback={contractOpen?feedback:null} onBack={()=>setContractOpen(false)}>
 <section data-wf-u2-panel="true" style={panel}>
-      <h2>Create rate contract</h2>
 
       <div style={fieldGrid}>
        <Select label="Supplier"
@@ -971,12 +991,14 @@ export default function ProcurementPage(){
          setContract(previous=>({
           ...previous,code:'',title:''
          }));
+        setContractOpen(false);
         },'Draft rate contract created')}>
         Save contract
        </button>
       </div>
      </section>
-</details>}
+      </RecordWorkspace>
+     </>}
 
      <section data-wf-u2-panel="true" style={panel}>
       <h2>Rate contract register</h2>
@@ -986,17 +1008,24 @@ export default function ProcurementPage(){
        c.code,c.supplier?.name,c.version,
        c.startsAt.slice(0,10)+' to '+c.endsAt.slice(0,10),
         <div key={c.id}>{c.lines.length} SKU tiers{c.cartonRates?.length>0&&
-         <details><summary>{c.cartonRates.length} carton tiers</summary>
-          {c.cartonRates.map((r:any,i:number)=><div key={i}>{r.code} v{r.version}: PKR {r.cartonRate} / {r.pairs} pairs; minimum {r.minimumCartons} cartons</div>)}
-         </details>}</div>,
+         <button type="button" style={button} disabled={busy} onClick={()=>setTierId(c.id)}>{c.cartonRates.length} carton tiers</button>}</div>,
        c.status==='ACTIVE'&&new Date(c.endsAt)<=new Date()
         ?'EXPIRED':c.status,
        c.status==='DRAFT'&&session.canManageCommercial?
         <button key={c.id} style={button}
-         onClick={()=>setActivation(c.id)}>Activate</button>:null
+         disabled={busy} onClick={()=>{clearMessage();setActivation(c.id);}}>Activate</button>:null
       ])}/>
 
-      {activation&&<div style={{...panel,marginTop:16}}>
+      {tiers&&<RecordWorkspace title="Carton tiers" subtitle={tiers.code}
+       compact busy={busy} onBack={()=>setTierId('')}>
+       <div style={panel}>
+          {tiers.cartonRates.map((r:any,i:number)=><div key={i}>{r.code} v{r.version}: PKR {r.cartonRate} / {r.pairs} pairs; minimum {r.minimumCartons} cartons</div>)}
+       </div>
+      </RecordWorkspace>}
+      {activation&&session.canManageCommercial&&<RecordWorkspace title="Activate rate contract"
+       subtitle={contracts.find(c=>c.id===activation)?.code} compact busy={busy} feedback={feedback}
+       onBack={()=>{setActivation('');setActivationReason('');}}>
+       <div style={panel}>
        <Field label="Activation justification"
         value={activationReason}
         onChange={setActivationReason}/>
@@ -1011,7 +1040,8 @@ export default function ProcurementPage(){
         },'Rate contract activated')}>
         Confirm activation
        </button>
-      </div>}
+       </div>
+      </RecordWorkspace>}
      </section>
     </>}
 

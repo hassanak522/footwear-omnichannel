@@ -18,6 +18,7 @@ import {
 } from './EnterpriseNavigationModel';
 import type {Entry} from './EnterpriseNavigationModel';
 import {useScopedNavigation} from './ScopedWorkspaceNavigation';
+import {purchasingLinks} from './EnterpriseNavigationModel';
 import CompactWorkspaceNavigation from './CompactWorkspaceNavigation';
 import './workflow-consolidation.css';
 import './enterprise-workspace.css';
@@ -289,7 +290,7 @@ export default function EnterpriseWorkspace({
   roles,ready&&!isHQ,tabs,workspace
  );
 
- const groups=useMemo(()=>{
+ const allGroups=useMemo(()=>{
 
   if(!ready)return [];
 
@@ -340,13 +341,14 @@ export default function EnterpriseWorkspace({
  },[ready,tabs.join('|'),isHQ,isStaff,scoped.groups]);
 
 
+ const groups=useMemo(()=>allGroups.map(purchasingLinks),[allGroups]);
  const [r30Pinned,setR30Pinned]=useState<string[]>([]);
  const [r30Recent,setR30Recent]=useState<string[]>([]);
  const [r30Owner,setR30Owner]=useState('');
 
  const r30Key='walkify:r30:quick:'+preferenceKey;
 
- const r30Entries=groups.flatMap(group=>
+ const r30Entries=allGroups.flatMap(group=>
   group.entries.filter(entry=>
    Boolean(entry.tab&&tabs.includes(entry.tab))
   )
@@ -461,7 +463,7 @@ export default function EnterpriseWorkspace({
    r30Entries.some(item=>item.tab===key)
  ).slice(0,3);
 
- const activeGroup=groups.find(group=>
+ const activeGroup=allGroups.find(group=>
   group.entries.some(entry=>entry.tab===tab)
  );
 

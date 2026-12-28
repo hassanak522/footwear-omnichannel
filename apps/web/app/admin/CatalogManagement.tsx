@@ -1,4 +1,5 @@
 'use client';
+import {RecordWorkspace} from './RecordWorkspace';
 
 
 import {
@@ -37,7 +38,7 @@ function WalkifyVariantMatrix({
 }:{
  product:Product
 }){
- const [visible,setVisible]=useState(false);
+
 
  const matrix=useMemo(()=>{
   const sizes=Array.from(new Set(
@@ -64,17 +65,6 @@ function WalkifyVariantMatrix({
  if(!product.variants.length)return null;
 
  return <div className="wf30b-matrix">
-  <button
-   type="button"
-   className="secondary wf30b-matrix-toggle"
-   aria-expanded={visible}
-   onClick={()=>setVisible(v=>!v)}
-  >
-   {visible?'Hide size and color matrix':'View size and color matrix'}
-   {' ('+matrix.sizes.length+' sizes, '+matrix.colors.length+' colors)'}
-  </button>
-
-  {visible&&<>
    <div className="wf30b-scroll" tabIndex={0}
     role="region" aria-label={product.title+' variant matrix'}>
     <table className="wf30b-matrix-table">
@@ -116,7 +106,6 @@ function WalkifyVariantMatrix({
    <p className="wf30b-caption">
     This matrix shows catalog combinations. Stock quantities are available in inventory.
    </p>
-  </>}
  </div>;
 }
 
@@ -147,12 +136,21 @@ export default function CatalogManagement({
  const [newVariant,setNewVariant]=useState({
   productId:'',sku:'',barcode:'',size:'',color:'',price:'',cost:''
  });
- const [showCreate,setShowCreate]=useState(false);
  const [bulkPanel,setBulkPanel]=useState<{
   productId:string;
   mode:BulkMode;
  }|null>(null);
  const [products,setProducts]=useState<Product[]>([]);
+ const [edited,setEdited]=useState(false);
+ const [createTask,setCreateTask]=useState('');
+ const [productIdOpen,setProductIdOpen]=useState('');
+ const [productView,setProductView]=useState('SKUs');
+ useEffect(()=>{
+  if(recordFocus?.kind==='variant'){
+   const match=products.find(p=>p.variants.some(v=>v.id===recordFocus.id));
+   if(match){setProductIdOpen(match.id);setProductView('SKUs');}
+  }
+ },[recordFocus,products.length]);
  const variantProduct=products.find(p=>p.id===newVariant.productId);
  const isTradeVariant=!variantProduct||tradeItem(variantProduct.enterpriseItemClass);
  const [classFilter,setClassFilter]=useState('');
@@ -372,6 +370,7 @@ export default function CatalogManagement({
  }
  function startProduct(p:Product){
   setEditingVariant(null);
+  setEdited(false);
   setEditingProduct(p);
   setProductForm({
    title:p.title,slug:p.slug,
@@ -384,6 +383,7 @@ export default function CatalogManagement({
 
  function startVariant(v:Variant){
   setEditingProduct(null);
+  setEdited(false);
   setEditingVariant(v);
   setVariantForm({
    sku:v.sku,barcode:v.barcode,
@@ -458,9 +458,15 @@ export default function CatalogManagement({
   finally{setBusy(false);}
  }
 
- return <section className="card stack">
-  <h2>Product Catalog Management</h2>
 
+ const feedback=<>
+  {error&&<p role="alert" className="error">{error}</p>}
+  {success&&<p role="status">{success}</p>}
+ </>;
+ const focused=products.find(p=>p.id===productIdOpen);
+ const openProduct=focused&&!editingVariant&&!editingProduct&&!bulkPanel&&!printLabels&&!createTask;
+ const startTask=(name:string)=>{setError('');setSuccess('');setCreateTask(name);};
+ return <section className="card stack">
   <RecordFocusBanner
    active={Boolean(recordFocus&&[
     'product','variant'
@@ -473,44 +479,20 @@ export default function CatalogManagement({
    }
    onClear={onClearFocus}
   />
-  <p className="muted">
-   Manage products, sizes, colors, prices and availability.
-  </p>
 
-  {error&&<p role="alert" className="error">{error}</p>}
-  {success&&<p role="status">{success}</p>}
-
-
-  <div className="row">
-   <button type="button" disabled={busy}
-    onClick={()=>setBulkPanel({
-     productId:'',
-     mode:'variants'
-    })}>
-    Create multiple variants
+  {!openProduct&&!editingProduct&&!editingVariant&&!createTask&&feedback}
+  <div className="row" style={{flexWrap:'wrap'}}>
+   {['Product','Category','Variant / SKU'].map(name=>
+    <button type="button" key={name} disabled={busy} className={name==='Product'?'primary':'secondary'}
+     onClick={()=>startTask(name)}>+ {name}</button>)}
+   <button className="secondary" type="button" disabled={busy}
+    onClick={()=>setBulkPanel({productId:'',mode:'variants'})}>
+    {entryOnly?'Create multiple variants':'Bulk variants, pricing & cartons'}
    </button>
-
-   {!entryOnly&&<><button type="button" className="secondary"
-    disabled={busy}
-    onClick={()=>setBulkPanel({
-     productId:'',
-     mode:'pricing'
-    })}>
-    Bulk price and cost editing
-   </button>
-
-   <button type="button" className="secondary"
-    disabled={busy}
-    onClick={()=>setBulkPanel({
-     productId:'',
-     mode:'cartons'
-    })}>
-    Carton configurations
-   </button></>}
   </div>
-
-     <label>Item classification filter <select value={classFilter} onChange={e=>setClassFilter(e.target.value)}><option value="">All classifications</option>{itemClasses.map(c=><option key={c} value={c}>{c.replaceAll('_',' ')}</option>)}</select></label>
-{bulkPanel&&<BulkVariantCartons
+  {bulkPanel&&<RecordWorkspace title="Bulk catalog tools" busy={busy}
+   onBack={()=>{if(window.confirm('Close bulk tools and discard any unsaved edits?'))setBulkPanel(null);}}>
+   <BulkVariantCartons
    key={bulkPanel.productId+'-'+bulkPanel.mode}
        products={bulkPanel.mode==='pricing'?products:products.filter(p=>tradeItem(p.enterpriseItemClass))}
    initialProductId={bulkPanel.productId}
@@ -526,20 +508,13 @@ export default function CatalogManagement({
      setSelectedLabels(ids);
     }
    }}
-  />}
-
-  {/* R2-C2 CREATE FORMS */}
-  <div className="row">
-   <h3>Catalog setup</h3>
-   <button type="button" className="secondary"
-    onClick={()=>setShowCreate(v=>!v)}>
-    {showCreate?'Hide creation forms':'+ Add Category / Product / Variant'}
-   </button>
-  </div>
-
-  {showCreate&&<div className="stack">
+   />
+  </RecordWorkspace>}
+  {createTask&&<RecordWorkspace title="Catalog entry" sections={['Product','Category','Variant / SKU']}
+   current={createTask} onSelect={startTask} busy={busy} feedback={feedback}
+   onBack={()=>setCreateTask('')} compact>
+   {createTask==='Category'&&
    <form className="card stack" onSubmit={createCategory}>
-    <h3>1. Add category</h3>
     <label>Category name<input required minLength={2}
      value={newCategory.name}
      onChange={e=>setNewCategory({...newCategory,name:e.target.value})}/></label>
@@ -549,9 +524,9 @@ export default function CatalogManagement({
      onChange={e=>setNewCategory({...newCategory,slug:e.target.value})}/></label>
     <button disabled={busy}>Create category</button>
    </form>
-
+   }
+   {createTask==='Product'&&
    <form className="card stack" onSubmit={createProduct}>
-    <h3>2. Add product</h3>
      <label>Item classification<select value={newProduct.enterpriseItemClass}
       onChange={e=>setNewProduct({...newProduct,enterpriseItemClass:e.target.value})}>
       {itemClasses.filter(c=>!entryOnly||tradeItem(c)).map(c=><option key={c} value={c}>{c.replaceAll('_',' ')}</option>)}
@@ -572,9 +547,9 @@ export default function CatalogManagement({
      onChange={e=>setNewProduct({...newProduct,description:e.target.value})}/></label>
     <button disabled={busy}>Create product</button>
    </form>
-
+   }
+   {createTask==='Variant / SKU'&&
    <form className="card stack" onSubmit={createVariant}>
-    <h3>3. Add variant / SKU</h3>
     <label>Product<select required value={newVariant.productId}
      onChange={e=>setNewVariant({...newVariant,productId:e.target.value,size:'',color:'',price:''})}>
      <option value="">Select product</option>
@@ -603,8 +578,10 @@ export default function CatalogManagement({
     </p>
     <button disabled={busy}>Create variant</button>
    </form>
-  </div>}
+   }
+  </RecordWorkspace>}
   <div className="row">
+     <label>Item classification filter <select value={classFilter} onChange={e=>setClassFilter(e.target.value)}><option value="">All classifications</option>{itemClasses.map(c=><option key={c} value={c}>{c.replaceAll('_',' ')}</option>)}</select></label>
    <input aria-label="Search products"
     placeholder="Search product, SKU or barcode"
     value={search} onChange={e=>setSearch(e.target.value)}/>
@@ -661,18 +638,31 @@ export default function CatalogManagement({
    </button>
   </div>
 
-  {printLabels&&<BarcodeLabelPrinter
-   key={JSON.stringify(printLabels)} labels={printLabels}
-   onClose={()=>setPrintLabels(null)}
-  />}
 
-  {pageProducts.map(p=><article className="card wf30b-product" key={p.id}>
-   <div className="row">
-    <strong>{p.title}</strong>
-    <span>{p.category?.name||'Uncategorized'}</span>
-     <span>{p.enterpriseItemClass.replaceAll('_',' ')}</span>
-    <span>{p.active?'Active':'Inactive'}</span>
-
+  {printLabels&&<RecordWorkspace title="Barcode labels" busy={busy} onBack={()=>setPrintLabels(null)}>
+   <BarcodeLabelPrinter key={JSON.stringify(printLabels)} labels={printLabels} onClose={()=>setPrintLabels(null)}/>
+  </RecordWorkspace>}
+  <div style={{overflowX:'auto'}}>
+   <table style={{width:'100%',textAlign:'left'}}>
+    <thead><tr>{['Product','Category','Classification','SKUs','Status','Action'].map(t=><th key={t}>{t}</th>)}</tr></thead>
+    <tbody>{pageProducts.map(p=><tr key={p.id}>
+     <td><strong>{p.title}</strong><br/><small>{p.slug}</small></td>
+     <td>{p.category?.name||'Uncategorized'}</td><td>{p.enterpriseItemClass.replaceAll('_',' ')}</td>
+     <td>{p.variants.filter(v=>v.active).length} / {p.variants.length} active</td>
+     <td>{p.active?'Active':'Inactive'}</td>
+     <td><button type="button" className="secondary" disabled={busy}
+      onClick={()=>{setProductIdOpen(p.id);setProductView('SKUs');setError('');setSuccess('');}}>Manage</button></td>
+    </tr>)}</tbody>
+   </table>
+   {!filtered.length&&<p role="status">No matching products.</p>}
+  </div>
+  {openProduct&&focused&&[focused].map(p=>
+   <RecordWorkspace key={p.id} title={p.title} subtitle={p.slug} busy={busy}
+    feedback={feedback} onBack={()=>setProductIdOpen('')}
+    sections={tradeItem(p.enterpriseItemClass)&&p.variants.length?['SKUs','Size & color matrix']:undefined}
+    current={productView} onSelect={setProductView}>
+    <div className="card stack">
+     <div className="row" style={{flexWrap:'wrap'}}>
     <button type="button" className="secondary"
            disabled={busy||!p.active||!tradeItem(p.enterpriseItemClass)}
       onClick={()=>setBulkPanel({
@@ -706,29 +696,9 @@ export default function CatalogManagement({
      {p.active?'Deactivate':'Activate'}
     </button></>}
    </div>
-   <div className="wf30b-product-meta">
-     <span>{p.slug}</span>
-     <span className="wf30b-badge">
-      {p.variants.length} SKUs
-     </span>
-     <span className="wf30b-badge wf30b-positive">
-      {p.variants.filter(v=>v.active).length} active variants
-     </span>
-    </div>
 
-    {tradeItem(p.enterpriseItemClass)&&
-     <WalkifyVariantMatrix product={p}/>}
-
-
-   <details
-    className="wf-r21b-variants"
-    open={recordFocus?.kind==='variant'&&
-     p.variants.some(v=>v.id===recordFocus.id)?true:undefined}
-   >
-    <summary>
-     Manage SKUs, prices and barcodes ({p.variants.length})
-    </summary>
-
+     {productView==='Size & color matrix'&&tradeItem(p.enterpriseItemClass)&&p.variants.length>0?
+      <WalkifyVariantMatrix product={p}/>:
    <div style={{overflowX:'auto'}}>
     <table>
      <thead><tr>
@@ -786,12 +756,17 @@ export default function CatalogManagement({
      </tbody>
     </table>
    </div>
-   </details>
-  </article>)}
 
-  {!entryOnly&&editingProduct&&<form className="card stack"
-   onSubmit={e=>{e.preventDefault();void saveProduct();}}>
-   <h3>Edit product</h3>
+     }
+     {!p.variants.length&&<p>No SKUs yet.</p>}
+     {selectedLabels.length>0&&<button type="button" disabled={busy} onClick={printSelected}>
+      Print selected labels ({selectedLabels.length})</button>}
+    </div>
+   </RecordWorkspace>)}
+  {!entryOnly&&editingProduct&&<RecordWorkspace title="Edit product" subtitle={editingProduct.title}
+   busy={busy} feedback={feedback} compact onBack={()=>{if(!edited||window.confirm('Close product editing and discard unsaved changes?'))setEditingProduct(null);}}>
+   <form className="card stack"
+   onChange={()=>setEdited(true)} onSubmit={e=>{e.preventDefault();void saveProduct();}}>
    <label>Title<input required minLength={2}
     value={productForm.title}
     onChange={e=>setProductForm({...productForm,title:e.target.value})}/></label>
@@ -811,14 +786,12 @@ export default function CatalogManagement({
     Active</label>
    <div className="row">
     <button disabled={busy}>Save product</button>
-    <button type="button" className="secondary"
-     onClick={()=>setEditingProduct(null)}>Cancel</button>
    </div>
-  </form>}
-
-  {!entryOnly&&editingVariant&&<form className="card stack"
-   onSubmit={e=>{e.preventDefault();void saveVariant();}}>
-   <h3>Edit variant</h3>
+  </form></RecordWorkspace>}
+  {!entryOnly&&editingVariant&&<RecordWorkspace title="Edit variant" subtitle={editingVariant.sku}
+   busy={busy} feedback={feedback} compact onBack={()=>{if(!edited||window.confirm('Close variant editing and discard unsaved changes?'))setEditingVariant(null);}}>
+   <form className="card stack"
+   onChange={()=>setEdited(true)} onSubmit={e=>{e.preventDefault();void saveVariant();}}>
    {(['sku','barcode','size','color','price','cost'] as const)
     .map(k=><label key={k}>{k}
      <input
@@ -834,9 +807,7 @@ export default function CatalogManagement({
     Active</label>
    <div className="row">
     <button disabled={busy}>Save variant</button>
-    <button type="button" className="secondary"
-     onClick={()=>setEditingVariant(null)}>Cancel</button>
    </div>
-  </form>}
+  </form></RecordWorkspace>}
  </section>;
 }

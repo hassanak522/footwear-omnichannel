@@ -1,6 +1,7 @@
 'use client';
 
 import {readRegisterPages} from '../register-pages';
+import {RecordWorkspace,RegisterPages} from '../admin/RecordWorkspace';
 import {WorkflowTabs} from '../admin/WorkflowNavigation';
 /* R14D3_OPERATIONAL_CONTROLS */
 
@@ -292,15 +293,42 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
   'Barcodes'
  ];
 
+
+ const [orderOpen,setOrderOpen]=useState(false);
+ useEffect(()=>{if(!order)setOrderOpen(false);},[order]);
+ const [view,setView]=useState('Order');
+ const [orderPage,setOrderPage]=useState(0);
+ const page=Math.min(orderPage,Math.max(0,Math.ceil(orders.length/15)-1));
+ const evidence=<div style={grid}>
+    <label>
+     Business reason
+     <input style={control}
+      value={reason}
+      onChange={e=>setReason(e.target.value)}/>
+    </label>
+
+    <label>
+     Supporting document reference
+     <input style={control}
+      value={documentReference}
+      onChange={e=>setDocumentReference(e.target.value)}/>
+    </label>
+ </div>;
+ const feedback=<>
+  {error&&<div role="alert" style={{
+   ...panel,color:'#b91c1c'
+  }}>{error}</div>}
+
+  {notice&&<div role="status" style={{
+   ...panel,color:'#15803d'
+  }}>{notice}</div>}
+
+  {Object.keys(detailErrors).length>0&&<div role="alert" style={{...panel,color:'#b45309'}}>Unavailable connected records (not empty or zero): {Object.entries(detailErrors).map(([name,detail])=>name+': '+detail).join(' | ')}. Refresh to retry.</div>}
+  {busy&&<p>Processing...</p>}
+ </>;
  return <section style={{marginTop:20}}>
 
   <div style={panel}>
-   <h2>Purchase execution</h2>
-   <p>
-    Controlled purchase orders, receipt evidence,
-    supplier claims and operational costing.
-   </p>
-
    <div style={grid}>
     <label>
      Purchase order
@@ -311,6 +339,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
       onChange={e=>{
        const id=e.target.value;
        setSelected(id);
+       if(id&&tab==='Purchase orders'){setView('Order');setOrderOpen(true);}
        void run(
         ()=>loadDetails(id),
         'Purchase order loaded',
@@ -329,21 +358,8 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
      </select>
     </label>
 
-    <label>
-     Business reason
-     <input style={control}
-      value={reason}
-      onChange={e=>setReason(e.target.value)}/>
-    </label>
-
-    <label>
-     Supporting document reference
-     <input style={control}
-      value={documentReference}
-      onChange={e=>setDocumentReference(e.target.value)}/>
-    </label>
    </div>
-
+   {tab!=='Purchase orders'&&evidence}
    <div style={{
     display:'flex',
     gap:8,
@@ -374,18 +390,11 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
    </div>
   </div>
 
-  {error&&<div role="alert" style={{
-   ...panel,color:'#b91c1c'
-  }}>{error}</div>}
 
-  {notice&&<div role="status" style={{
-   ...panel,color:'#15803d'
-  }}>{notice}</div>}
-
-  {Object.keys(detailErrors).length>0&&<div role="alert" style={{...panel,color:'#b45309'}}>Unavailable connected records (not empty or zero): {Object.entries(detailErrors).map(([name,detail])=>name+': '+detail).join(' | ')}. Refresh to retry.</div>}
-  {busy&&<p>Processing...</p>}
-
+  {(!orderOpen||!order)&&feedback}
+  {tab!=='Purchase orders'&&tab!=='Barcodes'&&!selected&&<p>Select a purchase order above to see its records and available actions.</p>}
   <ExecutionForms
+   evidence={evidence}
    key={selected+':'+tab}
    order={order}
    receipts={receipts}
@@ -415,7 +424,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
       'Reference','Supplier','Status',
       'Approved value','Action'
      ]}
-     rows={orders.map(row=>[
+     rows={orders.slice(page*15,(page+1)*15).map(row=>[
       row.reference??row.code??row.id,
       row.supplier?.name,
       row.procurementExecution?.status,
@@ -424,7 +433,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
        style={button}
        disabled={busy}
        onClick={()=>{
-        setSelected(row.id);
+        setSelected(row.id);setView('Order');setOrderOpen(true);
         void run(
          ()=>loadDetails(row.id),
          'Purchase order loaded',
@@ -435,13 +444,14 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
      ])}
     />
 
-    {order&&<>
-     <h3>Selected purchase order</h3>
 
-     <CartonOrderDocument order={order}/>
-
-     <details>
-      <summary>Connected purchase history</summary>
+    <RegisterPages page={page} count={orders.length} size={15} onPage={setOrderPage}/>
+    {orderOpen&&order&&<RecordWorkspace title={String(order.reference??order.code??order.id)}
+     subtitle={[order.supplier?.name,execution?.status].filter(Boolean).join(' · ')}
+     busy={busy} onBack={()=>setOrderOpen(false)} feedback={feedback}
+     sections={['Order','Connected history']} current={view} onSelect={setView}>
+     <div style={panel}>
+      {view==='Connected history'?<>
       <p>Requisition: {order.procurementRequisition?.reference??'Not linked'} · Order: {order.reference} · Status: {execution?.status??'Unavailable'}</p>
       <p>Ordered units: {(order.lines??[]).reduce((n:number,l:any)=>n+Number(l.orderedQty||0),0)} · Received units: {(order.lines??[]).reduce((n:number,l:any)=>n+Number(l.receivedQty||0),0)} · Not yet received: {(order.lines??[]).reduce((n:number,l:any)=>n+Math.max(0,Number(l.orderedQty||0)-Number(l.receivedQty||0)),0)}</p>
       {detailOrderId===order.id?<>
@@ -457,18 +467,8 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
        </>}
        <p>Cost evidence: {costs?'Loaded in Cost evidence task':'Unavailable'}. Individual receipt, claim and invoice registers are limited to the most recent 500 records.</p>
       </>:<p>Connected records are loading or unavailable. Refresh to retry.</p>}
-     </details>
-
-     <Table
-      headers={['SKU','Ordered','Received','Unit cost']}
-      rows={(order.lines??[]).map((line:any)=>[
-       line.procurementTerms?.skuSnapshot??line.variantId,
-       line.orderedQty,
-       line.receivedQty,
-       money(line.procurementTerms?.unitCostSnapshot)
-      ])}
-     />
-
+      </>:<>
+       {evidence}
      <div style={{
       display:'flex',gap:8,marginTop:16
      }}>
@@ -507,7 +507,19 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
       }
 
      </div>
-    </>}
+     <CartonOrderDocument order={order}/>
+     <Table
+      headers={['SKU','Ordered','Received','Unit cost']}
+      rows={(order.lines??[]).map((line:any)=>[
+       line.procurementTerms?.skuSnapshot??line.variantId,
+       line.orderedQty,
+       line.receivedQty,
+       money(line.procurementTerms?.unitCostSnapshot)
+      ])}
+     />
+      </>}
+     </div>
+    </RecordWorkspace>}
    </div>
   }
 

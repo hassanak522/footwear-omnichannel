@@ -1,5 +1,6 @@
 'use client';
 
+import {RecordWorkspace} from '../admin/RecordWorkspace';
 import React,{useEffect,useState} from 'react';
 import {CartonPlanSummary} from './CartonPurchase';
 
@@ -96,6 +97,7 @@ export default function PurchaseConversion({
   useState<Record<string,string>>({});
 
  const [converted,setConverted]=useState<string[]>([]);
+ const [open,setOpen]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -156,8 +158,8 @@ export default function PurchaseConversion({
  }
 
  useEffect(()=>{
-  if(allowed)void loadConfiguration();
- },[allowed]);
+  if(allowed&&open)void loadConfiguration();
+ },[allowed,open]);
 
  function positive(value:string){
 
@@ -366,11 +368,15 @@ export default function PurchaseConversion({
   }
  }
 
+
  if(!allowed)return null;
 
- return <section style={panel}>
+ return <>
+  <button type="button" style={button} disabled={busy} onClick={()=>setOpen(true)}>+ Convert approved requisition</button>
+  <RecordWorkspace visible={open} title="Convert requisition to purchase order" busy={busy} onBack={()=>setOpen(false)}>
+  <section style={panel}>
 
-  <h3>Convert approved requisition</h3>
+
 
   <p style={{color:'#64748b'}}>
    Create a controlled purchase order using approved
@@ -604,5 +610,5 @@ export default function PurchaseConversion({
    onClick={()=>void loadConfiguration()}
   >Refresh purchase configuration</button>
 
- </section>;
+ </section></RecordWorkspace></>;
 }

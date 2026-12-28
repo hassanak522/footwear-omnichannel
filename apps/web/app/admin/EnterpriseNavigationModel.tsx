@@ -110,8 +110,8 @@ export const GROUPS:Group[]=[
   icon:'procurement',
   entries:[
    tabEntry('Purchasing','Purchasing management','supplier purchase order receipt'),
-   linkEntry('Procurement execution','/procurement','HQ',
-    'requisition suppliers purchase orders receiving invoices quality control')
+   linkEntry('Purchasing & procurement','/procurement','HQ',
+    'purchasing management procurement execution requisition suppliers purchase orders receiving invoices quality control')
   ]
  },
 
@@ -327,10 +327,15 @@ export function routeGroup(pathname:string) {
  );
 }
 
+// Preserve the legacy tab when it is the only authorized purchasing entry.
+export function purchasingLinks(group:Group){
+ if(!group.entries.some(e=>e.href==='/procurement'))return group;
+ return {...group,entries:group.entries.filter(e=>e.tab!=='Purchasing')};
+}
 export const HQ_GROUPS=GROUPS.map(group=>({
  ...group,
  entries:group.entries.filter(entry=>
   Boolean(entry.href)||
   Boolean(entry.tab&&HQ_TABS.includes(entry.tab))
  )
-})).filter(group=>group.entries.length>0);
+})).map(purchasingLinks).filter(group=>group.entries.length>0);

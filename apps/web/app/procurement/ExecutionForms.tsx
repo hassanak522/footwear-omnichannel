@@ -1,4 +1,5 @@
 'use client';
+import {RecordWorkspace} from '../admin/RecordWorkspace';
 /* R14D3_OPERATIONAL_CONTROLS */
 import InventoryBarcodeScanner from '../admin/InventoryBarcodeScanner';
 import {CartonReceiptFill} from './CartonPurchase';
@@ -116,6 +117,7 @@ function amount(value:string,allowZero=false){
 }
 
 type Props={
+ evidence:React.ReactNode;
  order:any;
  receipts:any[];
  catalog:any[];
@@ -129,7 +131,7 @@ type Props={
 
 export default function ExecutionForms({
  order,receipts,catalog,roles,busy,reason,
- documentReference,tab,refresh
+ documentReference,tab,refresh,evidence
 }:Props){
 
  const [working,setWorking]=useState(false);
@@ -464,10 +466,10 @@ export default function ExecutionForms({
   return selected;
  }
 
+
+ const [task,setTask]=useState('');
  if(!order)return null;
-
- return <>
-
+ const feedback=<>
   {error&&<div role="alert" style={{
    ...panel,color:'#b91c1c'
   }}>{error}</div>}
@@ -475,14 +477,24 @@ export default function ExecutionForms({
   {notice&&<div role="status" style={{
    ...panel,color:'#15803d'
   }}>{notice}</div>}
-
+ </>;
+ function launch(title:string){
+  setError('');setNotice('');setTask(title);
+ }
+ return <>
+  {!task&&feedback}
+  <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>
   {tab==='Receiving'&&warehouse&&
    ['ISSUED','PARTIALLY_RECEIVED'].includes(
     order.procurementExecution?.status
    )&&
-   <div style={panel}>
-
-    <h3>Warehouse goods receipt and carton unpacking</h3>
+   <>
+    <button style={button} type="button" disabled={disabled} onClick={()=>launch('Goods receipt')}>Goods receipt</button>
+    <RecordWorkspace title="Goods receipt" visible={task==='Goods receipt'} busy={disabled}
+     feedback={task==='Goods receipt'?feedback:null} onBack={()=>setTask('')}
+     subtitle={String(order.reference??order.code??order.id)}>
+     <div style={panel}>
+      {evidence}
     <p className="muted">Unpack cartons, identify the actual size and color of each pair, and count against the purchase order. Previously registered receipts awaiting quality control are excluded from the outstanding quantity. Inventory is accepted only through the existing controlled receipt and quality workflow.</p>
 
     <CartonReceiptFill
@@ -599,12 +611,16 @@ export default function ExecutionForms({
     >Create goods receipt</button>
 
    </div>
-  }
-
+    </RecordWorkspace>
+   </>}
   {tab==='Receiving'&&warehouse&&
-   <div style={panel}>
-
-    <h3>Record quality inspection</h3>
+   <>
+    <button style={button} type="button" disabled={disabled} onClick={()=>launch('Quality inspection')}>Quality inspection</button>
+    <RecordWorkspace title="Quality inspection" visible={task==='Quality inspection'} busy={disabled}
+     feedback={task==='Quality inspection'?feedback:null} onBack={()=>setTask('')}
+     subtitle={String(order.reference??order.code??order.id)}>
+     <div style={panel}>
+      {evidence}
 
     <div style={grid}>
 
@@ -691,12 +707,16 @@ export default function ExecutionForms({
     >Record inspection</button>
 
    </div>
-  }
-
+    </RecordWorkspace>
+   </>}
   {tab==='Receiving'&&manager&&
-   <div style={panel}>
-
-    <h3>Register landed cost</h3>
+   <>
+    <button style={button} type="button" disabled={disabled} onClick={()=>launch('Landed cost')}>Landed cost</button>
+    <RecordWorkspace title="Landed cost" visible={task==='Landed cost'} busy={disabled}
+     feedback={task==='Landed cost'?feedback:null} onBack={()=>setTask('')}
+     subtitle={String(order.reference??order.code??order.id)}>
+     <div style={panel}>
+      {evidence}
 
     <div style={grid}>
 
@@ -750,14 +770,18 @@ export default function ExecutionForms({
     >Register landed cost</button>
 
    </div>
-  }
-
+    </RecordWorkspace>
+   </>}
   {tab==='Invoices'&&invoiceAccess&&
    ['ISSUED','PARTIALLY_RECEIVED','RECEIVED']
     .includes(order.procurementExecution?.status)&&
-   <div style={panel}>
-
-    <h3>Register supplier invoice</h3>
+   <>
+    <button style={button} type="button" disabled={disabled} onClick={()=>launch('Supplier invoice')}>Supplier invoice</button>
+    <RecordWorkspace title="Supplier invoice" visible={task==='Supplier invoice'} busy={disabled}
+     feedback={task==='Supplier invoice'?feedback:null} onBack={()=>setTask('')}
+     subtitle={String(order.reference??order.code??order.id)}>
+     <div style={panel}>
+      {evidence}
 
     <div style={grid}>
 
@@ -843,12 +867,16 @@ export default function ExecutionForms({
     >Register invoice</button>
 
    </div>
-  }
-
+    </RecordWorkspace>
+   </>}
   {tab==='Claims and returns'&&claimAccess&&
-   <div style={panel}>
-
-    <h3>Register rejected-goods claim</h3>
+   <>
+    <button style={button} type="button" disabled={disabled} onClick={()=>launch('Rejected-goods claim')}>Rejected-goods claim</button>
+    <RecordWorkspace title="Rejected-goods claim" visible={task==='Rejected-goods claim'} busy={disabled}
+     feedback={task==='Rejected-goods claim'?feedback:null} onBack={()=>setTask('')}
+     subtitle={String(order.reference??order.code??order.id)}>
+     <div style={panel}>
+      {evidence}
 
     <div style={grid}>
 
@@ -919,7 +947,8 @@ export default function ExecutionForms({
     >Register supplier claim</button>
 
    </div>
-  }
-
+    </RecordWorkspace>
+   </>}
+  </div>
  </>;
 }
