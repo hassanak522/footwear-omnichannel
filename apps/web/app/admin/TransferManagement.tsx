@@ -1,5 +1,7 @@
 'use client';
 
+import {RecordWorkspace,RegisterPages} from './RecordWorkspace';
+import workspace from './record-workspace.module.css';
 import {readRegisterPages} from '../register-pages';
 
 
@@ -479,6 +481,7 @@ export default function TransferManagement({
   async function openTransfer(id: string) {
     if(operationLock.current)return;
     const sequence=++detailSequence.current;
+    setOpening(id);
     setError('');
     setNotice('');
 
@@ -490,6 +493,8 @@ export default function TransferManagement({
       if(sequence!==detailSequence.current||operationLock.current)return;
       resetDispatchScans();
       setShortageReason('');setCancelReason('');
+      setSection('Overview');
+      setCreating(false);
       setSelectedId(id);
       setDetails(transfer);
 
@@ -502,6 +507,8 @@ export default function TransferManagement({
       );
     } catch (e: any) {
       if(sequence===detailSequence.current)setError(e.message);
+    } finally {
+      if(sequence===detailSequence.current)setOpening('');
     }
   }
 
@@ -548,6 +555,7 @@ export default function TransferManagement({
 
         resetDispatchScans();
         setDetails(updated);
+        setSection('Overview');
 
         setReceipt(
           asArray(updated.items).map(item => ({
@@ -625,7 +633,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
       pendingOperations.current.delete(signature);
       setLines([{variantId:'',quantity:1}]);setCartons([]);
       createdId=String(created?.id??'');
-      setNotice('Transfer request created.');
+      setCreating(false);setNotice('Transfer request created.');
       await load();
     }catch(e:any){setError(e.message);}
     finally{operationLock.current=false;setBusy(false);}
@@ -790,6 +798,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
       );
 
       setDetails(updated);
+      setSection('Overview');
       await load();
 
       setCancelRequest(null);
@@ -871,15 +880,43 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
     }
   }, [locations, direction]);
 
-  return (
-    <section className="stack">
-      <h2>{operationsOnly?'Dispatch & receiving':'Warehouse & Branch Transfers'}</h2>
 
-      <p className="muted">
-        Create, approve, dispatch and receive stock transfers.
-        Inventory changes are processed by the secured backend.
-      </p>
-
+  const lastTrigger=useRef<HTMLButtonElement|null>(null);
+  const [creating,setCreating]=useState(false);
+  const [opening,setOpening]=useState('');
+  const [section,setSection]=useState('Overview');
+  const [pageIndex,setPageIndex]=useState(0);
+  const size=15;
+  const page=Math.min(pageIndex,Math.max(0,Math.ceil(filtered.length/size)-1));
+  const inTransit=details&&['DISPATCHED','PARTIALLY_RECEIVED'].includes(details.status);
+  const sections=['Overview'];
+  if(details){
+    if(canManageSource&&dispatchStatusAllowed)sections.push('Dispatch');
+    if(canReceiveDestination&&inTransit)sections.push('Receive');
+    if(canManageSource&&details.status==='REQUESTED')sections.push('Approval');
+    sections.push('Reconciliation','Receipts','Reporting','Audit');
+    if(canManageSource&&['REQUESTED','APPROVED'].includes(details.status))sections.push('Cancellation');
+    if(canCloseShortage&&inTransit)sections.push('Shortage');
+  }
+  const current=sections.includes(section)?section:'Overview';
+  const draftStarted=cartons.length>0||lines.some(l=>l.variantId||l.quantity!==1);
+  function backToList(){
+    if(operationLock.current||opening)return;
+    const changed=details&&(Object.values(dispatchScans).some(n=>n>0)||
+      receipt.some(r=>r.receivedQty||r.damagedQty)||cancelReason.trim()||shortageReason.trim());
+    if(changed&&!window.confirm('Discard unsubmitted scans, quantities and reasons?'))return;
+    detailSequence.current++;
+    resetDispatchScans();
+    setDetails(null);
+    setSelectedId('');
+    setReceipt([]);
+    setCreating(false);
+    setError('');
+    setSection('Overview');
+    const trigger=lastTrigger.current;
+    requestAnimationFrame(()=>{if(trigger?.isConnected)trigger.focus({preventScroll:true});});
+  }
+  const feedback=<>
       {error && (
         <div role="alert" style={{ ...panel, borderColor: '#dc2626' }}>
           {error}
@@ -891,9 +928,23 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
           {notice}
         </div>
       )}
+    {opening&&<p role="status">Opening transfer…</p>}
+  </>;
+  return (
+    <section className="stack">
+      <div className={workspace.bar}>
+      <h2>{operationsOnly?'Dispatch & receiving':'Warehouse & Branch Transfers'}</h2>
 
-      {!operationsOnly&&<div style={panel}>
-        <h3>Create transfer request</h3>
+        {!operationsOnly&&<button type="button" className="primary" disabled={busy||!!opening}
+          onClick={e=>{lastTrigger.current=e.currentTarget;setError('');setNotice('');setCreating(true);}}>
+          {draftStarted?'Resume transfer draft':'+ New transfer'}
+        </button>}
+      </div>
+      {!creating&&!details&&feedback}
+      {creating&&!operationsOnly&&<RecordWorkspace title="New transfer" onBack={backToList}
+        subtitle="Added items stay in this draft while you remain in Transfers."
+        busy={busy||!!opening} feedback={feedback}>
+        <div style={panel}>
         <label>Stock category <select style={input} value={stockChannel} disabled={busy} onChange={e=>{if((cartons.length||lines.some(l=>l.variantId))&&!window.confirm('Change category and clear the current draft?'))return;setStockChannel(e.target.value as 'RETAIL'|'NON_TRADE');setLines([{variantId:'',quantity:1}]);setCartons([]);}}><option value="RETAIL">Retail merchandise</option><option value="NON_TRADE">Operational supplies and equipment</option></select></label>
 
         <div className="rs-transfer-direction">
@@ -1125,7 +1176,9 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
         >
           Create transfer
         </button>
-      </div>}
+
+        </div>
+      </RecordWorkspace>}
 
       <div style={panel}>
         <h3>{operationsOnly?'Open transfer work queue':'Transfer register'}</h3>
@@ -1155,7 +1208,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               style={input}
               value={search}
               placeholder="Transfer number, branch or status"
-              onChange={e => setSearch(e.target.value)}
+              onChange={e => {setPageIndex(0);setSearch(e.target.value)}}
             />
           </label>
 
@@ -1164,7 +1217,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
             <select
               style={input}
               value={status}
-              onChange={e => setStatus(e.target.value)}
+              onChange={e => {setPageIndex(0);setStatus(e.target.value)}}
             >
               {[
                 'ALL',
@@ -1184,7 +1237,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
 
           <button
             style={button}
-            disabled={busy}
+            disabled={busy||!!opening}
             onClick={() => {
               setError('');
               load().catch(e => setError(e.message));
@@ -1207,7 +1260,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               </tr>
             </thead>
             <tbody>
-              {filtered.map(t => (
+              {filtered.slice(page*size,(page+1)*size).map(t => (
                 <tr key={t.id}>
                   <td>{t.transferNumber}{t.stockChannel==='NON_TRADE'&&<small> — Operational</small>}</td>
                   <td>
@@ -1226,10 +1279,10 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
                   <td>
                     <button
                       style={button}
-                      disabled={busy}
-                      onClick={() => openTransfer(t.id)}
+                      disabled={busy||!!opening}
+                      onClick={e=>{lastTrigger.current=e.currentTarget;void openTransfer(t.id);}}
                     >
-                      Manage
+                      {opening===t.id?'Opening…':'Manage'}
                     </button>
                   </td>
                 </tr>
@@ -1241,9 +1294,14 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
         {filtered.length === 0 && (
           <p className="muted">No matching transfers.</p>
         )}
+        <RegisterPages page={page} size={size} count={filtered.length} onPage={setPageIndex}/>
       </div>
-
-      {details && (
+      {details&&<RecordWorkspace title={String(details.transferNumber||'Transfer')}
+        subtitle={[locationMap.get(details.sourceId)?.name||details.source?.name||details.sourceId,
+          locationMap.get(details.destinationId)?.name||details.destination?.name||details.destinationId].join(' → ')+' · '+String(details.status).replace(/_/g,' ')}
+        onBack={backToList} busy={busy} feedback={feedback} compact={current==='Overview'}
+        sections={sections} current={current} onSelect={setSection}>
+        {current==='Overview'&&(
         <div style={panel}>
           <h3>Transfer details {details.stockChannel==='NON_TRADE'?'— Operational supplies / equipment':''}</h3>
 
@@ -1263,23 +1321,6 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               </p>
             )}
           </div>
-
-          <p>
-            <strong>{details.transferNumber}</strong>
-            {' — '}
-            {details.status}
-          </p>
-
-          <p>
-            {locationMap.get(details.sourceId)?.name ||
-              details.source?.name ||
-              details.sourceId}
-            {' → '}
-            {locationMap.get(details.destinationId)?.name ||
-              details.destination?.name ||
-              details.destinationId}
-          </p>
-
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', textAlign: 'left' }}>
               <thead>
@@ -1316,6 +1357,9 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
           </div>
 
           {details.cartonPlan&&<TransferCartonSummary plan={details.cartonPlan}/>}
+
+        </div>)}
+        {current==='Reporting'&&<>
           {/* R4-D5 Transfer Reporting */}
           <div style={panel}>
             <h4>Transfer reporting</h4>
@@ -1461,6 +1505,8 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               );
             })()}
           </div>
+        </>}
+        {current==='Audit'&&<>
           {/* R4-D3 Transfer Audit Trail */}
           <div style={panel}>
             <h4>Transfer audit history</h4>
@@ -1520,6 +1566,8 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               </div>
             )}
           </div>
+        </>}
+        {current==='Reconciliation'&&<>
           {/* R4-D2 Transfer Reconciliation */}
           <div style={panel}>
             <h4>Transfer reconciliation</h4>
@@ -1642,6 +1690,8 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               );
             })()}
           </div>
+        </>}
+        {current==='Receipts'&&<>
           <div style={panel}>
             <h4>Receipt history</h4>
             <p className="muted">
@@ -1695,6 +1745,8 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               </div>
             )}
           </div>
+        </>}
+        {current==='Cancellation'&&<>
           {canManageSource && ['REQUESTED', 'APPROVED'].includes(details.status) && (
             <div style={panel}>
               <h4>Cancel transfer</h4>
@@ -1728,6 +1780,8 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               </button>
             </div>
           )}
+        </>}
+        {current==='Approval'&&<>
           {canManageSource && details.status === 'REQUESTED' && (
             <button
               style={button}
@@ -1740,7 +1794,8 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               Approve transfer
             </button>
           )}
-
+        </>}
+        {current==='Dispatch'&&<>
           {canManageSource && dispatchStatusAllowed && (
             <div style={panel}>
 
@@ -1847,7 +1902,8 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
 
             </div>
           )}
-
+        </>}
+        {current==='Receive'&&<>
           {canReceiveDestination && ['DISPATCHED', 'PARTIALLY_RECEIVED'].includes(
             details.status,
           ) && (
@@ -1990,7 +2046,8 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               </button>
             </div>
           )}
-
+        </>}
+        {current==='Shortage'&&<>
           {canCloseShortage && ['DISPATCHED','PARTIALLY_RECEIVED'].includes(String(details.status)) && (
             <div style={panel}>
               <h4>Close outstanding shortage</h4>
@@ -2020,22 +2077,8 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               </button>
             </div>
           )}
-
-          <button
-            style={button}
-            disabled={busy}
-            onClick={() => {
-              detailSequence.current++;
-              resetDispatchScans();
-              setDetails(null);
-              setSelectedId('');
-              setReceipt([]);
-            }}
-          >
-            Close details
-          </button>
-        </div>
-      )}
+        </>}
+      </RecordWorkspace>}
     </section>
   );
 }
