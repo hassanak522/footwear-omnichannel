@@ -196,6 +196,80 @@ const initialForm={
 };
 
 
+function RoutinePettyCashPolicy({locationId,categories}:{
+ locationId:string;categories:string[]
+}){
+ const [state,setState]=useState<Row|null>(null);
+ const [max,setMax]=useState('');
+ const [daily,setDaily]=useState('');
+ const [selected,setSelected]=useState<string[]>([]);
+ const [password,setPassword]=useState('');
+ const [reason,setReason]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [message,setMessage]=useState('');
+ const [error,setError]=useState('');
+ async function refresh(){
+  setBusy(true);setError('');
+  try{
+   const next=await api('routine-approval/'+locationId);
+   setState(next);
+   setMax(next.policy?String(next.policy.maxPkr):'');
+   setDaily(next.policy?String(next.policy.dailyPkr):'');
+   setSelected(next.policy?.categories??[]);
+  }catch(e){setState(null);setError(e instanceof Error?e.message:String(e));}
+  finally{setBusy(false);}
+ }
+ useEffect(()=>{void refresh();},[locationId]);
+ async function save(enabled:boolean){
+  if(!state)return;
+  if(!window.confirm(enabled?'Authorize automatic approvals for the selected operator and limits? This does not post expenses or move money.':'Suspend future routine petty-cash approvals? Existing approved records remain unchanged.'))return;
+  setBusy(true);setError('');setMessage('');
+  try{
+   await api('routine-approval/'+locationId,{
+    enabled,expectedVersion:state.version,maxPkr:Number(max),dailyPkr:Number(daily),
+    categories:selected,ownerConfirmation:'AUTHORIZE AS OWNER',ownerPassword:password,ownerReason:reason.trim()
+   });
+   setPassword('');setReason('');
+   setMessage(enabled?'Routine petty-cash policy authorized.':'Future routine approvals suspended.');
+   await refresh();
+  }catch(e){setError(e instanceof Error?e.message:String(e));}
+  finally{setPassword('');setBusy(false);}
+ }
+ const transaction=Number(max),day=Number(daily);
+ const validLimits=max.trim()!==''&&daily.trim()!==''&&
+  Number.isInteger(transaction)&&transaction>=1&&transaction<=1000000&&
+  Number.isInteger(day)&&day>=transaction&&day<=10000000;
+ const confirmed=!!state&&!busy&&password.length>0&&reason.trim().length>=10;
+ return <section style={panel}>
+  <h2>Routine petty-cash approval policy</h2>
+  <p>Optional owner authorization for the assigned Central Operations &amp; Accounts employee.
+   Only requested petty-cash expenses in the selected categories can qualify. Actual expense posting still requires payment and supporting evidence.</p>
+  {error&&<p role="alert" style={{color:'#991b1b'}}>{error}</p>}
+  {message&&<p role="status" style={{color:'#166534'}}>{message}</p>}
+  {state&&<>
+   <p><strong>{state.current?'Active':state.policy?.enabled?'Reauthorization required':'Off'}</strong>
+    {' · '}{state.operator?state.operator.name:'No single eligible central operator assigned'}</p>
+   <div style={grid}>
+    <Field name="Maximum per expense (PKR)"><input style={input} type="number" min={1} max={1000000} step={1} value={max} onChange={e=>setMax(e.target.value)} disabled={busy}/></Field>
+    <Field name="Maximum total approved per Pakistan business day (PKR)"><input style={input} type="number" min={1} max={10000000} step={1} value={daily} onChange={e=>setDaily(e.target.value)} disabled={busy}/></Field>
+   </div>
+   <p><strong>Eligible categories</strong></p>
+   <div style={grid}>{categories.map(category=>
+    <label key={category}><input type="checkbox" checked={selected.includes(category)} disabled={busy}
+     onChange={e=>setSelected(old=>e.target.checked?[...old,category]:old.filter(c=>c!==category))}/> {label(category)}</label>
+   )}</div>
+   <div style={{...grid,marginTop:14}}>
+    <Field name="Owner authorization reason"><input style={input} value={reason} maxLength={500} onChange={e=>setReason(e.target.value)} disabled={busy}/></Field>
+    <Field name="Owner password"><input style={input} type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} disabled={busy}/></Field>
+   </div>
+   <p>Insufficient petty cash, amounts above policy or budget limits, non-cash payments, and other exceptions retain the normal manual approval workflow.</p>
+   <button type="button" style={button} disabled={!confirmed||!validLimits||!selected.length||!state.operator} onClick={()=>void save(true)}>Authorize routine expenses</button>{' '}
+   <button type="button" style={{...button,background:'#475569'}} disabled={!confirmed||!state.policy?.enabled} onClick={()=>void save(false)}>Suspend routine approvals</button>
+  </>}
+  {' '}<button type="button" style={{...button,background:'#475569'}} disabled={busy} onClick={()=>void refresh()}>Refresh policy</button>
+ </section>;
+}
+
 function GovernanceWorkspace({
  data,
  session,
@@ -296,8 +370,8 @@ function GovernanceWorkspace({
 
   if(kind==='BUDGET'){
 
-   if(!session.canApprove){
-    throw new Error('Finance manager authorization required');
+   if(!(session.canPrepareBudget??session.canApprove)){
+    throw new Error('Budget preparation authorization required');
    }
 
    payload.month=month;
@@ -734,7 +808,7 @@ function GovernanceWorkspace({
      (
       kind==='BUDGET'&&
       (
-       !session.canApprove||
+       !(session.canPrepareBudget??session.canApprove)||
        !month||
        budget===''||
        threshold===''
@@ -1239,7 +1313,7 @@ export default function ExpensesPage(){
    throw new Error('Expense request unavailable');
   }
 
-  await durablePost('requests',{
+  const result=await durablePost('requests',{
    locationId,
    ...form
   });
@@ -1249,7 +1323,9 @@ export default function ExpensesPage(){
   await load(locationId);
 
   setTab('Requests');
-  setNotice('Financial request created. Approval is required.');
+  setNotice(result.delegatedApproval
+   ?'Routine petty-cash request approved under the owner policy. Record payment evidence before posting.'
+   :'Financial request recorded. See the register for approval status.');
 
  }
 
@@ -1949,6 +2025,11 @@ export default function ExpensesPage(){
      </section>}
 
     </>}
+
+    {tab==='Governance'&&session?.canConsolidate&&
+     session.locations?.some((location:Row)=>location.id===locationId&&location.type==='WAREHOUSE')&&
+     <RoutinePettyCashPolicy key={locationId} locationId={locationId} categories={session.categories??[]}/>
+    }
 
     {tab==='Governance'&&session&&
 

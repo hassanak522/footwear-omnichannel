@@ -2,6 +2,10 @@ import {runtimeSetting} from './runtime-configuration';
 import {financialReadiness,financialCutover,recordFinancialOwnerDecision,requireReference,assertHistoricalCaseEligible} from './financial-completion-release';
 import {reauthenticateOwner,soleOwner} from './owner-authorization';
 import {
+ RETAIL_EXPENSE_SYSTEM_ID,centralExpenseRole,centralExpenseAt,
+ expenseDelegationStatus,configureExpenseDelegation,routineExpenseAuthorization
+} from './retail-expense-approval';
+import {
  AccountingAutomation,AUTOMATION_PREPARER_ID,AutomationContext,
  assertAutomationContext,routineEligible,automationError
 } from './accounting-automation';
@@ -814,12 +818,33 @@ export class ExpenseManagementController{
     runtimeSetting('R12_EXPENSE_EXECUTION_ENABLED')==='true',
    canRequest:hasRole(user,REQUEST_ROLES),
    canApprove:hasRole(user,APPROVAL_ROLES),
+   canPrepareBudget:hasRole(user,APPROVAL_ROLES)||centralExpenseRole(user),
    canPost:hasRole(user,POSTING_ROLES),
    canCount:hasRole(user,REQUEST_ROLES),
    categories:CATEGORIES,
    locations
   };
 
+ }
+
+ @Get('routine-approval/:id')
+ @Roles('SUPER_ADMIN')
+ async routinePolicy(@Param('id') rawId:string,@CurrentUser() user:Principal){
+  const locationId=uuid(rawId);
+  return this.transact(async tx=>{
+   await activeLocation(tx,user,locationId);
+   return expenseDelegationStatus(tx,locationId,CATEGORIES);
+  });
+ }
+
+ @Post('routine-approval/:id')
+ @Roles('SUPER_ADMIN')
+ async saveRoutinePolicy(@Param('id') rawId:string,@Body() body:any,@CurrentUser() user:Principal){
+  const locationId=uuid(rawId);
+  return this.transact(async tx=>{
+   await activeLocation(tx,user,locationId);
+   return configureExpenseDelegation(tx,user,locationId,body,CATEGORIES);
+  });
  }
 
  @Get('locations/:id')
@@ -1170,7 +1195,25 @@ export class ExpenseManagementController{
     }
    );
 
-   return jsonSafe(rows[0]);
+   const delegated=await routineExpenseAuthorization(
+    tx,user,{locationId,kind,category,method,amount:value},CATEGORIES
+   );
+   if(delegated){
+    const decisionOperationId=randomUUID();
+    await lockOperation(tx,decisionOperationId,RETAIL_EXPENSE_SYSTEM_ID);
+    await tx.r12ExpenseDecision.create({data:{
+     requestId:id,operationId:decisionOperationId,decision:'APPROVED',
+     reason:'System approval under owner-authorized petty cash policy version '+delegated.policyVersion+'.',
+     decidedById:RETAIL_EXPENSE_SYSTEM_ID
+    }});
+    await audit(tx,{id:RETAIL_EXPENSE_SYSTEM_ID,email:'expense-approval-automation@walkify.invalid',roles:[],locations:[]},
+     'EXPENSE_REQUEST_APPROVED','R12ExpenseRequest',id,{
+      locationId,decision:'APPROVED',authorization:'OWNER_DELEGATED_ROUTINE_PETTY_CASH',
+      requestedById:user.id,...delegated,amount:value.toFixed(2),financialEffect:false
+     });
+   }
+
+   return jsonSafe({...rows[0],delegatedApproval:!!delegated});
 
   });
 
@@ -5568,7 +5611,7 @@ export class ExpenseManagementController{
    );
   }
 
-  if(kind==='BUDGET'){
+  if(kind==='BUDGET'&&!centralExpenseRole(user)){
    requireRole(user,APPROVAL_ROLES);
   }
 
@@ -5625,6 +5668,9 @@ export class ExpenseManagementController{
   return this.transact(async tx=>{
 
    await activeLocation(tx,user,locationId);
+   if(kind==='BUDGET'&&!hasRole(user,APPROVAL_ROLES)&&!await centralExpenseAt(tx,user,locationId)){
+    throw new ForbiddenException('Assigned central warehouse budget preparation required');
+   }
 
    await lockOperation(
     tx,operationId,user.id
