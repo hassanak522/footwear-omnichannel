@@ -2458,6 +2458,8 @@ export default function WholesalePage(){
  const canManage=session?.canManage===true;
  const canManageCommercialTerms=canManage&&session?.canManageCommercialTerms!==false&&!session?.roles?.includes('RETAIL_CENTRAL_OPERATOR');
 
+ const canDecide=session?.roles?.some((r:string)=>['SUPER_ADMIN','FINANCE_MANAGER'].includes(r))===true;
+
  const canFinance=session?.roles?.some(
   (r:string)=>[
    'SUPER_ADMIN',
@@ -3060,6 +3062,7 @@ export default function WholesalePage(){
         onClick={()=>run(confirmOrder)}>
         Confirm and reserve stock
        </button>
+       {session.roles?.includes('RETAIL_CENTRAL_OPERATOR')&&<p className="muted">You can confirm, reserve and dispatch this order yourself under existing stock and credit controls. Owner review is not required for routine order confirmation.</p>}
 
       </>}
 
@@ -3176,7 +3179,7 @@ export default function WholesalePage(){
      key={'returns:'+warehouseId}
      invoices={invoices}
      canManage={canManage}
-     canFinance={canFinance}
+     canFinance={canDecide}
      enabled={session?.fulfillmentEnabled===true}
      onRegisterChange={async()=>{await Promise.all([loadInvoices(),api('customers').then(setCustomers)]);}}
     />}

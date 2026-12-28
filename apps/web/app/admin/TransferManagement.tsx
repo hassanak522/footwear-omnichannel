@@ -289,6 +289,15 @@ export default function TransferManagement({
   const canCloseShortage=
     isHQ || (isWarehouse && sourceAssigned);
 
+  // Same original scanner and dispatch form; the combined profile may
+  // verify and dispatch a requested physical merchandise transfer directly.
+  const combinedDispatch=Boolean(details?.status==='REQUESTED'&&
+    staffRoles.includes('RETAIL_CENTRAL_OPERATOR')&&sourceAssigned&&
+    details.source?.active===true&&details.source?.type==='WAREHOUSE'&&
+    details.destination?.active===true&&details.destination?.type==='BRANCH'&&
+    details.stockChannel==='RETAIL'&&String(details.transferNumber).startsWith('TR-'));
+  const dispatchStatusAllowed=details?.status==='APPROVED'||combinedDispatch;
+
   /* R14D4_WAREHOUSE_BARCODE */
   const [dispatchScans,setDispatchScans]=
     useState<Record<string,number>>({});
@@ -303,7 +312,7 @@ export default function TransferManagement({
   const dispatchItems=asArray(details?.items);
 
   const dispatchReady=Boolean(
-    details?.status==='APPROVED' &&
+    dispatchStatusAllowed &&
     dispatchItems.length>0 &&
     new Set(dispatchItems.map(x=>x.variantId)).size===
       dispatchItems.length &&
@@ -317,7 +326,7 @@ export default function TransferManagement({
   function scanDispatch(variantId:string):void|string{
 
     if(busy||!canManageSource||
-       !details||details.status!=='APPROVED'){
+       !details||!dispatchStatusAllowed){
       return 'Dispatch verification is unavailable.';
     }
 
@@ -643,7 +652,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
 
     const allowed: Record<string, string[]> = {
       approve: ['REQUESTED'],
-      dispatch: ['APPROVED'],
+      dispatch: combinedDispatch?['APPROVED','REQUESTED']:['APPROVED'],
     };
 
     if (!allowed[name]?.includes(String(details.status))) {
@@ -1732,7 +1741,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
             </button>
           )}
 
-          {canManageSource && details.status === 'APPROVED' && (
+          {canManageSource && dispatchStatusAllowed && (
             <div style={panel}>
 
               <h4>Physical dispatch verification</h4>
@@ -1740,6 +1749,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
               <p className="muted">
                 Scan every physical unit before confirming dispatch.
                 All requested quantities must match.
+                {combinedDispatch?' Approval and dispatch will be recorded together. Separate approval is optional.':''}
               </p>
 
               <InventoryBarcodeScanner
@@ -1829,10 +1839,10 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
                 disabled={busy||!dispatchReady}
                 onClick={()=>action(
                   'dispatch',
-                  'Confirm dispatch of all physically verified units?'
+                  combinedDispatch?'Approve and dispatch all physically verified units?':'Confirm dispatch of all physically verified units?'
                 )}
               >
-                Dispatch verified stock
+                {combinedDispatch?'Approve and dispatch verified stock':'Dispatch verified stock'}
               </button>
 
             </div>

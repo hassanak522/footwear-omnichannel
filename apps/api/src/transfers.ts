@@ -1,4 +1,5 @@
 import {bridge as ecomBridge} from './ecom-stock';
+import {isRetailCentralRoleSet} from './retail-staff-profile';
 import { registerCursor } from './register-cursor';
 import {buildCartonPlan,parseCartonPlan} from './procurement-cartons';
 import {BranchRequestDto,BranchReviewDto,DraftPayload,Origin,DRAFT,DECISION,draftKey,decisionKey,transferKey,json,manager,branch,lockRequest,readDraft,readDecision,saveDecision,transferPayload,cashierTerminal} from './branch-request-model';
@@ -363,7 +364,9 @@ export class TransfersService {
  }
  async approve(id:string,dto:ActionDto,u:Principal){
   this.requireRole(u,'WAREHOUSE_MANAGER','BRANCH_MANAGER');
-  return this.retrySerializable(()=>this.db.$transaction(async tx=>{
+  return this.retrySerializable(()=>this.db.$transaction(tx=>this.approveTx(tx,id,dto,u),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
+ }
+ private async approveTx(tx:Prisma.TransactionClient,id:string,dto:ActionDto,u:Principal){
    const t=await this.lockedTransfer(tx,id);this.access(u,t.sourceId);
    if(await this.once(tx,dto.idempotencyKey,'APPROVE',id,{}))return t;
    if(t.status!=='REQUESTED')throw new ConflictException('Transfer must be requested');
@@ -407,12 +410,33 @@ export class TransfersService {
    }
    const result=await tx.stockTransfer.update({where:{id},data:{status:'APPROVED'},include:{items:true}});
    await this.event(tx,dto.idempotencyKey,'APPROVE',id,{});await this.audit(tx,u,'TRANSFER_APPROVE',id,{status:t.status},{status:result.status});return result;
-  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
+ }
+ // Only active physical merchandise warehouse-to-branch transfers qualify.
+ // No change to branch-to-branch, non-trade, or EC2/online workflows.
+ private async retailPhysicalTransfer(tx:Prisma.TransactionClient,t:{id:string;sourceId:string;destinationId:string;transferNumber:string}){
+  if(!t.transferNumber.startsWith('TR-')||t.sourceId===t.destinationId)return false;
+  const locations=await tx.location.findMany({
+   where:{id:{in:[t.sourceId,t.destinationId]},active:true},
+   select:{id:true,type:true}
+  });
+  return locations.some(l=>l.id===t.sourceId&&l.type==='WAREHOUSE')&&
+   locations.some(l=>l.id===t.destinationId&&l.type==='BRANCH')&&
+   !await transferIsOperational(tx,t.id);
+ }
+ private async retailDispatchAuthorized(tx:Prisma.TransactionClient,u:Principal,t:{id:string;sourceId:string;destinationId:string;transferNumber:string}){
+  if(!isRetailCentralRoleSet(u.roles)||u.locations.length!==1||u.locations[0]!==t.sourceId||
+     !await this.retailPhysicalTransfer(tx,t))return false;
+  // Revalidate the owner-assigned combined role and warehouse inside the transaction.
+  const actor=await tx.user.findUnique({where:{id:u.id},select:{
+   status:true,roles:{select:{role:{select:{code:true}}}},locations:{select:{locationId:true}}
+  }});
+  return !!actor&&actor.status==='ACTIVE'&&isRetailCentralRoleSet(actor.roles.map(r=>r.role.code))&&
+   actor.locations.length===1&&actor.locations[0].locationId===t.sourceId;
  }
  async dispatch(id:string,dto:TransferDispatchDto,u:Principal){
   this.requireRole(u,'WAREHOUSE_MANAGER','BRANCH_MANAGER');
   return this.retrySerializable(()=>this.db.$transaction(async tx=>{
-   const t=await this.lockedTransfer(tx,id);this.access(u,t.sourceId);
+   let t=await this.lockedTransfer(tx,id);this.access(u,t.sourceId);
    if(!Array.isArray(dto.items)||dto.items.length===0){
     throw new BadRequestException(
      'Physical dispatch quantity evidence is required'
@@ -444,7 +468,8 @@ export class TransfersService {
     tx,dto.idempotencyKey,'DISPATCH',id,payload
    ))return t;
 
-   if(t.status!=='APPROVED'){
+   const combined=t.status==='REQUESTED'&&await this.retailDispatchAuthorized(tx,u,t);
+   if(t.status!=='APPROVED'&&!combined){
     throw new ConflictException('Transfer must be approved');
    }
 
@@ -485,6 +510,15 @@ export class TransfersService {
 
    }
 
+   // Reserve only after the entire physical scan matches. Approval and dispatch
+   // commit together; any dispatch failure rolls back the original approval.
+   if(combined){
+    const approvedTransfer=await this.approveTx(tx,id,{
+     idempotencyKey:'apr04:approve:'+id+':'+dto.idempotencyKey
+    },u);
+    if(approvedTransfer.status!=='APPROVED')throw new ConflictException('Routine transfer approval did not complete');
+    t=approvedTransfer;
+   }
    await this.validateTransferLocations(
     tx,t.sourceId,t.destinationId
    );
@@ -537,6 +571,8 @@ export class TransfersService {
     }
    );
 
+   if(combined)await this.audit(tx,u,'TRANSFER_RETAIL_APPROVE_AND_DISPATCH',id,
+    {status:'REQUESTED'},{status:'DISPATCHED',authorization:'OWNER_ASSIGNED_CENTRAL_PROFILE',sourceId:t.sourceId,destinationId:t.destinationId});
    return result;
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable, maxWait:10000, timeout:30000}));
  }

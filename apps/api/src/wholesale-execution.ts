@@ -103,6 +103,8 @@ function amount(value:string){
 }
 
 function financeRead(user:Principal){
+ // Combined staff have finance recording permissions, not organization-wide invoice authority.
+ if(user.roles.includes('RETAIL_CENTRAL_OPERATOR'))return false;
  return user.roles.some(role=>
   FINANCE.includes(role)
  );
