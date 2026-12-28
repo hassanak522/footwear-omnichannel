@@ -1,4 +1,5 @@
 'use client';
+import {RecordWorkspace} from '../admin/RecordWorkspace';
 
 import {readRegisterPages} from '../register-pages';
 
@@ -305,12 +306,11 @@ function PaymentVerificationWorkspace({
    </article>
   )}
 
-  {selected&&<section style={{
-   ...panel,marginTop:16
-  }}>
 
-   <h3>Review {selected.receiptNumber}</h3>
-
+  {selected&&<RecordWorkspace title={'Review '+selected.receiptNumber} compact busy={busy}
+   subtitle={selected.invoiceNumber+' · '+selected.method+' · '+selected.reference}
+   feedback={error&&<p role="alert">{error}</p>} onBack={()=>setSelected(null)}>
+   <section style={panel}>
    <p>Recorded amount: PKR {selected.amount}</p>
 
    <div style={grid}>
@@ -352,16 +352,9 @@ function PaymentVerificationWorkspace({
     Record independent decision
    </button>
 
-   <button style={{
-    ...button,
-    background:'#475569',
-    marginLeft:8
-   }} disabled={busy}
-    onClick={()=>setSelected(null)}>
-    Cancel
-   </button>
 
-  </section>}
+   </section>
+  </RecordWorkspace>}
 
   <h3>Verified settlement summary</h3>
 
@@ -1059,7 +1052,7 @@ function WholesaleReturnsWorkspace({
   setReturnId(result.id);
 
   await loadInvoice();
-  await loadReturn(result.id);
+  await loadReturn(result.id);setReturnView('detail');
 
   setNotice(
    'Return request submitted: '+result.returnNumber
@@ -1306,6 +1299,23 @@ function WholesaleReturnsWorkspace({
    }
   );
 
+
+ const [returnView,setReturnView]=useState('');
+ const returnFeedback=<>
+  {error&&<p role="alert" style={{
+   color:'#b91c1c',
+   background:'#fef2f2',
+   padding:12,
+   borderRadius:8
+  }}>{error}</p>}
+
+  {notice&&<p role="status" style={{
+   color:'#15803d',
+   background:'#f0fdf4',
+   padding:12,
+   borderRadius:8
+  }}>{notice}</p>}
+ </>;
  return <section data-wf-u2-panel="true" style={panel}>
 
   <h2>Wholesale returns and credit notes</h2>
@@ -1326,20 +1336,7 @@ function WholesaleReturnsWorkspace({
    Existing return evidence remains available for review.
   </p>}
 
-  {error&&<p role="alert" style={{
-   color:'#b91c1c',
-   background:'#fef2f2',
-   padding:12,
-   borderRadius:8
-  }}>{error}</p>}
-
-  {notice&&<p role="status" style={{
-   color:'#15803d',
-   background:'#f0fdf4',
-   padding:12,
-   borderRadius:8
-  }}>{notice}</p>}
-
+  {!returnView&&returnFeedback}
   <Field label="Original wholesale invoice">
    <select style={input}
     value={invoiceId}
@@ -1383,9 +1380,19 @@ function WholesaleReturnsWorkspace({
    Load return and customer credit evidence
   </button>
 
+
+  <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:12}}>
+   {!!entitlements.length&&<button style={button} disabled={busy} onClick={()=>setReturnView('request')}>
+    {enabled&&canManage?'New return':'Invoice entitlement'}</button>}
+   {customerCredit&&customerCredit.invoiceId===invoiceId&&<button style={button} disabled={busy}
+    onClick={()=>setReturnView('credit')}>Customer credit</button>}
+   <button style={button} disabled={busy} onClick={()=>setReturnView('notes')}>Credit notes ({credits.length})</button>
+  </div>
+  {returnView==='request'&&<RecordWorkspace title="Invoice entitlement" busy={busy}
+   feedback={returnFeedback} onBack={()=>setReturnView('')}>
+   <div style={panel}>
   {entitlements.length>0&&<>
 
-   <h3>Original invoice entitlement</h3>
 
    <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
@@ -1490,6 +1497,8 @@ function WholesaleReturnsWorkspace({
 
   </>}
 
+   </div>
+  </RecordWorkspace>}
   <h3>Return register</h3>
 
   {returns.length===0&&<p>
@@ -1542,7 +1551,7 @@ function WholesaleReturnsWorkspace({
            setCreditReason('');
            setCreditReference('');
 
-           await loadReturn(r.id);
+           await loadReturn(r.id);setReturnView('detail');
 
           })}>
           Open
@@ -1562,6 +1571,9 @@ function WholesaleReturnsWorkspace({
 
   }
 
+
+  {detail&&returnView==='detail'&&<RecordWorkspace title={String(detail.request.returnNumber)} busy={busy}
+   feedback={returnFeedback} onBack={()=>setReturnView('')}>
   {detail&&<div style={{
    marginTop:20,
    border:'1px solid #e2e8f0',
@@ -1569,7 +1581,6 @@ function WholesaleReturnsWorkspace({
    padding:16
   }}>
 
-   <h3>{detail.request.returnNumber}</h3>
 
    <div style={grid}>
 
@@ -1922,6 +1933,9 @@ function WholesaleReturnsWorkspace({
   }
 
 
+  </RecordWorkspace>}
+  {returnView==='credit'&&<RecordWorkspace title="Customer credit" busy={busy}
+   feedback={returnFeedback} onBack={()=>setReturnView('')}>
   {customerCredit&&customerCredit.invoiceId===invoiceId&&
 
    <div style={{
@@ -2122,7 +2136,10 @@ function WholesaleReturnsWorkspace({
 
   }
 
-  <h3>Posted credit notes</h3>
+  </RecordWorkspace>}
+  {returnView==='notes'&&<RecordWorkspace title="Posted credit notes" busy={busy}
+   onBack={()=>setReturnView('')}>
+   <div style={panel}>
 
   {credits.length===0&&<p>
    No credit notes loaded.
@@ -2174,6 +2191,8 @@ function WholesaleReturnsWorkspace({
 
   }
 
+   </div>
+  </RecordWorkspace>}
  </section>;
 
 }
@@ -2508,7 +2527,7 @@ export default function WholesalePage(){
 
   const order=await api('execution/orders/'+id);
 
-  setSelectedOrder(order);
+  setSelectedOrder(order);setOrderView('Summary');setReleaseReason('');
   setDispatchQty({});
 
  }
@@ -2526,7 +2545,7 @@ export default function WholesalePage(){
   setBusinessName('');
   setPhone('');
   setCity('');
-  setMessage('Customer created');
+  setTask('');setMessage('Customer created');
 
  }
 
@@ -2539,7 +2558,7 @@ export default function WholesalePage(){
   });
 
   setCustomers(await api('customers'));
-  setMessage('Credit terms updated');
+  setTask('');setMessage('Credit terms updated');
 
  }
 
@@ -2575,7 +2594,7 @@ export default function WholesalePage(){
 
   setDraft(emptyWholesaleDraft());
   setOrderNotes('');
-  setMessage('Order created: '+order.orderNumber);
+  setTask('');setMessage('Order created: '+order.orderNumber);
 
   await loadOrders();
 
@@ -2682,7 +2701,7 @@ export default function WholesalePage(){
 
   await loadInvoices();
 
-  setMessage(
+  setTask('');setMessage(
    'Payment recorded. External settlement is not independently verified.'
   );
 
@@ -2721,6 +2740,37 @@ export default function WholesalePage(){
  const visibleOrders=matchingOrders.slice(currentOrderPage*orderPageSize,(currentOrderPage+1)*orderPageSize);
  useEffect(()=>{setOrderPage(0);},[warehouseId,orderQuery]);
 
+
+ const [task,setTask]=useState('');
+ const [orderView,setOrderView]=useState('Summary');
+ const orderSections=['Summary'];
+ if(canManage&&session?.fulfillmentEnabled&&selectedOrder){
+  if(['DRAFT','QUOTATION'].includes(selectedOrder.status))orderSections.push('Confirm');
+  if(['CONFIRMED','PARTIALLY_DISPATCHED'].includes(selectedOrder.status))orderSections.push('Dispatch','Release reservation');
+ }
+ const current=orderSections.includes(orderView)?orderView:'Summary';
+ const feedback=<>
+  {error&&<p role="alert" style={{
+   ...panel,color:'#b91c1c'
+  }}>{error}</p>}
+
+  {message&&<p role="status" style={{
+   ...panel,color:'#15803d'
+  }}>{message}</p>}
+ </>;
+ function launch(name:string){
+  setError('');setMessage('');setTask(name);
+ }
+ const catalogSearch=<div style={grid}>
+      <Field label="Search product or SKU">
+       <input style={input} value={search}
+        onChange={e=>setSearch(e.target.value)}/>
+      </Field>
+      <button style={button}
+       disabled={busy} onClick={()=>run(loadCatalog)}>
+       Load catalog
+      </button>
+ </div>;
  return <main data-wf-u2-page="wholesale" style={{
   minHeight:'100vh',
   background:'#f5f7fa',
@@ -2736,19 +2786,9 @@ export default function WholesalePage(){
   }}>
    <h1 data-wf-u2-title="true" style={{marginTop:0}}>Walkify Wholesale</h1>
    <p>Business sales, inventory and customer accounts</p>
-   <a data-wf-u2-light-text="true" href="/admin" style={{color:'#99f6e4'}}>
-    Administration
-   </a>
   </header>
 
-  {error&&<p role="alert" style={{
-   ...panel,color:'#b91c1c'
-  }}>{error}</p>}
-
-  {message&&<p role="status" style={{
-   ...panel,color:'#15803d'
-  }}>{message}</p>}
-
+  {!task&&feedback}
   {!session?<PortalSignIn portal="wholesale"/>:<>
 
    <section data-wf-u2-panel="true" style={panel}>
@@ -2786,7 +2826,7 @@ export default function WholesalePage(){
     </p>
 
     <WorkflowTabs
-     label="Wholesale workflow"
+     label="Wholesale workflow" disabled={busy}
      value={tab}
      onChange={setTab}
      groups={[
@@ -2832,14 +2872,17 @@ export default function WholesalePage(){
 
    {tab==='Customers'&&<>
 
-    {canFinance&&<details className="wf-r21b-action">
-     <summary>Customer credit exposure</summary>
-     <CustomerExposureWorkspace customers={customers}/>
-    </details>}
 
-    <details className="wf-r21b-action"><summary>New business customer</summary>
+    <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>
+     <button style={button} disabled={busy} onClick={()=>launch('customer')}>+ New business customer</button>
+     {canManageCommercialTerms&&<button style={button} disabled={busy} onClick={()=>launch('credit')}>Authorize credit terms</button>}
+     {canFinance&&<button style={button} disabled={busy} onClick={()=>launch('exposure')}>Credit exposure</button>}
+    </div>
+    {canFinance&&task==='exposure'&&<RecordWorkspace title="Customer credit exposure" busy={busy} onBack={()=>setTask('')}>
+     <CustomerExposureWorkspace customers={customers}/>
+    </RecordWorkspace>}
+    {task==='customer'&&<RecordWorkspace title="New business customer" compact busy={busy} feedback={feedback} onBack={()=>setTask('')}>
 <section data-wf-u2-panel="true" style={panel}>
-     <h2>Register business customer</h2>
      <div style={grid}>
       <Field label="Business name">
        <input style={input} value={businessName}
@@ -2864,15 +2907,13 @@ export default function WholesalePage(){
       </Field>
      </div>
      <button style={{...button,marginTop:16}}
-      onClick={()=>run(createCustomer)}>
+      disabled={busy} onClick={()=>run(createCustomer)}>
       Create customer
      </button>
     </section>
-</details>
-
-    {canManageCommercialTerms&&<details className="wf-r21b-action"><summary>Authorize customer credit terms</summary>
+    </RecordWorkspace>}
+    {canManageCommercialTerms&&task==='credit'&&<RecordWorkspace title="Credit authorization" compact busy={busy} feedback={feedback} onBack={()=>setTask('')}>
 <section data-wf-u2-panel="true" style={panel}>
-     <h2>Credit authorization</h2>
      <div style={grid}>
       <Field label="Customer">{customerSelect}</Field>
       <Field label="Credit limit (PKR)">
@@ -2890,11 +2931,11 @@ export default function WholesalePage(){
       </Field>
      </div>
      <button style={{...button,marginTop:16}}
-      onClick={()=>run(saveCredit)}>
+      disabled={busy} onClick={()=>run(saveCredit)}>
       Update credit terms
      </button>
     </section>
-</details>}
+    </RecordWorkspace>}
 
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Customer register</h2>
@@ -2910,19 +2951,10 @@ export default function WholesalePage(){
 
    </>}
 
-   {['Catalog','Pricing','Orders'].includes(tab)&&
+   {['Catalog','Pricing'].includes(tab)&&
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Warehouse catalog</h2>
-     <div style={grid}>
-      <Field label="Search product or SKU">
-       <input style={input} value={search}
-        onChange={e=>setSearch(e.target.value)}/>
-      </Field>
-      <button style={button}
-       onClick={()=>run(loadCatalog)}>
-       Load catalog
-      </button>
-     </div>
+     {catalogSearch}
      {tab==='Catalog'&&<Table rows={catalog} columns={[
       {key:'sku',label:'SKU'},
       {key:'product',label:'Product'},
@@ -2963,9 +2995,12 @@ export default function WholesalePage(){
 
    {tab==='Orders'&&<>
 
-    <details className="wf-r21b-action"><summary>New quotation or order</summary>
+
+    <button type="button" style={{...button,marginBottom:12}} disabled={busy} onClick={()=>launch('new')}>+ New quotation or order</button>
+    <RecordWorkspace title="New quotation or order" visible={task==='new'} busy={busy}
+     feedback={task==='new'?feedback:null} onBack={()=>setTask('')}>
 <section data-wf-u2-panel="true" style={panel}>
-     <h2>Prepare quotation or order</h2>
+     {catalogSearch}
      <div style={grid}>
       <Field label="Customer">{customerSelect}</Field>
       <Field label="Document type">
@@ -2995,17 +3030,16 @@ export default function WholesalePage(){
       api={api}
      />
      <button style={{...button,marginTop:16}}
-      onClick={()=>run(createOrder)}>
+      disabled={busy} onClick={()=>run(createOrder)}>
       Create {orderStatus.toLowerCase()}
      </button>
 
     </section>
-</details>
-
+    </RecordWorkspace>
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Order register</h2>
      <button style={button}
-      onClick={()=>run(loadOrders)}>
+      disabled={busy} onClick={()=>run(loadOrders)}>
       Load orders
      </button>
 
@@ -3013,27 +3047,28 @@ export default function WholesalePage(){
       <Field label="Search loaded orders"><input style={input} value={orderQuery} onChange={e=>setOrderQuery(e.target.value)} placeholder="Order, customer or status"/></Field>
       <div><p>{matchingOrders.length} matching loaded orders</p><button type="button" style={button} disabled={currentOrderPage===0} onClick={()=>setOrderPage(currentOrderPage-1)}>Previous</button>{' '}<span>Page {currentOrderPage+1} of {orderPages}</span>{' '}<button type="button" style={button} disabled={currentOrderPage>=orderPages-1} onClick={()=>setOrderPage(currentOrderPage+1)}>Next</button></div>
      </div>
-     {visibleOrders.map(o=>
-      <article key={o.id} style={{
-       borderBottom:'1px solid #e2e8f0',
-       padding:'14px 0'
-      }}>
-       <strong>{o.orderNumber}</strong>
-       <p>{o.customerName} - {o.status}</p>
-       <button style={button}
-        onClick={()=>run(()=>loadOrder(o.id))}>
-        Open order
-       </button>
-      </article>
-     )}
 
+     <div style={{overflowX:'auto'}}><table style={{width:'100%',textAlign:'left'}}>
+      <thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>{visibleOrders.map(o=><tr key={o.id}>
+       <td>{o.orderNumber}</td><td>{o.customerName}</td><td>{o.status}</td>
+       <td><button style={button} disabled={busy} onClick={()=>run(async()=>{
+        await loadOrder(o.id);setTask('order');
+       })}>Open order</button></td>
+      </tr>)}</tbody>
+     </table></div>
+     {!visibleOrders.length&&!busy&&<p>{orders.length?'No matching orders.':'Use Load orders to check this warehouse.'}</p>}
     </section>
-
-    {selectedOrder&&<section data-wf-u2-panel="true" style={panel}>
-
-     <h2>{selectedOrder.orderNumber}</h2>
-     <p>Status: {selectedOrder.status}</p>
-
+    {task==='order'&&selectedOrder&&<RecordWorkspace title={String(selectedOrder.orderNumber)}
+     subtitle={[selectedOrder.customerName,selectedOrder.status].filter(Boolean).join(' · ')}
+     sections={orderSections.length>1?orderSections:undefined} current={current} onSelect={setOrderView}
+     busy={busy} feedback={feedback} onBack={()=>{
+      if(Object.values(dispatchQty).some(value=>Number(value)>0)&&
+       !window.confirm('Discard unsaved dispatch quantities?'))return;
+      setTask('');
+     }}>
+     <section data-wf-u2-panel="true" style={panel}>
+     {current==='Summary'&&<>
      {selectedOrder.salePacking&&
       <WholesalePackingSummary packing={selectedOrder.salePacking}/>
      }
@@ -3043,10 +3078,10 @@ export default function WholesalePage(){
       {key:'quantity',label:'Quantity'},
       {key:'unitPrice',label:'Unit price'}
      ]}/>
-
+     </>}
      {canManage&&session.fulfillmentEnabled&&<>
 
-      {['DRAFT','QUOTATION'].includes(
+      {current==='Confirm'&&['DRAFT','QUOTATION'].includes(
        selectedOrder.status
       )&&<>
 
@@ -3059,7 +3094,7 @@ export default function WholesalePage(){
        </Field>
 
        <button style={{...button,marginTop:12}}
-        onClick={()=>run(confirmOrder)}>
+        disabled={busy} onClick={()=>run(confirmOrder)}>
         Confirm and reserve stock
        </button>
        {session.roles?.includes('RETAIL_CENTRAL_OPERATOR')&&<p className="muted">You can confirm, reserve and dispatch this order yourself under existing stock and credit controls. Owner review is not required for routine order confirmation.</p>}
@@ -3070,6 +3105,7 @@ export default function WholesalePage(){
        selectedOrder.status
       )&&<>
 
+       {current==='Dispatch'&&<>
        <h3>Dispatch quantities</h3>
 
        {selectedOrder.salePacking?<WholesalePackingDispatch
@@ -3120,10 +3156,12 @@ export default function WholesalePage(){
        }
 
        <button style={{...button,marginTop:12}}
-        onClick={()=>run(dispatch)}>
+        disabled={busy} onClick={()=>run(dispatch)}>
         Post dispatch and invoice
        </button>
 
+       </>}
+       {current==='Release reservation'&&<>
        <h3>Release remaining reservation</h3>
 
        <Field label="Release reason">
@@ -3135,64 +3173,29 @@ export default function WholesalePage(){
         ...button,
         background:'#b45309',
         marginTop:12
-       }} onClick={()=>run(release)}>
+       }} disabled={busy} onClick={()=>run(release)}>
         Release remaining stock
        </button>
 
+       </>}
       </>}
 
      </>}
 
-    </section>}
+     </section>
+    </RecordWorkspace>}
 
    </>}
 
    {['Invoices','Dispatch documents','Returns'].includes(tab)&&<>
 
-    <section data-wf-u2-panel="true" style={panel}>
-     <h2>{tab==='Invoices'?'Invoice register':'Invoice selection'}</h2>
-     <Field label="Filter by customer">
-      {customerSelect}
-     </Field>
-     <button style={{...button,marginTop:12}}
-      onClick={()=>run(loadInvoices)}>
-      Load invoices
-     </button>
-     {tab==='Invoices'&&<Table rows={invoices} columns={[
-      {key:'invoiceNumber',label:'Invoice'},
-      {key:'total',label:'Total PKR'},
-      {key:'creditNotes',label:'Posted credits'},
-      {key:'netInvoiceTotal',label:'Net invoice value'},
-      {key:'appliedCustomerCredit',label:'Applied credit'},
-      {key:'customerCreditIssued',label:'Credit liability issued'},
-      {key:'recordedPayments',label:'Recorded payments'},
-      {key:'verifiedPayments',label:'Verified payments'},
-      {key:'pendingPayments',label:'Pending verification'},
-      {key:'rejectedPayments',label:'Rejected payments'},
-      {key:'outstanding',label:'Verified outstanding'},
-      {key:'paymentStatus',label:'Status'},
-      {key:'dueAt',label:'Due date'}
-     ]}/>}
-    </section>
-
-    {tab==='Returns'&&<WholesaleReturnsWorkspace
-     key={'returns:'+warehouseId}
-     invoices={invoices}
-     canManage={canManage}
-     canFinance={canDecide}
-     enabled={session?.fulfillmentEnabled===true}
-     onRegisterChange={async()=>{await Promise.all([loadInvoices(),api('customers').then(setCustomers)]);}}
-    />}
-
-    {tab==='Dispatch documents'&&<WholesaleDispatchDocuments
-     key={warehouseId}
-     invoices={invoices}
-     canManage={canManage&&session.fulfillmentEnabled}
-    />}
-
-    {tab==='Invoices'&&canFinance&&<details className="wf-r21b-action"><summary>Record customer payment</summary>
+    {tab==='Invoices'&&canFinance&&<>
+     <button style={{...button,marginBottom:12}} disabled={busy}
+      onClick={()=>launch('payment')}>Record customer payment</button>
+     {task==='payment'&&<RecordWorkspace title="Record customer payment" compact busy={busy}
+      feedback={feedback} onBack={()=>setTask('')}>
 <section data-wf-u2-panel="true" style={panel}>
-     <h2>Record customer payment</h2>
+     {!invoices.length&&<button style={button} disabled={busy} onClick={()=>run(loadInvoices)}>Load invoices</button>}
      <div style={grid}>
       <Field label="Invoice">
        <select style={input} value={invoiceId}
@@ -3229,11 +3232,53 @@ export default function WholesalePage(){
       until they are verified or rejected.
      </p>
      <button style={button}
-      onClick={()=>run(recordPayment)}>
+      disabled={busy} onClick={()=>run(recordPayment)}>
       Record payment
      </button>
     </section>
-</details>}
+     </RecordWorkspace>}
+    </>}
+    <section data-wf-u2-panel="true" style={panel}>
+     <h2>{tab==='Invoices'?'Invoice register':'Invoice selection'}</h2>
+     <Field label="Filter by customer">
+      {customerSelect}
+     </Field>
+     <button style={{...button,marginTop:12}}
+      disabled={busy} onClick={()=>run(loadInvoices)}>
+      Load invoices
+     </button>
+     {tab==='Invoices'&&<Table rows={invoices} columns={[
+      {key:'invoiceNumber',label:'Invoice'},
+      {key:'total',label:'Total PKR'},
+      {key:'creditNotes',label:'Posted credits'},
+      {key:'netInvoiceTotal',label:'Net invoice value'},
+      {key:'appliedCustomerCredit',label:'Applied credit'},
+      {key:'customerCreditIssued',label:'Credit liability issued'},
+      {key:'recordedPayments',label:'Recorded payments'},
+      {key:'verifiedPayments',label:'Verified payments'},
+      {key:'pendingPayments',label:'Pending verification'},
+      {key:'rejectedPayments',label:'Rejected payments'},
+      {key:'outstanding',label:'Verified outstanding'},
+      {key:'paymentStatus',label:'Status'},
+      {key:'dueAt',label:'Due date'}
+     ]}/>}
+    </section>
+
+    {tab==='Returns'&&<WholesaleReturnsWorkspace
+     key={'returns:'+warehouseId}
+     invoices={invoices}
+     canManage={canManage}
+     canFinance={canDecide}
+     enabled={session?.fulfillmentEnabled===true}
+     onRegisterChange={async()=>{await Promise.all([loadInvoices(),api('customers').then(setCustomers)]);}}
+    />}
+
+    {tab==='Dispatch documents'&&<WholesaleDispatchDocuments
+     key={warehouseId}
+     invoices={invoices}
+     canManage={canManage&&session.fulfillmentEnabled}
+    />}
+
 
    </>}
 

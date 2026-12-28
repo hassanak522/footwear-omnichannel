@@ -1,4 +1,5 @@
 'use client';
+import {RecordWorkspace,RegisterPages} from './RecordWorkspace';
 import {readRegisterPages} from '../register-pages';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -187,6 +188,7 @@ export default function ReplenishmentApprovals() {
         {idempotencyKey:crypto.randomUUID()}
       );
 
+      setReview('');
       setNotice(
         `${t.transferNumber} approved. ` +
         'Warehouse stock is now reserved pending dispatch.'
@@ -203,6 +205,14 @@ export default function ReplenishmentApprovals() {
     }
   }
 
+
+ const [listIndex,setListIndex]=useState(0);
+ useEffect(()=>setListIndex(0),[search,branch]);
+ const listPage=Math.min(listIndex,Math.max(0,Math.ceil(filtered.length/20)-1));
+ const pager=<RegisterPages page={listPage} count={filtered.length} size={20} onPage={setListIndex}/>;
+
+  const [review,setReview]=useState('');
+  const requestRow=filtered.find(t=>t.id===review);
   return (
     <section className="card stack">
       <div className="row">
@@ -267,20 +277,28 @@ export default function ReplenishmentApprovals() {
         </label>
       </div>
 
-      {filtered.map(t => {
+
+      {pager}
+      <div className="tablewrap">
+       <table>
+        <thead><tr><th>Transfer</th><th>Source</th><th>Branch</th><th>Created</th><th>Units</th><th>Action</th></tr></thead>
+        <tbody>{filtered.slice(listPage*20,listPage*20+20).map(t=><tr key={t.id}>
+         <td>{t.transferNumber}</td><td>{locationMap.get(t.sourceId)?.name||t.sourceId}</td>
+         <td>{locationMap.get(t.destinationId)?.name||t.destinationId}</td>
+         <td>{new Date(t.createdAt).toLocaleString()}</td>
+         <td>{t.items.reduce((n,item)=>n+item.requestedQty,0)}</td>
+         <td><button type="button" disabled={busy||loading} onClick={()=>{setError('');setReview(t.id);}}>Review</button></td>
+        </tr>)}</tbody>
+       </table>
+      </div>
+      {requestRow&&[requestRow].map(t=>{
         const source = locationMap.get(t.sourceId);
         const destination = locationMap.get(t.destinationId);
 
         return (
-          <article className="card stack" key={t.id}>
-            <div className="row">
-              <strong>{t.transferNumber}</strong>
-              <span>REQUESTED</span>
-              <span className="muted">
-                {new Date(t.createdAt).toLocaleString()}
-              </span>
-            </div>
-
+          <RecordWorkspace key={t.id} compact title={t.transferNumber} subtitle="Pending transfer approval"
+           busy={busy||loading} feedback={error&&<p role="alert">{error}</p>} onBack={()=>setReview('')}>
+           <article className="card stack">
             <p>
               <strong>From:</strong> {source?.name || t.sourceId}
               {' | '}
@@ -326,6 +344,7 @@ export default function ReplenishmentApprovals() {
               </button>
             </div>
           </article>
+          </RecordWorkspace>
         );
       })}
 

@@ -1,4 +1,5 @@
 'use client';
+import {RegisterPages} from './RecordWorkspace';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import StockCountControlSummary from './StockCountControlSummary';
@@ -182,6 +183,11 @@ export default function WarehouseInventory() {
     issues: balances.filter(hasIssue).length,
   }), [balances, threshold, getSellable, hasIssue]);
 
+
+ const [listIndex,setListIndex]=useState(0);
+ useEffect(()=>setListIndex(0),[warehouseId,search,threshold,onlyLow,onlyIssues]);
+ const listPage=Math.min(listIndex,Math.max(0,Math.ceil(filtered.length/20)-1));
+ const pager=<RegisterPages page={listPage} count={filtered.length} size={20} onPage={setListIndex}/>;
   return (
     <section className="card stack">
       <div className="wf30b-section-heading">
@@ -245,22 +251,13 @@ export default function WarehouseInventory() {
       {warehouseId&&<StockCountControlSummary locationId={warehouseId}/>}
 
       <div className="row" style={{flexWrap:'wrap',gap:16}}>
-        <label>
-          <input
-            type="checkbox"
-            checked={onlyLow}
-            onChange={e=>setOnlyLow(e.target.checked)}
-          />
-          {' '}Low stock only
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={onlyIssues}
-            onChange={e=>setOnlyIssues(e.target.checked)}
-          />
-          {' '}Balance issues only
-        </label>
+
+        <button type="button" className="secondary" aria-pressed={onlyLow}
+         onClick={()=>setOnlyLow(value=>!value)}>Low stock ({summary.low})</button>
+        <button type="button" className="secondary" aria-pressed={onlyIssues}
+         onClick={()=>setOnlyIssues(value=>!value)}>Balance issues ({summary.issues})</button>
+        {(search||onlyLow||onlyIssues)&&<button type="button" className="secondary"
+         onClick={()=>{setSearch('');setOnlyLow(false);setOnlyIssues(false);}}>Clear filters</button>}
         <button
           type="button"
           className="secondary"
@@ -303,51 +300,12 @@ export default function WarehouseInventory() {
           </div>
 
           <p className="muted">
-            Showing {filtered.length} of {balances.length} stocked variants.
+            Matching {filtered.length} of {balances.length} stocked variants.
             Variants with no stock-balance record are not included.
           </p>
 
-          <div className="wf30b-filter-actions">
-            <button
-             type="button"
-             className="secondary"
-             onClick={()=>{
-              setOnlyLow(false);
-              setOnlyIssues(false);
-              setSearch('');
-             }}>
-             All stock
-            </button>
-
-            <button
-             type="button"
-             className="secondary"
-             aria-pressed={onlyLow&&!onlyIssues}
-             onClick={()=>{
-              setOnlyLow(true);
-              setOnlyIssues(false);
-             }}>
-             Low stock ({summary.low})
-            </button>
-
-            <button
-             type="button"
-             className="secondary"
-             aria-pressed={onlyIssues&&!onlyLow}
-             onClick={()=>{
-              setOnlyLow(false);
-              setOnlyIssues(true);
-             }}>
-             Balance issues ({summary.issues})
-            </button>
-           </div>
-
-           {filtered.length===0&&
-            <div className="wf30b-empty" role="status">
-             <strong>No matching stock records</strong>
-             <p>Adjust your search or stock filters.</p>
-            </div>}
-
+          {pager}
+          {!filtered.length&&<p role="status">No matching stock records.</p>}
            <div className="tablewrap wf30b-stock-table">
             <table>
               <thead>
@@ -366,7 +324,7 @@ export default function WarehouseInventory() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map(b=>{
+                {filtered.slice(listPage*20,listPage*20+20).map(b=>{
                   const sellable=getSellable(b);
                   const issue=hasIssue(b);
                   const low=sellable<=threshold;
@@ -401,9 +359,6 @@ export default function WarehouseInventory() {
             </table>
           </div>
 
-          {filtered.length===0 && (
-            <p className="muted">No warehouse stock matches the filters.</p>
-          )}
         </>
       )}
 

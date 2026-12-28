@@ -53,6 +53,10 @@ const API='/api/v1';
 type Any=Record<string,any>;
 export default function Admin(){
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[token,setToken]=useState(''),[tab,setTab]=useState('Overview'),[data,setData]=useState<Any>({}),[error,setError]=useState(''),[mutationBusy,setBusy]=useState(false);
+
+ const [countView,setCountView]=useState('Capture');
+ const [adjusted,setAdjusted]=useState(false);
+ useEffect(()=>{setCountView('Capture');setAdjusted(false);},[tab,token]);
  const [category,setCategory]=useState({name:'',slug:''}),[product,setProduct]=useState({title:'',slug:'',categoryId:'',description:''}),[variant,setVariant]=useState({productId:'',sku:'',barcode:'',size:'',color:'',price:'',cost:''});
  const [adjust,setAdjust]=useState({locationId:'',variantId:'',delta:'',reason:'',valuationAuthorizationId:''}),[action,setAction]=useState({courierName:'Leopards',trackingNumber:''});
   const [roles,setRoles]=useState<string[]>([]);
@@ -502,6 +506,7 @@ export default function Admin(){
      });
 
      clearCountLines();
+     setCountView('Review variances');
 
      setForm(old=>({
        ...old,
@@ -571,6 +576,7 @@ export default function Admin(){
    });
 
    adjustmentKeys.current.delete(fingerprint);
+   setAdjusted(true);
 
    setAdjust(old=>({
     ...old,
@@ -738,7 +744,12 @@ export default function Admin(){
  }}
 >
 {failedPaths.length>0&&<Feedback tone="danger">Required workspace data is unavailable. Use Refresh data to retry before performing operations.</Feedback>}
-{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Overview'&&<ExecutiveDashboard onNavigate={next=>{setRecordFocus(null);setTab(next)}} />}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Inventory intelligence'&&<BranchInventoryIntelligence />}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Replenishment intelligence'&&<ReplenishmentIntelligence />}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Aging inventory'&&<AgingInventory />}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Reports'&&<ExecutiveReporting />}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stock'&&<section className="card"><h2>Warehouse and branch inventory</h2><Table rows={list('/hq/stock-by-location')}/></section>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Attention'&&<div className="stack">{['lowAvailability','stockConflicts','openShifts','inTransitTransfers'].map(k=><section className="card" key={k}><h2>{k}</h2><Table rows={attention[k]||[]}/></section>)}</div>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Orders'&&<section className="card"><h2>Online orders</h2>{list('/orders').map(o=><article className="card" key={o.id} style={{marginBottom:12}}><div className="row"><strong>{o.orderNumber}</strong><span>{o.status}</span><span className="right">PKR {o.total}</span></div><p>{o.customerName} · {o.phone} · {o.city}</p><small>{o.address}</small><p>{o.lines?.map((l:Any)=>`${l.variant?.sku} × ${l.quantity}`).join(', ')}</p><div className="row">{o.status==='PLACED'&&<><button onClick={()=>mutate(`/orders/${o.id}/confirm`,{idempotencyKey:crypto.randomUUID()})}>Confirm</button><button className="danger" onClick={()=>mutate(`/orders/${o.id}/cancel`,{idempotencyKey:crypto.randomUUID()})}>Cancel</button></>}{o.status==='CONFIRMED'&&<><input aria-label="Courier" placeholder="Courier" style={{maxWidth:170}} value={action.courierName} onChange={e=>setAction(x=>({...x,courierName:e.target.value}))}/><input aria-label="Tracking number" placeholder="Tracking number" style={{maxWidth:210}} value={action.trackingNumber} onChange={e=>setAction(x=>({...x,trackingNumber:e.target.value}))}/><button disabled={!action.trackingNumber} onClick={()=>mutate(`/orders/${o.id}/dispatch`,{...action,idempotencyKey:crypto.randomUUID()})}>Dispatch</button></>}{o.status==='DISPATCHED'&&<button onClick={()=>mutate(`/orders/${o.id}/deliver`,{idempotencyKey:crypto.randomUUID()})}>Mark delivered</button>}</div></article>)}</section>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Branch stock'&&<BranchStockWorkspace/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stock requests'&&<BranchRequestPortal/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Transfers'&&<TransferManagement recordFocus={recordFocus} onClearFocus={()=>setRecordFocus(null)}/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stock movements'&&<StockMovementHistory/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Warehouse inventory'&&<WarehouseInventory/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Catalog'&&<CatalogManagement entryOnly={!isHQ&&roles.includes('RETAIL_CENTRAL_OPERATOR')} recordFocus={recordFocus} onClearFocus={()=>setRecordFocus(null)}/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Purchasing'&&<PurchasingManagement recordFocus={recordFocus} onClearFocus={()=>setRecordFocus(null)}/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stock counts'&&<section className="card stack"><h2>Physical stock counts</h2><label>
+{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Overview'&&<ExecutiveDashboard onNavigate={next=>{setRecordFocus(null);setTab(next)}} />}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Inventory intelligence'&&<BranchInventoryIntelligence />}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Replenishment intelligence'&&<ReplenishmentIntelligence />}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Aging inventory'&&<AgingInventory />}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Reports'&&<ExecutiveReporting />}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stock'&&<section className="card"><h2>Warehouse and branch inventory</h2><Table rows={list('/hq/stock-by-location')}/></section>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Attention'&&<div className="stack">{['lowAvailability','stockConflicts','openShifts','inTransitTransfers'].map(k=><section className="card" key={k}><h2>{k}</h2><Table rows={attention[k]||[]}/></section>)}</div>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Orders'&&<section className="card"><h2>Online orders</h2>{list('/orders').map(o=><article className="card" key={o.id} style={{marginBottom:12}}><div className="row"><strong>{o.orderNumber}</strong><span>{o.status}</span><span className="right">PKR {o.total}</span></div><p>{o.customerName} · {o.phone} · {o.city}</p><small>{o.address}</small><p>{o.lines?.map((l:Any)=>`${l.variant?.sku} × ${l.quantity}`).join(', ')}</p><div className="row">{o.status==='PLACED'&&<><button onClick={()=>mutate(`/orders/${o.id}/confirm`,{idempotencyKey:crypto.randomUUID()})}>Confirm</button><button className="danger" onClick={()=>mutate(`/orders/${o.id}/cancel`,{idempotencyKey:crypto.randomUUID()})}>Cancel</button></>}{o.status==='CONFIRMED'&&<><input aria-label="Courier" placeholder="Courier" style={{maxWidth:170}} value={action.courierName} onChange={e=>setAction(x=>({...x,courierName:e.target.value}))}/><input aria-label="Tracking number" placeholder="Tracking number" style={{maxWidth:210}} value={action.trackingNumber} onChange={e=>setAction(x=>({...x,trackingNumber:e.target.value}))}/><button disabled={!action.trackingNumber} onClick={()=>mutate(`/orders/${o.id}/dispatch`,{...action,idempotencyKey:crypto.randomUUID()})}>Dispatch</button></>}{o.status==='DISPATCHED'&&<button onClick={()=>mutate(`/orders/${o.id}/deliver`,{idempotencyKey:crypto.randomUUID()})}>Mark delivered</button>}</div></article>)}</section>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Branch stock'&&<BranchStockWorkspace/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stock requests'&&<BranchRequestPortal/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Transfers'&&<TransferManagement recordFocus={recordFocus} onClearFocus={()=>setRecordFocus(null)}/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stock movements'&&<StockMovementHistory/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Warehouse inventory'&&<WarehouseInventory/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Catalog'&&<CatalogManagement entryOnly={!isHQ&&roles.includes('RETAIL_CENTRAL_OPERATOR')} recordFocus={recordFocus} onClearFocus={()=>setRecordFocus(null)}/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Purchasing'&&<PurchasingManagement recordFocus={recordFocus} onClearFocus={()=>setRecordFocus(null)}/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stock counts'&&<section className="card stack"><div className="row" role="group" aria-label="Stock counts">
+ {['Capture','Review variances'].map(name=><button key={name} type="button"
+  disabled={busy} aria-pressed={countView===name} className={countView===name?'':'secondary'}
+  onClick={()=>setCountView(name)}>{name}</button>)}
+ </div>
+ {countView==='Capture'&&<><label>
  Location
  <select
   value={form.countLocation||''}
@@ -823,6 +834,44 @@ export default function Admin(){
  Uncounted products are not treated as zero.
 </p>
 
+<p>
+ <strong>Products counted: </strong>
+ {Object.keys(countLines).length}
+ {' | '}
+ <strong>Units entered: </strong>
+ {Object.values(countLines).reduce(
+   (sum,value)=>sum+(
+    value.trim()!==''&&
+    Number.isSafeInteger(Number(value))&&
+    Number(value)>=0
+     ?Number(value):0
+   ),0
+ )}
+</p>
+
+<div className="row">
+ <button
+  type="button"
+  className="secondary"
+  disabled={busy||!Object.keys(countLines).length}
+  onClick={()=>{
+   if(window.confirm('Clear the current physical count?')){
+    clearCountLines();
+   }
+  }}
+ >
+  Clear count
+ </button>
+
+ <button
+  type="button"
+  disabled={busy||!form.countLocation||!captureReady||
+   !Object.keys(countLines).length}
+  onClick={()=>void submitMultiProductCount()}
+ >
+  Create multi-product count
+ </button>
+</div>
 <div style={{overflowX:'auto'}}>
  <table style={{width:'100%',textAlign:'left'}}>
   <thead>
@@ -878,44 +927,8 @@ export default function Admin(){
  </table>
 </div>
 
-<p>
- <strong>Products counted: </strong>
- {Object.keys(countLines).length}
- {' | '}
- <strong>Units entered: </strong>
- {Object.values(countLines).reduce(
-   (sum,value)=>sum+(
-    value.trim()!==''&&
-    Number.isSafeInteger(Number(value))&&
-    Number(value)>=0
-     ?Number(value):0
-   ),0
- )}
-</p>
-
-<div className="row">
- <button
-  type="button"
-  className="secondary"
-  disabled={busy||!Object.keys(countLines).length}
-  onClick={()=>{
-   if(window.confirm('Clear the current physical count?')){
-    clearCountLines();
-   }
-  }}
- >
-  Clear count
- </button>
-
- <button
-  type="button"
-  disabled={busy||!form.countLocation||!captureReady||
-   !Object.keys(countLines).length}
-  onClick={()=>void submitMultiProductCount()}
- >
-  Create multi-product count
- </button>
-</div>
+ </>}
+ {countView==='Review variances'&&
 <StockCountVarianceReview
   locations={list('/inventory/locations').map(l=>({id:String(l.id),name:String(l.name||l.code||l.id)}))}
   busy={busy}
@@ -925,7 +938,7 @@ export default function Admin(){
   onPost={async id => {
     await req(`/stock-counts/${id}/post`, 'POST', {});
   }}
-/></section>}
+/>}</section>}
 {identityReady&&tabs.includes(tab)&&dataReady&&tab==='Count history'&&<StockCountHistory recordFocus={recordFocus} onClearFocus={()=>setRecordFocus(null)}/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Replenishment planner'&&<ReplenishmentPlanner/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Replenishment approvals'&&<ReplenishmentApprovals/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Dispatch & receiving'&&<DispatchReceiving/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Transfer exceptions'&&<TransferExceptions/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Fulfillment analytics'&&<FulfillmentAnalytics/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Demand planning'&&<DemandReplenishment/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='POS demand forecast'&&<PosDemandForecast/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Forecast accuracy'&&<ForecastAccuracy/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stock availability history'&&<StockAvailabilityHistory/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stockout intelligence'&&<StockoutIntelligence/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Availability-adjusted demand'&&<AvailabilityAdjustedDemand/>}{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Customers'&&<section className="card stack"><h2>Customer directory</h2>{field('customerPhone','Search phone')}<button onClick={async()=>{try{const x=await req('/retail/customers?phone='+encodeURIComponent(form.customerPhone||''));setData(d=>({...d,customersSearch:x}))}catch(e:any){setError(e.message)}}}>Search</button><Table rows={data.customersSearch||[]}/>{field('customerName','Customer name')}{field('customerEmail','Email')}<button onClick={()=>mutate('/retail/customers',{name:form.customerName,phone:form.customerPhone,email:form.customerEmail||undefined,consentMarketing:false})}>Add customer (no marketing consent)</button></section>}
 {identityReady&&tabs.includes(tab)&&dataReady&&tab==='Governance'&&<section className="card stack"><h2>Price approvals & branch performance</h2>{pick('priceVariant',variants(),'Variant')}{field('proposedPrice','Proposed price','number')}{field('priceReason','Reason')}<button onClick={()=>mutate('/governance/price-requests',{variantId:form.priceVariant,proposedPrice:Number(form.proposedPrice),reason:form.priceReason})}>Request price change</button><Table rows={list('/governance/price-requests').map(x=>({id:x.id,status:x.status,proposedPrice:x.proposedPrice,reason:x.reason}))}/><div className="stack">
  {list('/governance/price-requests')
@@ -1097,7 +1110,9 @@ export default function Admin(){
 </>}
 {identityReady&&tabs.includes(tab)&&dataReady&&tab==='Replenishment'&&<section className="card stack"><h2>Branch stock requests</h2><Table rows={list('/replenishment/requests')}/>{list('/replenishment/requests').filter(x=>x.status==='REQUESTED').map(x=><div className="row" key={x.id}><span>{x.quantity} × {variants().find(v=>v.id===x.variantId)?.sku||x.variantId}</span><button onClick={()=>mutate(`/replenishment/requests/${x.id}/approve`,{})}>Approve request</button><button className="secondary" onClick={()=>mutate(`/replenishment/requests/${x.id}/reject`,{})}>Reject</button></div>)}<p>Approval does not transfer inventory. Create and receive an audited transfer separately.</p></section>}
 {identityReady&&tabs.includes(tab)&&dataReady&&tab==='Online inventory'&&<section className="card stack"><h2>Dedicated online-store inventory</h2><p>The online storefront now reads only the ONLINE stock location, never the warehouse. Create the ONLINE location once in your database using the setup instructions, then transfer inventory from the warehouse to ONLINE using the transfer workflow.</p><Table rows={list('/inventory/locations').filter(x=>x.type==='ONLINE')}/></section>}
-{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stock adjustment'&&<section className="card"><h2>Audited stock adjustment</h2><form className="stack" style={{maxWidth:520}} onSubmit={e=>{e.preventDefault();void submitAdjustment()}}><label>Location<select required value={adjust.locationId} onChange={e=>setAdjust(x=>({...x,locationId:e.target.value}))}><option value="">Choose location</option>{list('/inventory/locations').map(l=><option value={l.id} key={l.id}>{l.name}</option>)}</select></label><label>Variant<select required value={adjust.variantId} onChange={e=>setAdjust(x=>({...x,variantId:e.target.value}))}><option value="">Choose SKU</option>{list('/catalog/products').flatMap(p=>p.variants||[]).map(v=><option key={v.id} value={v.id}>{v.sku}</option>)}</select></label><label>Quantity change (signed)<input required type="number" value={adjust.delta} onChange={e=>setAdjust(x=>({...x,delta:e.target.value}))}/></label><label>Reason<input required minLength={3} value={adjust.reason} onChange={e=>setAdjust(x=>({...x,reason:e.target.value}))}/></label>{Number(adjust.delta)>0&&
+{identityReady&&tabs.includes(tab)&&dataReady&&tab==='Stock adjustment'&&<section className="card stack">
+ {adjusted&&<p role="status">Stock adjustment recorded.</p>}
+ <form className="stack" onChange={()=>setAdjusted(false)} style={{maxWidth:760}} onSubmit={e=>{e.preventDefault();void submitAdjustment()}}><div className="grid"><label>Location<select required value={adjust.locationId} onChange={e=>setAdjust(x=>({...x,locationId:e.target.value}))}><option value="">Choose location</option>{list('/inventory/locations').map(l=><option value={l.id} key={l.id}>{l.name}</option>)}</select></label><label>Variant<select required value={adjust.variantId} onChange={e=>setAdjust(x=>({...x,variantId:e.target.value}))}><option value="">Choose SKU</option>{list('/catalog/products').flatMap(p=>p.variants||[]).map(v=><option key={v.id} value={v.id}>{v.sku}</option>)}</select></label><label>Quantity change (signed)<input required type="number" value={adjust.delta} onChange={e=>setAdjust(x=>({...x,delta:e.target.value}))}/></label><label>Reason<input required minLength={3} value={adjust.reason} onChange={e=>setAdjust(x=>({...x,reason:e.target.value}))}/></label></div>{Number(adjust.delta)>0&&
  <label>
   Approved valuation authorization ID (when costing controls require it)
   <input

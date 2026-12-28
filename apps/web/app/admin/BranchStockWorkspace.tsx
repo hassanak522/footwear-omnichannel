@@ -1,4 +1,5 @@
 'use client';
+import {RecordWorkspace,RegisterPages} from './RecordWorkspace';
 
 import { useEffect, useState } from 'react';
 import StockCountControlSummary from './StockCountControlSummary';
@@ -112,6 +113,14 @@ export default function BranchStockWorkspace(){
     (sum,item)=>sum+Number(item[key]||0),0
   );
 
+
+ const [listIndex,setListIndex]=useState(0);
+ useEffect(()=>setListIndex(0),[location,search,stockView]);
+ const listPage=Math.min(listIndex,Math.max(0,Math.ceil(visible.length/20)-1));
+ const pager=<RegisterPages page={listPage} count={visible.length} size={20} onPage={setListIndex}/>;
+
+  const [history,setHistory]=useState(false);
+  const previous=requests.filter(r=>r.destinationId===location);
   return <div className="stack wf30d-branch">
     <section className="card stack">
       <div className="wf30d-heading">
@@ -159,6 +168,11 @@ export default function BranchStockWorkspace(){
         )}
       </div>
 
+
+      <div className="row" style={{flexWrap:'wrap'}}>
+       <a href="/admin?workspaceTab=Stock%20requests">Create or track stock requests</a>
+       <button type="button" className="secondary" onClick={()=>setHistory(true)}>Single-SKU history ({previous.length})</button>
+      </div>
       <section className="card stack">
         <div className="wf30d-toolbar">
          <div className="wf30d-heading">
@@ -209,6 +223,7 @@ export default function BranchStockWorkspace(){
           value={search}
           onChange={e=>setSearch(e.target.value)}/>
 
+        {pager}
         <div className="tablewrap">
           <table>
             <thead><tr>
@@ -219,7 +234,7 @@ export default function BranchStockWorkspace(){
             </tr></thead>
 
             <tbody>
-              {visible.map(item=>
+              {visible.slice(listPage*20,listPage*20+20).map(item=>
                 <tr key={item.variantId}>
                   <td>{item.sku}</td>
                   <td>{item.onHand}</td>
@@ -244,19 +259,9 @@ export default function BranchStockWorkspace(){
         }
       </section>
 
-      <section className="card stack">
-        <div className="wf30d-heading">
-         <span>Replenishment</span>
-         <h2>Request stock</h2>
-        </div>
-        <a href="/admin?workspaceTab=Stock%20requests">Create, review or track multi-SKU and carton requests</a>
-      </section>
 
-      <section className="card">
-        <div className="wf30d-heading wf30d-history">
-         <span>Historical records</span>
-         <h2>Legacy single-SKU requests</h2>
-        </div>
+      {history&&<RecordWorkspace compact title="Single-SKU request history" busy={busy} onBack={()=>setHistory(false)}>
+       <section className="card">
         <p className="muted">Previously submitted legacy requests remain under the existing approval and transfer workflow.</p>
 
         <div className="tablewrap">
@@ -268,7 +273,7 @@ export default function BranchStockWorkspace(){
             </tr></thead>
 
             <tbody>
-              {requests.filter(r=>r.destinationId===location)
+              {previous
                 .map(r=>
                   <tr key={r.id}>
                     <td>{String(r.id).slice(0,8)}</td>
@@ -280,6 +285,7 @@ export default function BranchStockWorkspace(){
           </table>
         </div>
       </section>
+      </RecordWorkspace>}
     </>}
 
     {busy&&<p className="muted">Loading...</p>}

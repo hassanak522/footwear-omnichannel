@@ -1,4 +1,5 @@
 'use client';
+import {RecordWorkspace} from './RecordWorkspace';
 
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {buildTransferDraft} from './TransferCartons';
@@ -580,7 +581,17 @@ export default function ReplenishmentPlanner(){
   </label>;
  }
 
+ const [planView,setPlanView]=useState('');
  return <section className="card stack">
+
+  <div className="row" style={{flexWrap:'wrap'}}>
+   <button type="button" disabled={loading||purchaseLock} onClick={()=>setPlanView('packing')}>
+    {pending.length?'Resume transfer requests':'Review packing plans'} ({preview.drafts.length})
+   </button>
+   {snapshot&&valid&&<button type="button" className="secondary" disabled={working||!!pending.length||loading}
+    onClick={()=>setPlanView('purchase')}>{purchaseLock?'Resume purchasing':'Plan purchases'}</button>}
+  </div>
+  {pending.length>0&&<p role="alert">Unresolved requests remain. Resume transfer requests before leaving this page.</p>}
   <div className="row">
    <div>
     <h2>Demand and carton replenishment planner</h2>
@@ -872,7 +883,6 @@ export default function ReplenishmentPlanner(){
      </tbody>
     </table>
    </div>
-
    {!visible.length&&<p className="muted">
     No recommendations match this planning view.
    </p>}
@@ -896,8 +906,10 @@ export default function ReplenishmentPlanner(){
    </div>
   </>}
 
+
+  <RecordWorkspace title="Transfer packing plans" visible={planView==='packing'} busy={working}
+   onBack={()=>setPlanView('')}>
   <section className="card stack">
-   <h3>Selected transfer packing plans</h3>
 
    {preview.error&&<p className="error" role="alert">{preview.error}</p>}
 
@@ -970,6 +982,9 @@ export default function ReplenishmentPlanner(){
     Existing transfer approval and dispatch procedures are unchanged.
    </p>
   </section>
+  </RecordWorkspace>
+  <RecordWorkspace title="Purchase planning" visible={planView==='purchase'} busy={purchaseLock}
+   onBack={()=>setPlanView('')}>
 
   {snapshot&&valid&&
    <ProcurementGapPlanner
@@ -981,5 +996,6 @@ export default function ReplenishmentPlanner(){
     onLockChange={setPurchaseLock}
    />
   }
+  </RecordWorkspace>
  </section>;
 }
