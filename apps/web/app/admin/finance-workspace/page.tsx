@@ -1,5 +1,7 @@
 'use client';
 
+import {RecordWorkspace,RegisterPages} from '../RecordWorkspace';
+import FinanceSections from '../FinanceSections';
 import {WorkflowTabs} from '../WorkflowNavigation';
 
 import { useEffect, useState, useRef } from 'react';
@@ -219,6 +221,8 @@ function FinanceWorkflowControls({
  const [periodReason,setPeriodReason]=useState('');
 
  const [busy,setBusy]=useState(false);
+ const [mode,setMode]=useState('Invoice register');
+ const [invoicePage,setInvoicePage]=useState(0);
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
 
@@ -320,7 +324,7 @@ function FinanceWorkflowControls({
   setInvoiceNumber('');
   setInvoiceAmount('');
   setInvoiceNote('');
-  setMessage('Supplier invoice recorded as draft.');
+  setMode('Invoice register');setInvoicePage(0);setMessage('Supplier invoice recorded as draft.');
 
   await loadInvoices();
  }
@@ -407,9 +411,15 @@ function FinanceWorkflowControls({
   await loadLocks();
  }
 
+ const page=Math.min(invoicePage,Math.max(0,Math.ceil(invoices.length/15)-1));
  return <>
+  <FinanceSections label="Invoice and period controls" options={['Invoice register','Record supplier invoice','Financial period controls']}
+   value={mode} onChange={setMode} disabled={busy}/>
+  {error&&<div role="alert"
+   className={styles.error}>{error}</div>}
 
-  <details className="wf-r21b-action"><summary>Record supplier invoice</summary>
+  {message&&<p role="status">{message}</p>}
+  {mode==='Record supplier invoice'&&<>
 <section data-wf-u2-panel="true" className={styles.panel}>
    <h2>Supplier invoice preparation</h2>
 
@@ -453,8 +463,8 @@ function FinanceWorkflowControls({
     Record draft invoice
    </button>
   </section>
-</details>
-
+  </>}
+  {mode==='Invoice register'&&<>
   <section data-wf-u2-panel="true" className={styles.panel}>
    <div className="wf30c-heading">
      <span className="wf30c-label">Invoice review</span>
@@ -464,7 +474,7 @@ function FinanceWorkflowControls({
    <div className={styles.actions}>
     <select value={warehouse}
      onChange={e=>{
-      setWarehouse(e.target.value);
+      setWarehouse(e.target.value);setInvoicePage(0);
       setInvoices([]);
      }}>
      <option value="">All warehouses</option>
@@ -494,7 +504,7 @@ function FinanceWorkflowControls({
      </tr></thead>
 
      <tbody>
-      {invoices.map(row=><tr key={row.id}>
+      {invoices.slice(page*15,page*15+15).map(row=><tr key={row.id}>
        <td>{row.invoiceNumber}</td>
        <td>{row.purchaseOrderId}</td>
        <td>{money(row.totalAmount)}</td>
@@ -518,9 +528,9 @@ function FinanceWorkflowControls({
      </tbody>
     </table>
    </div>
-  </section>
-
-  <details className="wf-r21b-action"><summary>Financial period controls</summary>
+   <RegisterPages page={page} count={invoices.length} size={15} onPage={setInvoicePage}/>
+  </section></>}
+  {mode==='Financial period controls'&&<>
 <section data-wf-u2-panel="true" className={styles.panel}>
    <div className="wf30c-heading wf30c-control">
      <span className="wf30c-label">Period governance</span>
@@ -582,12 +592,7 @@ function FinanceWorkflowControls({
 
    <DataTable rows={locks}/>
   </section>
-</details>
-
-  {error&&<div role="alert"
-   className={styles.error}>{error}</div>}
-
-  {message&&<p role="status">{message}</p>}
+  </>}
 
  </>;
 }
@@ -628,6 +633,10 @@ export default function FinanceWorkspace(){
  const [actionError,setActionError]=useState('');
 
  const [search,setSearch]=useState('');
+ const [supplierView,setSupplierView]=useState('Invoices and periods');
+ const [paymentPage,setPaymentPage]=useState(0);
+ const [purchaseView,setPurchaseView]=useState('Suppliers');
+ const [historyBusy,setHistoryBusy]=useState(false);
  const [varianceStatus,setVarianceStatus]=useState('');
 
  const [from,setFrom]=useState(
@@ -897,6 +906,8 @@ export default function FinanceWorkspace(){
  }
 
  async function loadHistory(id:string){
+  if(historyBusy)return;
+  setHistoryBusy(true);
 
   setHistory(null);
   setHistoryId(id);
@@ -918,7 +929,7 @@ export default function FinanceWorkspace(){
    setActionError(
     error instanceof Error?error.message:String(error)
    );
-  }
+  }finally{setHistoryBusy(false)}
  }
 
  async function logout(){
@@ -946,6 +957,7 @@ export default function FinanceWorkspace(){
    .toLowerCase().includes(search.toLowerCase())
  );
 
+ const billPage=Math.min(paymentPage,Math.max(0,Math.ceil(invoiceRows.length/5)-1));
  const varianceRows=(variances?.rows??[]).filter(row=>
   !varianceStatus||row.status===varianceStatus
  );
@@ -1113,11 +1125,15 @@ export default function FinanceWorkspace(){
 
   {loadedTab===tab&&tab==='suppliers'&&<>
 
+   <FinanceSections label="Supplier work" value={supplierView} onChange={setSupplierView}
+    disabled={busy||saving} options={['Invoices and periods','Legacy balances','Legacy payments']}/>
+   <div hidden={supplierView!=='Invoices and periods'}>
    <FinanceWorkflowControls
     canManage={canManage}
     onUpdated={refresh}
    />
-
+   </div>
+  {supplierView==='Legacy balances'&&<>
    <div data-wf-u2-panel="true" className={styles.panel}>
     <h2>Legacy supplier balance summary</h2>
 
@@ -1134,13 +1150,14 @@ export default function FinanceWorkspace(){
      }))
     }/>
    </div>
-
+  </>}
+   {supplierView==='Legacy payments'&&<>
    <div className={styles.toolbar}>
     <h2>Legacy invoice and payment register</h2>
     <input aria-label="Search supplier invoices"
      placeholder="Search supplier or invoice"
      value={search}
-     onChange={e=>setSearch(e.target.value)}/>
+     onChange={e=>{setSearch(e.target.value);setPaymentPage(0)}}/>
    </div>
 
    {!invoiceRows.length&&
@@ -1148,7 +1165,8 @@ export default function FinanceWorkspace(){
      No reviewed supplier invoices found.
     </p>}
 
-   {invoiceRows.map(invoice=>
+   <RegisterPages page={billPage} count={invoiceRows.length} size={5} onPage={setPaymentPage}/>
+   {invoiceRows.slice(billPage*5,billPage*5+5).map(invoice=>
     <section data-wf-u2-panel="true" key={invoice.invoiceId}
      className={styles.panel}>
 
@@ -1239,6 +1257,7 @@ export default function FinanceWorkspace(){
 
     </section>
    )}
+   </>}
 
   </>}
 
@@ -1372,15 +1391,11 @@ export default function FinanceWorkspace(){
     <p className={styles.muted}>{variances?.warning}</p>
    </section>
 
-   {history&&<section data-wf-u2-panel="true" className={styles.panel}>
-    <div className={styles.toolbar}>
-     <h3>Reconciliation audit history</h3>
-     <button onClick={()=>setHistory(null)}>Close</button>
-    </div>
-
-    <p>{historyId}</p>
-
-    {history.map((row,index)=>
+   {(historyBusy||history)&&<RecordWorkspace title="Reconciliation audit history"
+    subtitle={historyId} busy={historyBusy} onBack={()=>setHistory(null)}>
+    {historyBusy&&<p role="status">Loading history…</p>}
+    {history?.length===0&&<p>No audit events recorded.</p>}
+    {history?.map((row,index)=>
      <details key={index}>
       <summary>
        {String(row.action??'Audit event')} ·
@@ -1389,7 +1404,7 @@ export default function FinanceWorkspace(){
       <pre>{JSON.stringify(row,null,2)}</pre>
      </details>
     )}
-   </section>}
+   </RecordWorkspace>}
 
   </>}
 
@@ -1432,15 +1447,20 @@ export default function FinanceWorkspace(){
     </div>
    </section>
 
+   <FinanceSections label="Purchasing breakdown" value={purchaseView} onChange={setPurchaseView}
+    options={['Suppliers','Purchase orders']}/>
+  {purchaseView==='Suppliers'&&<>
    <section data-wf-u2-panel="true" className={styles.panel}>
     <h3>Supplier acquisition summary</h3>
     <DataTable rows={purchases?.suppliers??[]}/>
    </section>
-
+  </>}
+  {purchaseView==='Purchase orders'&&<>
    <section data-wf-u2-panel="true" className={styles.panel}>
     <h3>Purchase order financial register</h3>
     <DataTable rows={purchases?.rows??[]}/>
    </section>
+  </>}
 
   </>}
 

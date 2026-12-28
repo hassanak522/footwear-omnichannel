@@ -1,5 +1,6 @@
 "use client";
 
+import {RegisterPages} from '../RecordWorkspace';
 import {useEffect,useState} from "react";
 import Link from "next/link";
 
@@ -59,6 +60,7 @@ export default function PaymentsPage(){
   const [branchesLoading,setBranchesLoading]=useState(true);
   const [overview,setOverview]=useState<Overview|null>(null);
   const [rows,setRows]=useState<ReportRow[]>([]);
+  const [invoicePage,setInvoicePage]=useState(0);
   const [truncated,setTruncated]=useState(false);
   const [error,setError]=useState("");
   const [warning,setWarning]=useState("");
@@ -168,7 +170,7 @@ export default function PaymentsPage(){
       }
 
       setOverview(summary);
-      setRows(report.rows);
+      setInvoicePage(0);setRows(report.rows);
       setTruncated(!!report.truncated);
       setWarning(
         report.truncated
@@ -392,6 +394,7 @@ export default function PaymentsPage(){
               </button>
             </div>
 
+            <RegisterPages page={invoicePage} count={rows.length} size={20} onPage={setInvoicePage}/>
             <div data-wf-u2-tablewrap="true" style={{overflowX:"auto"}}>
               <table data-wf-u2-table="true" style={{
                 width:"100%",
@@ -414,7 +417,7 @@ export default function PaymentsPage(){
                 </thead>
 
                 <tbody>
-                  {rows.map(row=>(
+                  {rows.slice(invoicePage*20,invoicePage*20+20).map(row=>(
                     <tr key={row.invoiceId}>
                       {[
                         row.invoiceNumber,

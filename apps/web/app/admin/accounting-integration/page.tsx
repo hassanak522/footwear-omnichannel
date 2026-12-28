@@ -1,5 +1,7 @@
 'use client';
 
+import {RecordWorkspace} from '../RecordWorkspace';
+import FinanceSections from '../FinanceSections';
 import {useEffect,useState} from 'react';
 import OperationalTable from '../OperationalTable';
 import AccountingAutomation from './AccountingAutomation';
@@ -178,10 +180,22 @@ function Table({
 }
 
 export default function AccountingIntegrationPage(){
+ const [data,setData]=useState<Row|null>(null);
+ const [section,setSection]=useState('readiness');
+ const [inspection,setInspection]=useState('Source');
+ const destinations={'readiness': 'Readiness', 'evidence': 'Journal evidence', 'trial': 'Trial balance', 'inventory': 'Inventory', 'procurement': 'Procurement', 'refunds': 'Returns and refunds', 'posted': 'Posted journals', 'exceptions': 'Exceptions', 'reviews': 'Review register', 'events': 'Economic events'} as Record<string,string>;
+ const available=Object.keys(destinations).filter(key=>!data?.centralPreparationOnly||['readiness','reviews','events'].includes(key));
+ const current=available.includes(section)?section:'readiness';
+ useEffect(()=>{
+  const sync=()=>setSection(window.location.hash.slice(1).replace(/^wf30c-/,''));
+  sync();
+  window.addEventListener('hashchange',sync);
+  return ()=>window.removeEventListener('hashchange',sync);
+ },[]);
 
  const [session,setSession]=useState<Row|null>(null);
 
- const [data,setData]=useState<Row|null>(null);
+
 
  const [locationId,setLocationId]=useState('');
 
@@ -721,22 +735,15 @@ export default function AccountingIntegrationPage(){
 
    {data&&<>
 
-    <section data-wf-u2-panel="true" style={panel}>
-
-     <nav className="wf30c-jumps" aria-label="Accounting sections">
-<a href="#wf30c-readiness">Readiness</a>
-{!data.centralPreparationOnly&&<>
-<a href="#wf30c-evidence">Journal evidence</a>
-<a href="#wf30c-trial">Trial balance</a>
-<a href="#wf30c-inventory">Inventory</a>
-<a href="#wf30c-procurement">Procurement</a>
-<a href="#wf30c-refunds">Returns and refunds</a>
-<a href="#wf30c-posted">Posted journals</a>
-<a href="#wf30c-exceptions">Exceptions</a>
-</>}
-<a href="#wf30c-reviews">Review register</a>
-<a href="#wf30c-events">Economic events</a>
-</nav>
+    <FinanceSections label="Accounting sections" value={destinations[current]}
+     options={available.map(key=>destinations[key])} disabled={busy||postingBusy}
+     onChange={name=>{
+      const key=available.find(k=>destinations[k]===name);
+      if(!key||key===current)return;
+      window.history.pushState(window.history.state,'','#wf30c-'+key);
+      setSection(key);
+     }}/>
+    {current==='readiness'&&    <section data-wf-u2-panel="true" style={panel}>
 <div id="wf30c-readiness" className="wf30c-heading">
 <span className="wf30c-label">Readiness</span>
 <h2>Accounting readiness summary</h2>
@@ -790,10 +797,9 @@ export default function AccountingIntegrationPage(){
 
      />
 
-    </section>
-
+    </section>}
     {!data.centralPreparationOnly&&<>
-    <section data-wf-u2-panel="true" style={panel}>
+    {current==='evidence'&&    <section data-wf-u2-panel="true" style={panel}>
 
      <div id="wf30c-evidence" className="wf30c-heading">
 <span className="wf30c-label">Journal evidence</span>
@@ -803,7 +809,7 @@ export default function AccountingIntegrationPage(){
      <p>
       These amounts come from the existing FinanceJournal
       and FinanceJournalLine records. They are separate
-      from the proposed entries below.
+      from proposed entries in Economic events.
      </p>
 
      <Table
@@ -821,10 +827,8 @@ export default function AccountingIntegrationPage(){
       trial balance or financial statement.
      </p>
 
-    </section>
-
-
-    <section data-wf-u2-panel="true" style={panel}>
+    </section>}
+    {current==='trial'&&    <section data-wf-u2-panel="true" style={panel}>
 
      <div id="wf30c-trial" className="wf30c-heading">
 <span className="wf30c-label">Trial balance</span>
@@ -873,9 +877,8 @@ export default function AccountingIntegrationPage(){
 
      />
 
-    </section>
-
-    <section data-wf-u2-panel="true" style={panel}>
+    </section>}
+    {current==='inventory'&&    <section data-wf-u2-panel="true" style={panel}>
 
      <div id="wf30c-inventory" className="wf30c-heading">
 <span className="wf30c-label">Inventory</span>
@@ -904,9 +907,8 @@ export default function AccountingIntegrationPage(){
 
      />
 
-    </section>
-
-    <section data-wf-u2-panel="true" style={panel}>
+    </section>}
+    {current==='procurement'&&    <section data-wf-u2-panel="true" style={panel}>
 
      <div id="wf30c-procurement" className="wf30c-heading">
 <span className="wf30c-label">Procurement</span>
@@ -952,10 +954,8 @@ export default function AccountingIntegrationPage(){
 
      </p>
 
-    </section>
-
-
-    <section data-wf-u2-panel="true" style={panel}>
+    </section>}
+    {current==='refunds'&&    <section data-wf-u2-panel="true" style={panel}>
 
      <div id="wf30c-refunds" className="wf30c-heading">
 <span className="wf30c-label">Returns and refunds</span>
@@ -1016,9 +1016,8 @@ export default function AccountingIntegrationPage(){
 
      </div>
 
-    </section>
-
-    <section data-wf-u2-panel="true" style={panel}>
+    </section>}
+    {current==='posted'&&    <section data-wf-u2-panel="true" style={panel}>
 
      <div id="wf30c-posted" className="wf30c-heading">
 <span className="wf30c-label">Posted journals</span>
@@ -1048,9 +1047,8 @@ export default function AccountingIntegrationPage(){
 
      </p>
 
-    </section>
-
-    <section data-wf-u2-panel="true" style={panel}>
+    </section>}
+    {current==='exceptions'&&    <section data-wf-u2-panel="true" style={panel}>
 
      <div id="wf30c-exceptions" className="wf30c-heading wf30c-control">
 <span className="wf30c-label">Exceptions</span>
@@ -1081,10 +1079,9 @@ export default function AccountingIntegrationPage(){
 
      />
 
-    </section>
-
+    </section>}
     </>}
-    <section data-wf-u2-panel="true" style={panel}>
+    {current==='reviews'&&    <section data-wf-u2-panel="true" style={panel}>
 
      <div id="wf30c-reviews" className="wf30c-heading">
 <span className="wf30c-label">Review register</span>
@@ -1106,9 +1103,8 @@ export default function AccountingIntegrationPage(){
 
      />
 
-    </section>
-
-    <section data-wf-u2-panel="true" style={panel}>
+    </section>}
+    {current==='events'&&    <section data-wf-u2-panel="true" style={panel}>
 
      <div id="wf30c-events" className="wf30c-heading">
 <span className="wf30c-label">Economic events</span>
@@ -1160,7 +1156,7 @@ export default function AccountingIntegrationPage(){
 
       select={row=>{
 
-       setSelected(row);
+       setSelected(row);setInspection('Source');setError('');
 
        setPostingNote('');
 
@@ -1180,17 +1176,17 @@ export default function AccountingIntegrationPage(){
 
      />
 
-    </section>
-
-    {selected&&<section data-wf-u2-panel="true" style={panel}>
-
-     <div className="wf30c-heading">
-     <span className="wf30c-label">Selected record</span>
-     <h2>Accounting event inspection</h2>
-    </div>
-
-     <p><strong>{label(selected.eventType)}</strong></p>
-
+    </section>}
+    {selected&&<RecordWorkspace title={label(selected.eventType)}
+     subtitle={String(selected.reference||selected.sourceId)+' · '+money(selected.amount)}
+     sections={['Source','Entry','Review and post','Matches']} current={inspection}
+     onSelect={setInspection} busy={busy||postingBusy}
+     feedback={error?<p role="alert">{error}</p>:null}
+     onBack={()=>{
+      if(postingNote&&!window.confirm('Discard the unsaved posting note?'))return;
+      setPostingNote('');setSelected(null);
+     }}>
+  {inspection==='Source'&&<>
      <p>Reference: {selected.reference}</p>
 
      <p>Source ID: {selected.sourceId}</p>
@@ -1312,7 +1308,8 @@ export default function AccountingIntegrationPage(){
       </p>
 
      </>}
-
+  </>}
+  {inspection==='Entry'&&<>
      <h3>Proposed double-entry classification</h3>
 
      <Table
@@ -1330,7 +1327,8 @@ export default function AccountingIntegrationPage(){
       Proposed credit: {money(selected.totalCredit)}
      </p>
 
-
+  </>}
+  {inspection==='Review and post'&&<>
      <h3>Authoritative accounting review</h3>
 
      {selected.eventType==='RETAIL_REVENUE'&&
@@ -1649,7 +1647,8 @@ export default function AccountingIntegrationPage(){
       posting. A rejected review does not change the ledger.
 
      </p>
-
+  </>}
+  {inspection==='Matches'&&<>
      <h3>Possible existing journals</h3>
 
      <Table
@@ -1678,8 +1677,8 @@ export default function AccountingIntegrationPage(){
       candidate, not proof that this economic event
       has already been accounted for.
      </p>
-
-    </section>}
+  </>}
+    </RecordWorkspace>}
 
    </>}
 

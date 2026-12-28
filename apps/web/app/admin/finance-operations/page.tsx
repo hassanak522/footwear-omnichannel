@@ -1,5 +1,7 @@
 "use client";
 
+import {RegisterPages} from '../RecordWorkspace';
+import FinanceSections from '../FinanceSections';
 import { useEffect, useState } from "react";
 
 type Location = {
@@ -147,7 +149,10 @@ type PurchaseFinanceReport={
  notes:string[];
 };
 
-function PurchaseFinanceWorkspace(){
+function PurchaseFinanceWorkspace({onAccess}:{onAccess:(ok:boolean)=>void}){
+ const [breakdown,setBreakdown]=useState('Suppliers');
+ const [supplierPage,setSupplierPage]=useState(0);
+ const [orderPage,setOrderPage]=useState(0);
 
  const today=()=>new Intl.DateTimeFormat(
   'en-CA',
@@ -199,7 +204,7 @@ function PurchaseFinanceWorkspace(){
      )
     )return;
 
-    if(active)setAllowed(true);
+    if(active){setAllowed(true);onAccess(true);}
 
     if(!session.roles.includes('SUPER_ADMIN')){
      return;
@@ -289,7 +294,7 @@ function PurchaseFinanceWorkspace(){
     throw Error('Unexpected financial report response');
    }
 
-   setReport(data as PurchaseFinanceReport);
+   setOrderPage(0);setSupplierPage(0);setReport(data as PurchaseFinanceReport);
 
   }catch(e){
 
@@ -451,6 +456,10 @@ function PurchaseFinanceWorkspace(){
 
    </div>
 
+   <FinanceSections label="Acquisition details" value={breakdown}
+    options={['Suppliers','Purchase orders']} onChange={setBreakdown}/>
+   {breakdown==='Suppliers'&&<>
+   <RegisterPages page={supplierPage} count={report.suppliers.length} size={15} onPage={setSupplierPage}/>
    <h3>Supplier acquisition summary</h3>
 
    <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
@@ -474,7 +483,7 @@ function PurchaseFinanceWorkspace(){
 
      <tbody>
 
-      {report.suppliers.map(s=>
+      {report.suppliers.slice(supplierPage*15,supplierPage*15+15).map(s=>
 
        <tr key={s.supplierId}>
         <td style={cell}>{s.supplierName}</td>
@@ -491,7 +500,9 @@ function PurchaseFinanceWorkspace(){
     </table>
 
    </div>
-
+   </>}
+   {breakdown==='Purchase orders'&&<>
+   <RegisterPages page={orderPage} count={report.rows.length} size={15} onPage={setOrderPage}/>
    <h3>Purchase order financial breakdown</h3>
 
    <button
@@ -534,7 +545,7 @@ function PurchaseFinanceWorkspace(){
 
      <tbody>
 
-      {report.rows.map(r=>
+      {report.rows.slice(orderPage*15,orderPage*15+15).map(r=>
 
        <tr key={r.id}>
         <td style={cell}>{r.reference}</td>
@@ -556,7 +567,7 @@ function PurchaseFinanceWorkspace(){
    {!report.rows.length&&<p>
     No purchase orders found for this period.
    </p>}
-
+   </>}
    <div style={{
     marginTop:18,
     color:'#64748b',
@@ -575,6 +586,9 @@ function PurchaseFinanceWorkspace(){
 }
 
 export default function FinanceOperations() {
+  const [canPurchase,setCanPurchase]=useState(false);
+  const [reportView,setReportView]=useState('Branch comparison');
+  const [exceptionPage,setExceptionPage]=useState(0);
   const [locations, setLocations] = useState<Location[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [locationsLoading, setLocationsLoading] = useState(true);
@@ -684,7 +698,7 @@ export default function FinanceOperations() {
   async function run() {
     setError("");
     setCompare(null);
-    setExceptions([]);
+    setExceptionPage(0);setExceptions([]);
     setExceptionWarning("");
     setStatement(null);
 
@@ -794,7 +808,12 @@ export default function FinanceOperations() {
         </p>
       </header>
 
-      <PurchaseFinanceWorkspace/>
+      {canPurchase&&<FinanceSections label="Finance reports" options={['Branch comparison','Purchasing']}
+       value={reportView} onChange={setReportView} disabled={loading}/>}
+      <div hidden={reportView!=='Purchasing'}>
+       <PurchaseFinanceWorkspace onAccess={setCanPurchase}/>
+      </div>
+      <div hidden={reportView!=='Branch comparison'}>
 
       <section data-wf-u2-panel="true" style={panel}>
         <h2 style={{ color: "#104c72" }}>
@@ -1073,7 +1092,8 @@ export default function FinanceOperations() {
             Financial Exceptions ({exceptions.length})
           </h2>
 
-          {exceptions.map(item => (
+          <RegisterPages page={exceptionPage} size={10} count={exceptions.length} onPage={setExceptionPage}/>
+          {exceptions.slice(exceptionPage*10,exceptionPage*10+10).map(item => (
             <div key={item.type + item.id} style={{
               padding: 12,
               borderBottom: "1px solid #e2e8f0"
@@ -1113,6 +1133,7 @@ export default function FinanceOperations() {
           </button>
         </section>
       )}
+      </div>
     </main>
   );
 }

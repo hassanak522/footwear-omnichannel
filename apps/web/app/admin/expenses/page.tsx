@@ -1,5 +1,7 @@
 'use client';
 
+import {RecordWorkspace,RegisterPages} from '../RecordWorkspace';
+import FinanceSections from '../FinanceSections';
 import {useEffect,useState} from 'react';
 
 type Row=Record<string,any>;
@@ -118,8 +120,11 @@ function Table({
  }[];
  onSelect?:(row:Row)=>void
 }){
-
- return <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
+ const [index,setIndex]=useState(0);
+ const page=Math.min(index,Math.max(0,Math.ceil(rows.length/15)-1));
+ return <>
+  <RegisterPages page={page} size={15} count={rows.length} onPage={setIndex}/>
+ <div data-wf-u2-tablewrap="true" style={{overflowX:'auto'}}>
 
   {!rows.length&&<p>No records available.</p>}
 
@@ -146,7 +151,7 @@ function Table({
    </thead>
 
    <tbody>
-    {rows.map((row,index)=>
+    {rows.slice(page*15,page*15+15).map((row,index)=>
      <tr key={row.id??row.requestId??index}>
 
       {columns.map(column=>
@@ -181,7 +186,7 @@ function Table({
 
   </table>}
 
- </div>;
+ </div></>;
 
 }
 
@@ -199,6 +204,7 @@ const initialForm={
 function RoutinePettyCashPolicy({locationId,categories}:{
  locationId:string;categories:string[]
 }){
+ const [editing,setEditing]=useState(false);
  const [state,setState]=useState<Row|null>(null);
  const [max,setMax]=useState('');
  const [daily,setDaily]=useState('');
@@ -216,7 +222,7 @@ function RoutinePettyCashPolicy({locationId,categories}:{
    setMax(next.policy?String(next.policy.maxPkr):'');
    setDaily(next.policy?String(next.policy.dailyPkr):'');
    setSelected(next.policy?.categories??[]);
-  }catch(e){setState(null);setError(e instanceof Error?e.message:String(e));}
+  }catch(e){setEditing(false);setState(null);setError(e instanceof Error?e.message:String(e));}
   finally{setBusy(false);}
  }
  useEffect(()=>{void refresh();},[locationId]);
@@ -241,14 +247,24 @@ function RoutinePettyCashPolicy({locationId,categories}:{
   Number.isInteger(day)&&day>=transaction&&day<=10000000;
  const confirmed=!!state&&!busy&&password.length>0&&reason.trim().length>=10;
  return <section style={panel}>
-  <h2>Routine petty-cash approval policy</h2>
-  <p>Optional owner authorization for the assigned Central Operations &amp; Accounts employee.
-   Only requested petty-cash expenses in the selected categories can qualify. Actual expense posting still requires payment and supporting evidence.</p>
-  {error&&<p role="alert" style={{color:'#991b1b'}}>{error}</p>}
-  {message&&<p role="status" style={{color:'#166534'}}>{message}</p>}
+  <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+   <strong>Routine petty-cash approval policy</strong>
   {state&&<>
    <p><strong>{state.current?'Active':state.policy?.enabled?'Reauthorization required':'Off'}</strong>
     {' · '}{state.operator?state.operator.name:'No single eligible central operator assigned'}</p>
+   <button type="button" style={button} disabled={busy} onClick={()=>{setMessage('');setEditing(true)}}>Review policy</button>
+  </>}
+  </div>
+  {(!editing||!state)&&<>  {error&&<p role="alert" style={{color:'#991b1b'}}>{error}</p>}
+  {message&&<p role="status" style={{color:'#166534'}}>{message}</p>}
+  </>}
+  {editing&&state&&<RecordWorkspace title="Routine petty-cash approval policy" busy={busy} subtitle={state.operator?.name||'No single eligible central operator assigned'}
+   onBack={()=>{setPassword('');setEditing(false)}}
+   feedback={<>  {error&&<p role="alert" style={{color:'#991b1b'}}>{error}</p>}
+  {message&&<p role="status" style={{color:'#166534'}}>{message}</p>}
+   </>}>
+  <p>Optional owner authorization for the assigned Central Operations &amp; Accounts employee.
+   Only requested petty-cash expenses in the selected categories can qualify. Actual expense posting still requires payment and supporting evidence.</p>
    <div style={grid}>
     <Field name="Maximum per expense (PKR)"><input style={input} type="number" min={1} max={1000000} step={1} value={max} onChange={e=>setMax(e.target.value)} disabled={busy}/></Field>
     <Field name="Maximum total approved per Pakistan business day (PKR)"><input style={input} type="number" min={1} max={10000000} step={1} value={daily} onChange={e=>setDaily(e.target.value)} disabled={busy}/></Field>
@@ -265,7 +281,7 @@ function RoutinePettyCashPolicy({locationId,categories}:{
    <p>Insufficient petty cash, amounts above policy or budget limits, non-cash payments, and other exceptions retain the normal manual approval workflow.</p>
    <button type="button" style={button} disabled={!confirmed||!validLimits||!selected.length||!state.operator} onClick={()=>void save(true)}>Authorize routine expenses</button>{' '}
    <button type="button" style={{...button,background:'#475569'}} disabled={!confirmed||!state.policy?.enabled} onClick={()=>void save(false)}>Suspend routine approvals</button>
-  </>}
+  </RecordWorkspace>}
   {' '}<button type="button" style={{...button,background:'#475569'}} disabled={busy} onClick={()=>void refresh()}>Refresh policy</button>
  </section>;
 }
@@ -305,6 +321,13 @@ function GovernanceWorkspace({
  const [reference,setReference]=useState('');
 
  const [selectedId,setSelectedId]=useState('');
+ const [govern,setGovern]=useState('Budgets');
+ const [extraId,setExtraId]=useState('');
+ function resetEvidence(){
+  if((actionReason||actionReference)&&!window.confirm('Discard unsaved approval evidence?'))return false;
+  setActionReason('');setActionReference('');setExtraId('');setSelectedId('');
+  return true;
+ }
 
  const [actionReason,setActionReason]=useState('');
  const [actionReference,setActionReference]=useState('');
@@ -510,7 +533,10 @@ function GovernanceWorkspace({
  }
 
  return <>
-
+  <FinanceSections label="Expense governance" value={govern} disabled={busy}
+   options={['Budgets','New proposal','Proposals','Additional approvals','Reversals']}
+   onChange={name=>{if(name!==govern&&resetEvidence())setGovern(name)}}/>
+  {govern==='Budgets'&&<>
   <section data-wf-u2-panel="true" style={panel}>
 
    <h2>Expense governance and financial controls</h2>
@@ -604,7 +630,8 @@ function GovernanceWorkspace({
    </p>
 
   </section>
-
+  </>}
+  {govern==='New proposal'&&<>
   <section data-wf-u2-panel="true" style={panel}>
 
    <h2>Create governance proposal</h2>
@@ -827,14 +854,16 @@ function GovernanceWorkspace({
    </button>
 
   </section>
-
+  </>}
+  {govern==='Proposals'&&<>
+   <div hidden={!!selected}>
   <section data-wf-u2-panel="true" style={panel}>
 
    <h2>Governance proposal register</h2>
 
    <Table
     rows={proposals}
-    onSelect={x=>setSelectedId(x.id)}
+    onSelect={x=>{if(!busy&&resetEvidence())setSelectedId(x.id)}}
     columns={[
      {key:'kind',name:'Type'},
      {key:'category',name:'Category'},
@@ -846,11 +875,14 @@ function GovernanceWorkspace({
    />
 
   </section>
-
+   </div>
+   {selected&&<>
+    <button type="button" disabled={busy} onClick={()=>resetEvidence()}>Back to proposals</button>
   <section data-wf-u2-panel="true" style={panel}>
 
    <h2>Independent approval and posting</h2>
 
+    <p>{label(selected.kind)} · {label(selected.category)} · {format(selected.amount)} · {selected.documentReference}</p>
    <div style={grid}>
 
     <Field name="Action reason">
@@ -879,7 +911,7 @@ function GovernanceWorkspace({
 
    {selected&&<div style={{marginTop:16}}>
 
-    <h3>{label(selected.kind)}</h3>
+
 
     <p>{selected.reason}</p>
 
@@ -950,7 +982,9 @@ function GovernanceWorkspace({
     }
 
    </div>}
-
+   </section></>}
+  </>}
+  {govern==='Additional approvals'&&<section style={panel}>
    <h3>Additional expense approvals</h3>
 
    <p style={{color:'#64748b'}}>
@@ -988,8 +1022,34 @@ function GovernanceWorkspace({
       {format(x.amount)}
      </p>
 
-     {session.canApprove&&
+     {session.canApprove&&extraId!==x.id&&<button type="button" disabled={disabled} style={button}
+      onClick={()=>{if(resetEvidence())setExtraId(x.id)}}>Review</button>}
+     {session.canApprove&&extraId===x.id&&<>
+   <div style={grid}>
 
+    <Field name="Action reason">
+
+     <textarea
+      style={input}
+      maxLength={1000}
+      value={actionReason}
+      onChange={e=>setActionReason(e.target.value)}
+     />
+
+    </Field>
+
+    <Field name="Approval / recovery / review evidence">
+
+     <input
+      style={input}
+      maxLength={200}
+      value={actionReference}
+      onChange={e=>setActionReference(e.target.value)}
+     />
+
+    </Field>
+
+   </div>
       <button
        style={button}
        disabled={
@@ -1003,8 +1063,8 @@ function GovernanceWorkspace({
       >
        Record additional approval
       </button>
-
-     }
+      <button type="button" disabled={busy} onClick={()=>resetEvidence()}>Cancel</button>
+     </>}
 
     </div>
 
@@ -1023,7 +1083,7 @@ function GovernanceWorkspace({
    />
 
   </section>
-
+}  {govern==='Reversals'&&<>
   <section data-wf-u2-panel="true" style={panel}>
 
    <h2>Posted expense reversals</h2>
@@ -1041,6 +1101,7 @@ function GovernanceWorkspace({
    />
 
   </section>
+  </>}
 
  </>;
 
@@ -1058,6 +1119,7 @@ export default function ExpensesPage(){
  const [notice,setNotice]=useState('');
 
  const [tab,setTab]=useState('Overview');
+ const [cashView,setCashView]=useState('Count cash');
 
  const [form,setForm]=useState(initialForm);
 
@@ -1351,7 +1413,7 @@ export default function ExpensesPage(){
 
   await load(locationId);
 
-  setNotice('Expense decision recorded.');
+  setSelectedId('');setNotice('Expense decision recorded.');
 
  }
 
@@ -1378,7 +1440,7 @@ export default function ExpensesPage(){
 
   await load(locationId);
 
-  setNotice('Financial posting recorded successfully.');
+  setSelectedId('');setNotice('Financial posting recorded successfully.');
 
  }
 
@@ -1461,7 +1523,7 @@ export default function ExpensesPage(){
        onChange={event=>{
 
         setLocationId(event.target.value);
-        setWorkspace(null);
+        setWorkspace(null);setCashView('Count cash');
         setSelectedId('');
         setDecisionReason('');
         setPaymentReference('');
@@ -1557,6 +1619,7 @@ export default function ExpensesPage(){
 
    {loaded&&<>
 
+  {tab==='Overview'&&<>
     <section style={grid}>
 
      {[
@@ -1586,6 +1649,7 @@ export default function ExpensesPage(){
      )}
 
     </section>
+  </>}
 
     <section data-wf-u2-panel="true" style={panel}>
 
@@ -1835,7 +1899,7 @@ export default function ExpensesPage(){
        rows={loaded.requests??[]}
        onSelect={row=>{
 
-        setSelectedId(row.id);
+        setSelectedId(row.id);setDecision('APPROVED');setError('');setNotice('');
         setDecisionReason('');
         setPaymentReference('');
         setEvidenceReference('');
@@ -1857,11 +1921,16 @@ export default function ExpensesPage(){
 
      </section>
 
-     {selected&&<section data-wf-u2-panel="true" style={panel}>
-
-      <h2>Selected financial request</h2>
-
-      <p><strong>{selected.requestNumber}</strong></p>
+     {selected&&<RecordWorkspace title={'Financial request '+selected.requestNumber}
+      subtitle={label(selected.kind)+' · '+(selected.beneficiary||label(selected.category))}
+      busy={busy} onBack={()=>{
+       if(!unresolved&&(decisionReason||paymentReference||evidenceReference)&&!window.confirm('Discard unsaved request details?'))return;
+       setSelectedId('');
+      }} feedback={<>
+       {error&&<p role="alert">{error}</p>}
+       {notice&&<p role="status">{notice}</p>}
+       {unresolved&&<p role="alert">Go back to retry or resolve the pending operation.</p>}
+      </>}>
 
       <div style={grid}>
 
@@ -2022,7 +2091,7 @@ export default function ExpensesPage(){
 
       </>}
 
-     </section>}
+     </RecordWorkspace>}
 
     </>}
 
@@ -2048,6 +2117,9 @@ export default function ExpensesPage(){
 
     {tab==='Cash reconciliation'&&<>
 
+     <FinanceSections label="Petty cash" options={['Count cash','Adjustments','Count history']}
+      value={cashView} onChange={setCashView} disabled={busy}/>
+  {cashView==='Count cash'&&<>
      <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Physical petty cash count</h2>
@@ -2119,7 +2191,8 @@ export default function ExpensesPage(){
       </button>
 
      </section>
-
+  </>}
+  {cashView==='Adjustments'&&<>
      <section data-wf-u2-panel="true" style={panel}>
 
       <h2>Posted monetary cash adjustments</h2>
@@ -2158,9 +2231,8 @@ export default function ExpensesPage(){
         Open enterprise accounting integration
        </a>
       </p>
-
-      <hr style={{border:'0',borderTop:'1px solid #e2e8f0'}}/>
-
+  </section></>}
+     {cashView==='Count history'&&<section style={panel}>
       <h2>Petty cash reconciliation history</h2>
 
       <p style={{color:'#64748b'}}>
@@ -2180,6 +2252,7 @@ export default function ExpensesPage(){
       />
 
      </section>
+     }
 
     </>}
 
