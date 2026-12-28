@@ -438,7 +438,8 @@ export function useScopedNavigation(
 
    add('finance','Finance','finance',[
     ...(finance?[
-     link('Finance workspace','/admin/finance-workspace')
+     link('Finance workspace','/admin/finance-workspace'),
+     ...(roles.includes('RETAIL_CENTRAL_OPERATOR')?[link('Enterprise accounting','/admin/accounting-integration')]:[])
     ]:[]),
     ...(caps.expenses?[
      link('Expenses & petty cash','/admin/expenses')

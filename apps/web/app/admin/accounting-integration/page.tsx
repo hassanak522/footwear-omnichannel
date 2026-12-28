@@ -222,9 +222,9 @@ export default function AccountingIntegrationPage(){
 
    if(!active)return;
 
-   if(!result.canApprove){
+   if(!result.canApprove&&!result.canPrepareAccounting){
 
-    setError('Finance manager authorization required');
+    setError('Accounting preparation or finance manager authorization required');
 
     return;
 
@@ -352,6 +352,14 @@ export default function AccountingIntegrationPage(){
 
    return;
 
+  }
+
+  if(!session.canApprove&&(
+   action==='REJECTED'||(action==='PREPARE'&&!selected.centralCanPrepare)||
+   (action==='POSTED'&&!selected.centralCanPost)
+  )){
+   setError('The owner must prepare or decide this accounting event.');
+   return;
   }
 
   if(postingNote.trim().length<20){
@@ -709,7 +717,7 @@ export default function AccountingIntegrationPage(){
     {postingNotice}
    </section>}
 
-   {session&&<AccountingAutomation locationId={locationId} from={from} until={until} loaded={data} onRefresh={load}/>}
+   {session?.canApprove&&<AccountingAutomation locationId={locationId} from={from} until={until} loaded={data} onRefresh={load}/>}
 
    {data&&<>
 
@@ -717,6 +725,7 @@ export default function AccountingIntegrationPage(){
 
      <nav className="wf30c-jumps" aria-label="Accounting sections">
 <a href="#wf30c-readiness">Readiness</a>
+{!data.centralPreparationOnly&&<>
 <a href="#wf30c-evidence">Journal evidence</a>
 <a href="#wf30c-trial">Trial balance</a>
 <a href="#wf30c-inventory">Inventory</a>
@@ -724,6 +733,7 @@ export default function AccountingIntegrationPage(){
 <a href="#wf30c-refunds">Returns and refunds</a>
 <a href="#wf30c-posted">Posted journals</a>
 <a href="#wf30c-exceptions">Exceptions</a>
+</>}
 <a href="#wf30c-reviews">Review register</a>
 <a href="#wf30c-events">Economic events</a>
 </nav>
@@ -732,6 +742,7 @@ export default function AccountingIntegrationPage(){
 <h2>Accounting readiness summary</h2>
 </div>
 
+     {data.centralPreparationOnly&&<p>Assigned warehouse routine accounting. Prepare reviews for the owner; only independently owner-verified wholesale payments with an owner or system review can be posted by the central account.</p>}
      <div style={grid}>
 
       <div>
@@ -781,6 +792,7 @@ export default function AccountingIntegrationPage(){
 
     </section>
 
+    {!data.centralPreparationOnly&&<>
     <section data-wf-u2-panel="true" style={panel}>
 
      <div id="wf30c-evidence" className="wf30c-heading">
@@ -1071,6 +1083,7 @@ export default function AccountingIntegrationPage(){
 
     </section>
 
+    </>}
     <section data-wf-u2-panel="true" style={panel}>
 
      <div id="wf30c-reviews" className="wf30c-heading">
@@ -1526,8 +1539,9 @@ export default function AccountingIntegrationPage(){
 
       </label>
 
+      {!session?.canApprove&&!selected.centralCanPrepare&&(!currentReview||currentReview.status==='REJECTED')&&<p>Owner-originated evidence: ask the owner to prepare the review or use existing accounting draft automation. Independent posting controls remain in effect.</p>}
       {(!currentReview||
-        currentReview.status==='REJECTED')&&
+        currentReview.status==='REJECTED')&&(session?.canApprove||selected.centralCanPrepare)&&
 
        <button
 
@@ -1556,7 +1570,7 @@ export default function AccountingIntegrationPage(){
       }
 
       {currentReview?.status==='PENDING'&&
-
+       (session?.canApprove||selected.centralCanPost)&&
        currentReview.preparedById!==session?.actorId&&<>
 
         <button
@@ -1581,13 +1595,13 @@ export default function AccountingIntegrationPage(){
 
         >
 
-         Approve and post authoritative journal
+         {session?.canApprove?'Approve and post authoritative journal':'Post owner-verified payment journal'}
 
         </button>
 
         {' '}
 
-        <button
+        {session?.canApprove&&<button
 
          style={{
           ...button,
@@ -1610,7 +1624,7 @@ export default function AccountingIntegrationPage(){
 
          Reject accounting review
 
-        </button>
+        </button>}
 
        </>
 
@@ -1618,7 +1632,7 @@ export default function AccountingIntegrationPage(){
 
       {currentReview?.status==='PENDING'&&
 
-       currentReview.preparedById===session?.actorId&&
+       (currentReview.preparedById===session?.actorId||(!session?.canApprove&&!selected.centralCanPost))&&
 
        <p>
         Awaiting an independent finance approver.

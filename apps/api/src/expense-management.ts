@@ -62,6 +62,23 @@ const POSTING_ROLES=[
  'FINANCE_OFFICER'
 ];
 
+// APR-05: ordinary warehouse evidence only. No payroll, historical opening,
+// retail return, online or inventory-adjustment authorization is delegated.
+const CENTRAL_ACCOUNTING_EVENTS=[
+ 'PROCUREMENT_RECEIPT','PROCUREMENT_INVOICE',
+ 'WHOLESALE_INVOICE','WHOLESALE_COGS','WHOLESALE_PAYMENT',
+ 'OPERATING_EXPENSE','DIRECT_SUPPLIER_SETTLEMENT','LANDED_COST_SETTLEMENT'
+];
+async function centralAccountingOwner(tx:Prisma.TransactionClient,user:Principal,locationId:string){
+ if(!await centralExpenseAt(tx,user,locationId))throw new ForbiddenException('Assigned single central operations account required');
+ const owners=await tx.user.findMany({
+  where:{status:'ACTIVE',roles:{some:{role:{code:'SUPER_ADMIN'}}}},
+  select:{id:true},take:2
+ });
+ if(owners.length!==1)throw new ForbiddenException('One active owner required for delegated accounting preparation');
+ return owners[0].id;
+}
+
 const CATEGORIES=[
  'RENT',
  'UTILITIES',
@@ -819,6 +836,7 @@ export class ExpenseManagementController{
    canRequest:hasRole(user,REQUEST_ROLES),
    canApprove:hasRole(user,APPROVAL_ROLES),
    canPrepareBudget:hasRole(user,APPROVAL_ROLES)||centralExpenseRole(user),
+   canPrepareAccounting:hasRole(user,APPROVAL_ROLES)||centralExpenseRole(user),
    canPost:hasRole(user,POSTING_ROLES),
    canCount:hasRole(user,REQUEST_ROLES),
    categories:CATEGORIES,
@@ -2281,7 +2299,7 @@ export class ExpenseManagementController{
  }
 
  @Post('accounting/reviews')
- @Roles(...APPROVAL_ROLES)
+ @Roles(...APPROVAL_ROLES,'RETAIL_CENTRAL_OPERATOR')
  async prepareAccountingReview(
   @Body() body:any,
   @CurrentUser() user:Principal
@@ -2290,7 +2308,9 @@ export class ExpenseManagementController{
  }
 
  private async prepareReviewInternal(body:any,user:Principal,automation?:AutomationContext){
-  requireRole(user,APPROVAL_ROLES);
+  const central=!hasRole(user,APPROVAL_ROLES)&&centralExpenseRole(user);
+  if(!central)requireRole(user,APPROVAL_ROLES);
+  if(central&&automation)throw new ForbiddenException('Accounting automation is restricted to the existing owner policy');
 
   if(!r12AccountingEnabled()){
 
@@ -2307,6 +2327,9 @@ export class ExpenseManagementController{
    body?.eventType,3,60,'economic event type'
   );
 
+  if(central&&!CENTRAL_ACCOUNTING_EVENTS.includes(eventType))
+   throw new ForbiddenException('This accounting event requires the original finance approval workflow');
+
   // Payroll authorization is checked inside the transaction.
 
   const note=field(
@@ -2317,6 +2340,7 @@ export class ExpenseManagementController{
 
   return this.transact(async tx=>{
 
+   const centralOwnerId=central?await centralAccountingOwner(tx,user,locationId):null;
    if(automation){
     await assertAutomationContext(tx,automation,user);
     if(isPayrollAccountingEvent(eventType))throw new ConflictException('Payroll requires its dedicated controlled accounting workflow');
@@ -2367,6 +2391,11 @@ export class ExpenseManagementController{
    }
 
    const event=events[0];
+   // The sole owner cannot post a journal for their own source event.
+   // Owner-verified wholesale payments must have an owner/system draft,
+   // so the assigned central operator can post that exact approved evidence.
+   if(centralOwnerId&&event.actorId===centralOwnerId)
+    throw new ForbiddenException('Owner-originated evidence requires the original owner preparation workflow');
 
    if(event.evidenceState!=='EVIDENCE_PRESENT'){
 
@@ -2507,7 +2536,7 @@ export class ExpenseManagementController{
      accountMap:mapping,
      note,
      preparedById:preparedBy,
-     preparationMode:automation?'AUTOMATIC_POLICY':'MANUAL',
+     preparationMode:automation?'AUTOMATIC_POLICY':central?'ASSIGNED_CENTRAL_PREPARATION':'MANUAL',
      recoveryRequestedBy:automation?.requestedBy??null,
      automationPolicyVersion:automation?.version??null,
      journalPosted:false
@@ -2574,7 +2603,7 @@ export class ExpenseManagementController{
  }
 
  @Post('accounting/reviews/:id/decision')
- @Roles(...APPROVAL_ROLES)
+ @Roles(...APPROVAL_ROLES,'RETAIL_CENTRAL_OPERATOR')
  async decideAccountingReview(
   @Param('id') rawId:string,
   @Body() body:any,
@@ -2584,7 +2613,9 @@ export class ExpenseManagementController{
  }
 
  private async decideReviewInternal(rawId:string,body:any,user:Principal,automation?:AutomationContext,ownerOpening?:Row){
-  requireRole(user,APPROVAL_ROLES);
+  const central=!hasRole(user,APPROVAL_ROLES)&&centralExpenseRole(user);
+  if(!central)requireRole(user,APPROVAL_ROLES);
+  if(central&&(automation||ownerOpening))throw new ForbiddenException('Owner-only accounting authorization');
 
   const reviewId=uuid(rawId);
 
@@ -2636,6 +2667,39 @@ export class ExpenseManagementController{
    }
 
    const review=reviews[0];
+
+   // A verified wholesale payment's source actor is the verifying owner.
+   // The original ledger guard disallows that owner from posting it. The
+   // central account may post only an exact owner- or system-prepared review
+   // of that immutable verified payment, never a self-prepared or other journal.
+   let verifiedPaymentOwnerId:string|null=null;
+   if(central){
+    if(decision!=='POSTED'||review.eventType!=='WHOLESALE_PAYMENT')
+     throw new ForbiddenException('Independent owner accounting decision required');
+    const ownerId=await centralAccountingOwner(tx,user,review.locationId);
+    if(review.preparedById!==ownerId&&review.preparedById!==AUTOMATION_PREPARER_ID)
+     throw new ForbiddenException('Owner or owner-authorized system review required');
+    const live=await tx.$queryRaw<Row[]>`
+     SELECT "actorId","evidenceState" FROM "R12AccountingReadiness"
+     WHERE "eventType"='WHOLESALE_PAYMENT'
+       AND "sourceId"=${review.sourceId}::uuid AND "locationId"=${review.locationId}::uuid
+    `;
+    // This register creates WHOLESALE_PAYMENT events only for VERIFIED
+    // payment decisions. Recheck the original verification as well.
+    const proof=await tx.$queryRaw<Row[]>`
+     SELECT v.id FROM "WholesalePaymentVerification" v
+     JOIN "WholesalePayment" p ON p.id=v."paymentId"
+     JOIN "WholesaleInvoice" i ON i.id=p."invoiceId"
+     JOIN "WholesaleOrder" o ON o.id=i."orderId"
+     WHERE v.id=${review.sourceId}::uuid AND v."decision"='VERIFIED'
+       AND v."decidedById"=${ownerId}::uuid AND o."warehouseId"=${review.locationId}::uuid
+       AND v."amount"=p."amount" AND p."recordedById"<>v."decidedById"
+    `;
+    if(live.length!==1||live[0].actorId!==ownerId||
+       live[0].evidenceState!=='EVIDENCE_PRESENT'||proof.length!==1)
+     throw new ConflictException('Current independently verified owner payment evidence required');
+    verifiedPaymentOwnerId=ownerId;
+   }
 
    if(ownerOpening){
     if(automation||decision!=='POSTED'||review.eventType!=='INVENTORY_OPENING'||
@@ -2810,7 +2874,8 @@ export class ExpenseManagementController{
      sourceId:review.sourceId,
      journalId:result.journalId??null,
      note,
-     postingMode:ownerOpening?'OWNER_DIRECT_OPENING':automation?'OWNER_PREAUTHORIZED_ROUTINE':'MANUAL_INDEPENDENT',
+     postingMode:ownerOpening?'OWNER_DIRECT_OPENING':automation?'OWNER_PREAUTHORIZED_ROUTINE':central?'OWNER_VERIFIED_PAYMENT_POSTING':'MANUAL_INDEPENDENT',
+     verifiedPaymentOwnerId,
      automationPolicyVersion:automation?.version??null,
      journalPosted:decision==='POSTED'
     }
@@ -5022,7 +5087,7 @@ export class ExpenseManagementController{
  }
 
  @Get('accounting/:id')
- @Roles(...APPROVAL_ROLES)
+ @Roles(...APPROVAL_ROLES,'RETAIL_CENTRAL_OPERATOR')
  async accountingIntegration(
   @Param('id') rawId:string,
   @Query('from') rawFrom:string,
@@ -5030,7 +5095,8 @@ export class ExpenseManagementController{
   @CurrentUser() user:Principal
  ){
 
-  requireRole(user,APPROVAL_ROLES);
+  const central=!hasRole(user,APPROVAL_ROLES)&&centralExpenseRole(user);
+  if(!central)requireRole(user,APPROVAL_ROLES);
 
   const locationId=uuid(rawId);
 
@@ -5069,12 +5135,13 @@ export class ExpenseManagementController{
    );
   }
 
-  const automationStatus=await this.automation.status(user);
+  const automationStatus=central?null:await this.automation.status(user);
   return this.transact(async tx=>{
 
    const location=await activeLocation(
     tx,user,locationId
    );
+   const centralOwnerId=central?await centralAccountingOwner(tx,user,locationId):null;
 
    const summary=await tx.$queryRaw<Row[]>`
 
@@ -5093,6 +5160,7 @@ export class ExpenseManagementController{
     FROM "R12AccountingReadiness"
 
     WHERE "locationId"=${locationId}::uuid
+      AND (${!central} OR "eventType"=ANY(${CENTRAL_ACCOUNTING_EVENTS}::text[]))
 
       AND "eventAt">=${rawFrom}::date
 
@@ -5119,6 +5187,7 @@ export class ExpenseManagementController{
     FROM "R12AccountingEventRegister"
 
     WHERE "locationId"=${locationId}::uuid
+      AND (${!central} OR "eventType"=ANY(${CENTRAL_ACCOUNTING_EVENTS}::text[]))
 
       AND "eventAt">=${rawFrom}::date
 
@@ -5149,6 +5218,7 @@ export class ExpenseManagementController{
       AND s."locationId"=e."locationId"
 
     WHERE e."locationId"=${locationId}::uuid
+      AND (${!central} OR e."eventType"=ANY(${CENTRAL_ACCOUNTING_EVENTS}::text[]))
 
       AND e."eventAt">=${rawFrom}::date
 
@@ -5165,6 +5235,32 @@ export class ExpenseManagementController{
     LIMIT 1000
 
    `;
+
+   if(central){
+    const accountingReviews=await tx.$queryRaw<Row[]>`
+     SELECT * FROM "R12AccountingReviewRegister"
+     WHERE "locationId"=${locationId}::uuid AND "eventType"=ANY(${CENTRAL_ACCOUNTING_EVENTS}::text[])
+       AND "eventAt">=${rawFrom}::date AND "eventAt"<${rawUntil}::date
+     ORDER BY "createdAt" DESC,"id" DESC LIMIT 1000
+    `;
+    const supplierAllocations=await tx.$queryRaw<Row[]>`
+     SELECT * FROM "R12SupplierInvoiceAllocationRegister"
+     WHERE "locationId"=${locationId}::uuid AND "eventAt">=${rawFrom}::date AND "eventAt"<${rawUntil}::date
+     ORDER BY "eventAt" DESC,"reviewId","invoiceLineId" LIMIT 1000
+    `;
+    const scopedRows=rows.map(e=>{
+     const review=accountingReviews.find(r=>r.eventType===e.eventType&&r.sourceId===e.sourceId);
+     return {...e,centralCanPrepare:e.actorId!==centralOwnerId,
+      centralCanPost:e.eventType==='WHOLESALE_PAYMENT'&&e.actorId===centralOwnerId&&
+       e.evidenceState==='EVIDENCE_PRESENT'&&review?.status==='PENDING'&&
+       [centralOwnerId,AUTOMATION_PREPARER_ID].includes(review.preparedById)};
+    });
+    return jsonSafe({
+     centralPreparationOnly:true,location,period:{from:rawFrom,untilExclusive:rawUntil},
+     eventCount:counts[0].eventCount,rowLimit:1000,summary,rows:scopedRows,
+     accountingReviews,supplierAllocations,postingEnabled:r12AccountingEnabled()
+    });
+   }
 
    const journalSummary=await tx.$queryRaw<Row[]>`
 
@@ -5512,7 +5608,7 @@ export class ExpenseManagementController{
     accountMappingConfigured:
      Boolean(runtimeSetting('R12_ACCOUNTING_ACCOUNT_MAP')),
 
-    automaticJournalPosting:automationStatus.mode==='ROUTINE_POSTING'&&!automationStatus.pauseReason,
+    automaticJournalPosting:automationStatus?.mode==='ROUTINE_POSTING'&&!automationStatus.pauseReason,
     accountingAutomationPolicyEndpoint:'accounting/automation/status',
 
     proposedAccountingOnly:!r12AccountingEnabled()
