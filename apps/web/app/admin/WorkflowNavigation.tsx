@@ -1,13 +1,8 @@
 
 'use client';
 
-import {useEffect,useState} from 'react';
-import {createPortal} from 'react-dom';
+import {useState} from 'react';
 import type {ReactNode} from 'react';
-import Link from 'next/link';
-import type {Entry,Group} from './EnterpriseNavigationModel';
-import {workspaceHref} from './EnterpriseNavigationModel';
-import {compactClusters} from './CompactWorkspaceNavigation';
 import './workflow-consolidation.css';
 
 type WorkflowGroup={
@@ -42,16 +37,23 @@ export function WorkflowTabs({
 
  for(const tab of permitted){
   if(!assigned.has(tab)){
+   assigned.add(tab);
    visible.push({label:labels[tab]||tab,tabs:[tab]});
   }
  }
 
  const current=visible.find(group=>group.tabs.includes(value));
 
+ if(!visible.length)return null;
+ if(visible.length===1&&current?.tabs.length===1){
+  return <div className="wf-r21b-workflow" role="group" aria-label={label}>
+   <strong>{labels[value]||value}</strong>
+  </div>;
+ }
  return <div className="wf-r21b-workflow"
   role="group" aria-label={label}>
 
-  <div className="wf-r21b-primary-tabs">
+  {(visible.length>1||!current)&&<div className="wf-r21b-primary-tabs">
    {visible.map(group=><button
     type="button"
     key={group.label}
@@ -62,7 +64,7 @@ export function WorkflowTabs({
      if(!group.tabs.includes(value))onChange(group.tabs[0]);
     }}
    >{group.label}</button>)}
-  </div>
+  </div>}
 
   {current&&current.tabs.length>1&&
    <div className="wf-r21b-task-tabs"
@@ -80,92 +82,6 @@ export function WorkflowTabs({
    </div>}
 
  </div>;
-}
-
-function entryKey(entry:Entry){
- return entry.href||entry.tab||entry.label;
-}
-
-export function WorkspaceContext({
- group,activeKey,onTab
-}:{
- group:Group;
- activeKey:string;
- onTab?:(entry:Entry)=>void;
-}){
-
- const cluster=compactClusters(group).find(item=>
-  item.entries.some(entry=>entryKey(entry)===activeKey)
- );
-
- if(!cluster||cluster.entries.length<2)return null;
-
- return <nav
-  className="wf-r21b-context"
-  aria-label={cluster.label+' workspace tasks'}
- >
-
-  <div className="wf-r21b-context-label">
-   {cluster.label}
-  </div>
-
-  <div className="wf-r21b-context-links">
-
-   {cluster.entries.map(entry=>{
-
-    const active=entryKey(entry)===activeKey;
-
-    if(entry.href||!onTab){
-     return <Link
-      key={entryKey(entry)}
-      href={entry.href||workspaceHref(entry.tab||'Overview')}
-      prefetch={false}
-      aria-current={active?'page':undefined}
-      className={active?'active':''}
-     >{entry.label}</Link>;
-    }
-
-    return <button
-     key={entryKey(entry)}
-     type="button"
-     aria-current={active?'page':undefined}
-     className={active?'active':''}
-     onClick={()=>onTab(entry)}
-    >{entry.label}</button>;
-
-   })}
-
-  </div>
-
- </nav>;
-}
-
-// Context comes exclusively from the already verified navigation
-// groups. No separate authentication or capability request is made.
-
-export function PortalWorkspaceContext({
- groups,activeKey
-}:{
- groups:Group[];
- activeKey:string;
-}){
-
- const [host,setHost]=useState<HTMLElement|null>(null);
-
- useEffect(()=>{
-  setHost(document.getElementById('wf-r21b-context-slot'));
- },[activeKey]);
-
- const group=groups.find(item=>
-  item.entries.some(entry=>entry.href===activeKey)
- );
-
- if(!host||!group)return null;
-
- return createPortal(
-  <WorkspaceContext group={group} activeKey={activeKey}/>,
-  host
- );
 }
 
 // Defer configuration reads until opening the action; keep drafts mounted afterwards.

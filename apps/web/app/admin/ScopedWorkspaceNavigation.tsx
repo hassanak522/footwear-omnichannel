@@ -1,14 +1,8 @@
 'use client';
 
 import {useCallback,useEffect,useMemo,useState} from 'react';
-import Link from 'next/link';
-import {PortalWorkspaceContext} from './WorkflowNavigation';
-
-import {
- GROUPS,
- Icon,
- workspaceHref
-} from './EnterpriseNavigationModel';
+import PortalMenu from './PortalMenu';
+import {GROUPS,Icon} from './EnterpriseNavigationModel';
 
 import type {
  Group,
@@ -553,7 +547,7 @@ export function ScopedPortalSidebar({
   aria-label="Authorized workspaces"
   aria-busy={scoped.pending}
  >
-  {!scoped.pending&&<PortalWorkspaceContext groups={scoped.groups} activeKey={pathname}/>}
+
 
   <div className="wf-u5-brand">
 
@@ -612,39 +606,8 @@ export function ScopedPortalSidebar({
     Refresh access
    </button>
 
-   {scoped.groups.map(group=>
-    <div
-     key={group.id}
-     data-wf-u4-group={group.id}
-     className="wf-u4-group"
-    >
-
-     <div className="wf-u4-group-heading">
-      <Icon name={group.icon}/>
-      <strong>{group.title}</strong>
-     </div>
-
-     {group.entries.map(entry=>{
-
-      const href=entry.href||
-       workspaceHref(entry.tab||'');
-
-      const active=entry.href===pathname;
-
-      return <Link
-       key={href}
-       href={href}
-       prefetch={false}
-       className={'wf-u4-link'+(active?' active':'')}
-       aria-current={active?'page':undefined}
-      >
-       {entry.label}
-      </Link>;
-
-     })}
-
-    </div>
-   )}
+   <PortalMenu key={pathname} groups={scoped.groups} pathname={pathname}
+    staff close={()=>setOpen(false)}/>
 
    <button
     type="button"

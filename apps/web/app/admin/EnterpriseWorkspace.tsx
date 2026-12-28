@@ -19,7 +19,7 @@ import {
 import type {Entry} from './EnterpriseNavigationModel';
 import {useScopedNavigation} from './ScopedWorkspaceNavigation';
 import CompactWorkspaceNavigation from './CompactWorkspaceNavigation';
-import {WorkspaceContext} from './WorkflowNavigation';
+import './workflow-consolidation.css';
 import './enterprise-workspace.css';
 import {LoadingState} from './EnterpriseDesign';
 import {RecordDrawer} from './EnterpriseProductivity';
@@ -751,40 +751,8 @@ export default function EnterpriseWorkspace({
       {open&&!collapsed&&
        <div className="wf-submenu">
 
-        {isHQ?<CompactWorkspaceNavigation
-         group={group} activeKey={tab} onTab={navigate}
-         onHref={()=>setMobileOpen(false)}
-        />:group.entries.map(entry=>
-
-         entry.href?
-
-          <Link
-           key={entry.href}
-           href={entry.href}
-           prefetch={false}
-           className="wf-submenu-entry"
-           onClick={()=>setMobileOpen(false)}
-          >
-           {entry.label}
-          </Link>
-
-         :
-
-          <button
-           type="button"
-           key={entry.tab}
-           aria-current={entry.tab===tab?'page':undefined}
-           className={
-            'wf-submenu-entry'+
-            (entry.tab===tab?' wf-selected':'')
-           }
-           onClick={()=>navigate(entry)}
-          >
-           {entry.label}
-          </button>
-
-        )}
-
+        <CompactWorkspaceNavigation group={group} activeKey={tab}
+         onTab={navigate} onHref={()=>setMobileOpen(false)}/>
        </div>
       }
 
@@ -1173,30 +1141,15 @@ export default function EnterpriseWorkspace({
      />
     }
 
-    <div className="wf-breadcrumbs" aria-label="Breadcrumb">
-
-     <span>Workspace</span>
-
-     <Icon name="chevron"/>
-
-     <span>{activeGroup?.title||workspace}</span>
-
-     {activeEntry&&
-      <>
-       <Icon name="chevron"/>
-       <strong>{activeEntry.label}</strong>
-      </>
-     }
-
-    </div>
-
     <div className="wf-page-heading">
 
      <div>
 
+      {activeGroup&&activeGroup.title!==(activeEntry?.label||workspace)&&
+       <div className="ux3-area">{activeGroup.title}</div>}
       <h1>{activeEntry?.label||workspace}</h1>
 
-      {!isHQ&&<p>{workspace}</p>}
+      {!isHQ&&activeEntry&&workspace!==activeEntry.label&&workspace!==activeGroup?.title&&<p>{workspace}</p>}
 
      </div>
 
@@ -1255,8 +1208,6 @@ export default function EnterpriseWorkspace({
     :
 
      <div className="wf-module-content">
-      {activeGroup&&(isHQ||!scoped.pending)&&<WorkspaceContext group={activeGroup} activeKey={tab} onTab={navigate}/>}
-
       {busy&&
        <div className="wf-refresh-progress" role="status">
         <span className="wf-spinner" aria-hidden="true"/>

@@ -2,15 +2,9 @@
 'use client';
 
 import {useEffect,useState} from 'react';
-import CompactWorkspaceNavigation from './admin/CompactWorkspaceNavigation';
-import {PortalWorkspaceContext} from './admin/WorkflowNavigation';
-
-import {
- HQ_GROUPS as groups,
- Icon,
- routeGroup
-} from './admin/EnterpriseNavigationModel';
-
+import PortalMenu from './admin/PortalMenu';
+import {HQ_GROUPS as groups,Icon} from './admin/EnterpriseNavigationModel';
+import './admin/workflow-consolidation.css';
 import './admin/enterprise-workspace.css';
 import {ScopedPortalSidebar} from './admin/ScopedWorkspaceNavigation';
 
@@ -23,20 +17,12 @@ export default function EnterprisePortalNavigation({
  const [roles,setRoles]=useState<string[]>([]);
  const [open,setOpen]=useState(false);
  const [verifiedPath,setVerifiedPath]=useState('');
- const [expanded,setExpanded]=useState<string[]>([]);
  const [signingOut,setSigningOut]=useState(false);
  const [signOutError,setSignOutError]=useState('');
 
  useEffect(()=>{
   setOpen(false);
 
-  const group=routeGroup(pathname);
-
-  if(group){
-   setExpanded(previous=>
-    [group.id]
-   );
-  }
  },[pathname]);
 
  useEffect(()=>{
@@ -220,14 +206,14 @@ export default function EnterprisePortalNavigation({
 
  }
 
- const currentGroup=routeGroup(pathname);
+
 
  return (
   <aside
    className="wf-portal-navigation wf-u-sidebar wf-shell"
    aria-label="Primary navigation"
   >
-   <PortalWorkspaceContext groups={groups} activeKey={pathname}/>
+
 
    <div className="wf-brand">
     <div className="wf-brand-mark">W</div>
@@ -260,56 +246,7 @@ export default function EnterprisePortalNavigation({
     aria-label="Enterprise workspace navigation"
    >
 
-    {groups.map(group=>{
-
-     const expandedGroup=expanded.includes(group.id);
-     const active=currentGroup?.id===group.id;
-
-     return <div
-      className="wf-nav-group"
-      key={group.id}
-     >
-
-      <button
-       type="button"
-       className={
-        'wf-group-button'+(active?' wf-active':'')
-       }
-       aria-expanded={expandedGroup}
-       onClick={()=>setExpanded(previous=>
-        previous.includes(group.id)
-         ?previous.filter(id=>id!==group.id)
-         :[group.id]
-       )}
-      >
-
-       <Icon name={group.icon}/>
-
-       <span className="wf-group-label">
-        {group.title}
-       </span>
-
-       <span className={
-        'wf-group-arrow'+
-        (expandedGroup?' wf-open':'')
-       }>
-        <Icon name="chevron"/>
-       </span>
-
-      </button>
-
-      {expandedGroup&&
-       <div className="wf-submenu">
-
-        <CompactWorkspaceNavigation group={group} activeKey={pathname}
-         onHref={()=>setOpen(false)}/>
-
-       </div>
-      }
-
-     </div>;
-
-    })}
+    <PortalMenu key={pathname} groups={groups} pathname={pathname} close={()=>setOpen(false)}/>
 
     <button
      type="button"

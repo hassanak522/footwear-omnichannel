@@ -2,6 +2,7 @@
 'use client';
 
 import {useEffect,useState} from 'react';
+import './workspace-menu.css';
 import Link from 'next/link';
 import type {Entry,Group} from './EnterpriseNavigationModel';
 import {Icon,workspaceHref} from './EnterpriseNavigationModel';
@@ -33,7 +34,7 @@ const spec:Record<string,Cluster[]>={
    'Stock movements','Aging inventory'
   ]},
   {label:'Stock requests',keys:['Stock requests']},
-  {label:'Stock transfers',keys:[
+  {label:'Transfers & dispatch',keys:[
    'Transfers','Dispatch & receiving','Transfer exceptions'
   ]},
   {label:'Stock control',keys:[
@@ -145,6 +146,7 @@ export function compactClusters(group:Group){
  // Preserve every permitted destination, including future additions.
  for(const entry of group.entries){
   if(!assigned.has(key(entry))){
+   assigned.add(key(entry));
    result.push({label:entry.label,entries:[entry]});
   }
  }
@@ -153,30 +155,26 @@ export function compactClusters(group:Group){
 }
 
 export default function CompactWorkspaceNavigation({
- group,activeKey,onTab,onHref
+ group,activeKey,onTab,onHref,staff=false,flat=false
 }:{
  group:Group;
  activeKey:string;
  onTab?:(entry:Entry)=>void;
  onHref?:()=>void;
+ staff?:boolean;
+ flat?:boolean;
 }){
  const clusters=compactClusters(group);
  const current=clusters.find(cluster=>
   cluster.entries.some(entry=>key(entry)===activeKey)
  );
 
- const currentSecondary=
-  current&&key(current.entries[0])!==activeKey
-   ?current.label:'';
-
- const [expanded,setExpanded]=useState('');
-
- useEffect(()=>{
-  setExpanded(currentSecondary||'');
- },[activeKey,currentSecondary]);
+ const activeCluster=current?key(current.entries[0]):'';
+ const [expanded,setExpanded]=useState(activeCluster);
+ useEffect(()=>setExpanded(activeCluster),[activeKey,activeCluster]);
 
  function render(entry:Entry,label:string,selected:boolean){
-  const className='wf-submenu-entry'+
+  const className=staff?'wf-u4-link'+(selected?' active':''):'wf-submenu-entry'+
    (selected?' wf-selected':'');
 
   if(entry.href||!onTab){
@@ -201,38 +199,22 @@ export default function CompactWorkspaceNavigation({
   >{label}</button>;
  }
 
+ const item=(entry:Entry)=>render(entry,entry.label,key(entry)===activeKey);
  return <div className="wf-r21-clusters">
   {clusters.map(cluster=>{
-   const [primary,...related]=cluster.entries;
-   const open=expanded===cluster.label;
-
-   const active=cluster.entries.some(
-    entry=>key(entry)===activeKey
-   );
-
-   return <div className="wf-r21-cluster" key={key(primary)}>
-    <div className="wf-r21-cluster-row">
-
-     {render(primary,cluster.label,active)}
-
-     {!!related.length&&<button
-      type="button"
-      className={'wf-r21-more'+(open?' wf-r21-more-open':'')}
-      aria-label={(open?'Hide ':'Show ')+cluster.label+' tools'}
-      title={(open?'Hide ':'Show ')+cluster.label+' tools'}
-      aria-expanded={open}
-      onClick={()=>setExpanded(open?'':cluster.label)}
-     ><Icon name="chevron"/></button>}
-
-    </div>
-
-    {open&&!!related.length&&<div className="wf-r21-related">
-     {render(primary,primary.label,key(primary)===activeKey)}
-     {related.map(entry=>
-      render(entry,entry.label,key(entry)===activeKey)
-     )}
-    </div>}
-
+   const primary=cluster.entries[0];
+   const id=key(primary);
+   if(flat||group.entries.length<=6||cluster.entries.length===1){
+    return cluster.entries.map(item);
+   }
+   const open=expanded===id;
+   return <div className="wf-r21-cluster" key={id}>
+    <button type="button" className="ux3-toggle"
+     data-active={activeCluster===id}
+     aria-expanded={open} onClick={()=>setExpanded(open?'':id)}>
+     <span>{cluster.label}</span><Icon name="chevron"/>
+    </button>
+    {open&&<div className="wf-r21-related">{cluster.entries.map(item)}</div>}
    </div>;
   })}
  </div>;

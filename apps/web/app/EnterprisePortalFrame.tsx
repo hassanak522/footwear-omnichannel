@@ -189,45 +189,15 @@ export default function EnterprisePortalFrame({
 
    </div>
 
-   <div className="wf-portal-area">
-    {businessArea}
-   </div>
-
-
-   <div className="wf-portal-actions">
-    <span className="wf-portal-current">
-     {pageTitle}
-    </span>
-   </div>
-
+   {isLogin?<>
+    <div className="wf-portal-area">{businessArea}</div>
+    <div className="wf-portal-actions"><span className="wf-portal-current">{pageTitle}</span></div>
+   </>:<nav className="ux3-path" aria-label="Workspace breadcrumb">
+    <Link href="/admin" prefetch={false}>Workspace</Link>
+    {pageTitle!==businessArea&&<span>{businessArea}</span>}
+    <strong aria-current="page">{pageTitle}</strong>
+   </nav>}
   </div>
-
-  {!isLogin&&
-   <nav
-    className="wf-portal-breadcrumbs"
-    aria-label="Workspace breadcrumb"
-   >
-
-    <Link
-     href="/admin"
-     prefetch={false}
-    >
-     Workspace
-    </Link>
-
-    <span aria-hidden="true">/</span>
-
-    <span>{businessArea}</span>
-
-    {pageTitle!==businessArea&&
-     <>
-      <span aria-hidden="true">/</span>
-      <strong aria-current="page">{pageTitle}</strong>
-     </>
-    }
-
-   </nav>
-  }
 
   <div className="wf-portal-layout">
 
@@ -241,7 +211,6 @@ export default function EnterprisePortalFrame({
    <div className="wf-portal-content"
     id="wf30f-portal-content"
     tabIndex={-1}>
-    {!isLogin&&<div id="wf-r21b-context-slot"/>}
     {children}
    </div>
 
