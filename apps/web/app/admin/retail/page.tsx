@@ -1,5 +1,6 @@
 'use client';
 
+import {RecordWorkspace,RegisterPages} from '../RecordWorkspace';
 import {useEffect,useState} from 'react';
 type Row=Record<string,any>;
 const API='/api/v1';
@@ -55,6 +56,17 @@ export default function RetailOperations(){
  const [saleId,setSaleId]=useState(''),[variantId,setVariantId]=useState(''),[quantity,setQuantity]=useState('1');
  const [reason,setReason]=useState(''),[quarantine,setQuarantine]=useState(false);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const [view,setView]=useState('Sales');
+ const [salesPage,setSalesPage]=useState(0);
+ const [returnsPage,setReturnsPage]=useState(0);
+ const [recorded,setRecorded]=useState('');
+ function clearReturn(){
+  setSaleId('');setVariantId('');setQuantity('1');setReason('');setQuarantine(false);
+ }
+ function closeReturn(){
+  if((reason||variantId||quantity!=='1'||quarantine)&&!window.confirm('Discard this unfinished return?'))return;
+  clearReturn();setMessage('');
+ }
  async function req(path:string,method='GET',body?:unknown,t=token){
   const r=await fetch(API+path,{method,credentials:'same-origin',headers:{'Content-Type':'application/json',},body:body?JSON.stringify(body):undefined});
   const data=await r.json().catch(()=>({}));
@@ -86,6 +98,7 @@ export default function RetailOperations(){
  async function load(loc=location){if(!loc)return;setBusy(true);try{
   const q='?locationId='+encodeURIComponent(loc);
   const [s,r,d]=await Promise.all([req('/retail-ops/sales'+q),req('/retail-ops/returns'+q),req('/retail-ops/daily-summary'+q+'&date='+date)]);
+  setSalesPage(0);setReturnsPage(0);
   setSales(s);setReturns(r);setSummary(d);setMessage('Refreshed');
  }catch(e){setMessage(String(e))}finally{setBusy(false)}}
  const wf30dSales=sales.filter(s=>
@@ -126,7 +139,8 @@ export default function RetailOperations(){
   setBusy(true);try{
    const key=crypto.randomUUID();
    await req('/pos/returns','POST',{saleId,reason,idempotencyKey:key,lines:[{variantId,quantity:Number(quantity),quarantined:quarantine}]});
-   setMessage('Return recorded. Process the monetary refund separately and retain proof.');
+   setRecorded('Return recorded for '+(selected.localSaleId||selected.id)+'. Process the monetary refund separately and retain proof.');
+   setSales([]);setReturns([]);setSummary(null);setSalesPage(0);setReturnsPage(0);clearReturn();setView('Approved returns');setMessage('');
    await load();
   }catch(e){setMessage(String(e))}finally{setBusy(false)}
  }
@@ -159,10 +173,6 @@ export default function RetailOperations(){
      Sales and Merchandise Returns
     </h1>
 
-    <p style={{color:"#64748b"}}>
-     Review sales, approve merchandise returns
-     and monitor daily branch reconciliation.
-    </p>
    </header>
 
    {!token?(
@@ -179,8 +189,6 @@ export default function RetailOperations(){
    ):(
     <>
      <section data-wf-u2-panel="true" style={panel}>
-      <div className="wf30d-heading"><span>Reporting scope</span><h2>Branch and Reporting Date</h2></div>
-
       <div style={{
        display:"flex",
        flexWrap:"wrap",
@@ -191,8 +199,9 @@ export default function RetailOperations(){
         <strong>Branch</strong>
         <select
          style={control}
-         value={location}
+         value={location} disabled={busy}
          onChange={e=>{
+          setReceiptSearch('');setRecorded('');setMessage('');
           setLocation(e.target.value);
           setSales([]);
           setReturns([]);
@@ -214,8 +223,8 @@ export default function RetailOperations(){
         <input
          style={control}
          type="date"
-         value={date}
-         onChange={e=>setDate(e.target.value)}
+         value={date} disabled={busy}
+         onChange={e=>{setDate(e.target.value);setSummary(null);setMessage('')}}
         />
        </label>
 
@@ -227,9 +236,17 @@ export default function RetailOperations(){
         {busy?"Loading…":"Load Branch Records"}
        </button>
       </div>
+      <small>The reporting date applies only to daily reconciliation.</small>
      </section>
-
-     {summary&&(
+     {recorded&&<p role="status" style={{...panel,background:'#fffbeb'}}>{recorded}</p>}
+     {!saleId&&message&&<p role="status">{message}</p>}
+     <div role="group" aria-label="Branch records" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>
+      {['Sales','Approved returns','Daily reconciliation'].map(name=>
+       <button type="button" key={name} aria-pressed={view===name}
+        style={view===name?primary:control} onClick={()=>setView(name)}>{name}</button>)}
+     </div>
+     {view==='Daily reconciliation'&&!summary&&!busy&&<p>Load branch records for the selected date.</p>}
+     {view==='Daily reconciliation'&&summary&&(
       <section data-wf-u2-panel="true" style={panel}>
        <div className="wf30d-heading"><span>Daily controls</span><h2>Daily Reconciliation</h2></div>
 
@@ -288,7 +305,7 @@ export default function RetailOperations(){
        )}
       </section>
      )}
-
+     {view==='Sales'&&(
      <section data-wf-u2-panel="true" style={panel}>
       <div className="wf30d-toolbar">
         <div className="wf30d-heading">
@@ -306,12 +323,12 @@ export default function RetailOperations(){
          aria-label="Search loaded sales by receipt or status"
          placeholder="Search receipt number, sale ID or status"
          value={receiptSearch}
-         onChange={e=>setReceiptSearch(e.target.value)}
+         onChange={e=>{setReceiptSearch(e.target.value);setSalesPage(0)}}
         />
         {receiptSearch&&
          <button type="button"
           className="secondary"
-          onClick={()=>setReceiptSearch('')}>
+          onClick={()=>{setReceiptSearch('');setSalesPage(0)}}>
           Clear
          </button>}
        </div>
@@ -321,10 +338,7 @@ export default function RetailOperations(){
          No matching receipt in the loaded sales.
         </div>}
 
-      <p style={{color:"#64748b"}}>
-       Latest 100 sales returned by the
-       selected branch's sales API.
-      </p>
+      <p className="muted">Up to 100 recent sales. Select Return on an eligible receipt to review merchandise.</p>
 
       <div data-wf-u2-tablewrap="true" style={{overflowX:"auto"}}>
        <table data-wf-u2-table="true" style={{
@@ -339,7 +353,7 @@ export default function RetailOperations(){
            "Date",
            "Status",
            "Total",
-           "Remaining Units"
+           "Remaining Units","Action"
           ].map(label=>(
            <th key={label} style={{
             padding:12,
@@ -352,7 +366,7 @@ export default function RetailOperations(){
         </thead>
 
         <tbody>
-         {wf30dSales.map(s=>(
+         {wf30dSales.slice(salesPage*20,salesPage*20+20).map(s=>(
           <tr key={s.id}>
            <td style={{padding:12}}>
             {s.localSaleId||shortId(s.id)}
@@ -381,6 +395,12 @@ export default function RetailOperations(){
              0
             )}
            </td>
+           <td style={{padding:12}}>
+            {s.status==='ACCEPTED'&&(s.lines||[]).some((l:Row)=>l.quantity>l.returnedQty)
+             ?<button type="button" style={primary} disabled={busy} onClick={()=>{
+               setMessage('');setSaleId(s.id);
+              }}>Return</button>:'—'}
+           </td>
           </tr>
          ))}
         </tbody>
@@ -392,14 +412,11 @@ export default function RetailOperations(){
         No sales loaded for this branch.
        </p>
       )}
-     </section>
-
-     <details className="wf-r21b-action"><summary>Approve merchandise return</summary>
-<section data-wf-u2-panel="true" style={panel}>
-      <h2 style={{color:"#104c72"}}>
-       Approve Merchandise Return
-      </h2>
-
+      <RegisterPages page={salesPage} count={wf30dSales.length} size={20} onPage={setSalesPage}/>
+     </section>)}
+     {selected&&<RecordWorkspace title="Approve merchandise return"
+      subtitle={String(selected.localSaleId||selected.id)+' · '+money(selected.total)}
+      busy={busy} onBack={closeReturn} feedback={message?<p role="alert">{message}</p>:null}>
       <p style={{
        background:"#fffbeb",
        color:"#92400e",
@@ -418,34 +435,6 @@ export default function RetailOperations(){
        gap:16,
        marginBottom:16
       }}>
-       <label style={{display:"grid",gap:6}}>
-        <strong>Accepted Sale</strong>
-        <select
-         style={control}
-         value={saleId}
-         onChange={e=>{
-          setSaleId(e.target.value);
-          setVariantId("");
-         }}
-        >
-         <option value="">
-          Select an accepted sale
-         </option>
-
-         {sales.filter(s=>
-          s.status==="ACCEPTED"&&
-          (s.lines||[]).some(
-           (l:Row)=>l.quantity>l.returnedQty
-          )
-         ).map(s=>(
-          <option key={s.id} value={s.id}>
-           {s.localSaleId||shortId(s.id)}
-           {" — "}
-           {money(s.total)}
-          </option>
-         ))}
-        </select>
-       </label>
 
        <label style={{display:"grid",gap:6}}>
         <strong>Product / SKU</strong>
@@ -542,9 +531,8 @@ export default function RetailOperations(){
       >
        Approve Return and Update Stock
       </button>
-     </section>
-</details>
-
+     </RecordWorkspace>}
+     {view==='Approved returns'&&(
      <section data-wf-u2-panel="true" style={panel}>
       <div className="wf30d-heading"><span>Return register</span><h2>Recent Approved Returns</h2></div>
 
@@ -574,7 +562,7 @@ export default function RetailOperations(){
         </thead>
 
         <tbody>
-         {returns.map(r=>(
+         {returns.slice(returnsPage*20,returnsPage*20+20).map(r=>(
           <tr key={r.id}>
            <td style={{padding:12}}>
             <span title={r.id}>
@@ -610,23 +598,9 @@ export default function RetailOperations(){
         No approved returns loaded.
        </p>
       )}
-     </section>
+      <RegisterPages page={returnsPage} count={returns.length} size={20} onPage={setReturnsPage}/>
+     </section>)}
     </>
-   )}
-
-   {message&&(
-    <p
-     role="status"
-     style={{
-      padding:14,
-      border:"1px solid #dbe3ed",
-      borderRadius:8,
-      background:"#f8fafc",
-      overflowWrap:"anywhere"
-     }}
-    >
-     {message}
-    </p>
    )}
   </main>
  );

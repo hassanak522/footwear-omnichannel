@@ -1,5 +1,6 @@
 'use client';
 
+import {RecordWorkspace} from './RecordWorkspace';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 
 type RequestFn=(path:string,method?:string,body?:unknown)=>Promise<any>;
@@ -65,6 +66,9 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
  const [attempt,setAttempt]=useState<Attempt|null>(null);
  const [storageKey,setStorageKey]=useState('');
  const [task,setTask]=useState<'CREATE'|'REVIEW'|'HISTORY'>('CREATE');
+ const [packing,setPacking]=useState('Individual units');
+ const [incoming,setIncoming]=useState(false);
+ const [detail,setDetail]=useState('');
  const map=useMemo(()=>new Map((context?.variants||[]).map(v=>[v.id,v])),[context]);
  const visible=useMemo(()=>{
   const q=search.trim().toLowerCase();
@@ -131,7 +135,7 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
   window.addEventListener('focus',update);
   return()=>{window.clearInterval(timer);window.removeEventListener('focus',update);};
  },[locationId,online,task,offset]);
- function clearDraft(){setLoose([]);setGroups([]);setVariant('');setQty(1);setSearch('');setCustomLines([]);setCustomProduct('');setCustomVariant('');setCustomQty(1);setCustomPacks(1);setCustomName('');setTemplateId('');setPacks(1);}
+ function clearDraft(){setPacking('Individual units');setLoose([]);setGroups([]);setVariant('');setQty(1);setSearch('');setCustomLines([]);setCustomProduct('');setCustomVariant('');setCustomQty(1);setCustomPacks(1);setCustomName('');setTemplateId('');setPacks(1);}
  function addLoose(){
   if(!map.has(variant)||!visible.some(v=>v.id===variant)||!positive(qty)){setError('Select a valid SKU and whole-unit quantity.');return;}
   const old=loose.find(l=>l.variantId===variant);
@@ -252,29 +256,30 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
        <label>Supply location<select value={source} onChange={e=>setSource(e.target.value)}><option value="">Select warehouse or branch</option>{context.sources.map(s=><option key={s.id} value={s.id}>{s.name} ({s.type})</option>)}</select></label>
        <label>Stock category<select value={channel} onChange={e=>{if((groups.length||loose.length||customLines.length)&&!window.confirm('Clear the current composition?'))return;setChannel(e.target.value as typeof channel);clearDraft();}}><option value="RETAIL">Retail merchandise</option><option value="NON_TRADE">Operational supplies / equipment</option></select></label>
       </div>
+      {channel==='RETAIL'&&<div style={flex} role="group" aria-label="Add stock by">
+       {['Individual units','Predefined carton','Custom carton'].map(name=>
+        <button type="button" key={name} aria-pressed={packing===name}
+         className={packing===name?'':'secondary'} onClick={()=>setPacking(name)}>{name}</button>)}
+      </div>}
+      {customLines.length>0&&packing!=='Custom carton'&&<p role="alert">Finish or clear the custom carton before submitting.</p>}
+      {(channel!=='RETAIL'||packing==='Individual units')&&<>
       <label>Find SKU or scan barcode<input value={search} placeholder="SKU, barcode, product, size or color" onChange={e=>{setSearch(e.target.value);const m=context.variants.find(v=>(channel==='RETAIL'?['FOOTWEAR','ACCESSORY']:['PACKAGING','CONSUMABLE','FIXED_ASSET']).includes(v.itemClass)&&(v.barcode===e.target.value||v.sku===e.target.value));setVariant(m?.id||'');}}/></label>
       <div style={flex}><label style={{flex:1,minWidth:180}}>SKU<select value={variant} onChange={e=>setVariant(e.target.value)}><option value="">Choose SKU ({visible.length} matches)</option>{(variant&&!visible.slice(0,150).some(v=>v.id===variant)&&map.get(variant)?[map.get(variant)!,...visible.slice(0,150)]:visible.slice(0,150)).map(v=><option value={v.id} key={v.id}>{caption(v)}</option>)}</select></label>
        <label>Units<input type="number" min={1} max={1000000} step={1} value={qty||''} onChange={e=>setQty(Number(e.target.value))}/></label><button type="button" onClick={addLoose}>Add individual units</button></div>
       {visible.length>150&&<small>Showing first 150 matches; narrow the search.</small>}
-      {channel==='RETAIL'&&<details style={box}><summary className="wf30d-carton-toggle">
-     Predefined and custom cartons
-    </summary>
-       <div className="wf30d-heading">
-     <span>Saved assortments</span>
-     <h3>Predefined carton</h3>
-    </div>
+      </>}
+      {channel==='RETAIL'&&packing==='Predefined carton'&&<>
        <div style={flex}><label>Template<select value={templateId} onChange={e=>setTemplateId(e.target.value)}><option value="">Choose carton template</option>{context.templates.map(t=><option key={t.id} value={t.id}>{t.code} · {t.name} · {t.lines.reduce((n,l)=>n+l.quantity,0)} units · v{t.version}</option>)}</select></label>
         <label>Carton count<input type="number" min={1} max={100000} value={packs||''} onChange={e=>setPacks(Number(e.target.value))}/></label><button type="button" onClick={addTemplate}>Add predefined cartons</button></div>
-       <div className="wf30d-heading">
-     <span>Size and color selection</span>
-     <h3>Custom carton</h3>
-    </div><p>Choose a product and define its size/color composition.</p>
+      </>}
+      {channel==='RETAIL'&&packing==='Custom carton'&&<>
+       <p>Choose a product and define its size and color composition.</p>
        <div style={flex}><label>Product<select value={customProduct} onChange={e=>{if(customLines.length&&!window.confirm('Clear the unfinished carton composition?'))return;setCustomProduct(e.target.value);setCustomLines([]);setCustomVariant('');}}><option value="">Choose product</option>{products.map(([id,title])=><option key={id} value={id}>{title}</option>)}</select></label><label>Carton name<input maxLength={160} value={customName} onChange={e=>setCustomName(e.target.value)}/></label>
         <label>Size / color<select value={customVariant} onChange={e=>setCustomVariant(e.target.value)}><option value="">Choose size / color</option>{context.variants.filter(v=>v.productId===customProduct).map(v=><option key={v.id} value={v.id}>{v.sku} · {v.size} / {v.color}</option>)}</select></label><label>Units per carton<input type="number" min={1} max={10000} value={customQty||''} onChange={e=>setCustomQty(Number(e.target.value))}/></label><button type="button" onClick={addCustomLine}>Add composition line</button></div>
        {customLines.map(l=><div key={l.variantId} style={flex}><span>{caption(map.get(l.variantId))} × {l.quantityPerCarton}</span><button type="button" className="secondary" onClick={()=>setCustomLines(customLines.filter(x=>x.variantId!==l.variantId))}>Remove</button></div>)}
        <p>{qtyText(customLines,'quantityPerCarton')} units per custom carton</p>
        <div style={flex}><label>Carton count<input type="number" min={1} max={100000} value={customPacks||''} onChange={e=>setCustomPacks(Number(e.target.value))}/></label><button type="button" onClick={addCustom}>Add custom cartons</button></div>
-      </details>}
+      </>}
       {!!groups.length&&<div><h3>Cartons</h3>{groups.map((g,i)=><div key={i} style={box}><strong>{g.name} · {g.packQuantity} cartons</strong><p>{qtyText(g.lines,'quantityPerCarton')} units per carton</p>{g.lines.map(l=><div key={l.variantId}>{caption(map.get(l.variantId))} × {l.quantityPerCarton}</div>)}<button className="secondary" onClick={()=>setGroups(groups.filter((_,j)=>j!==i))}>Remove carton group</button></div>)}</div>}
       {!!loose.length&&<div><h3>Individual units</h3>{loose.map(l=><div key={l.variantId} style={flex}><span>{caption(map.get(l.variantId))} × {l.quantity}</span><button className="secondary" onClick={()=>setLoose(loose.filter(x=>x.variantId!==l.variantId))}>Remove</button></div>)}</div>}
       <label>Request note (optional)<textarea value={note} maxLength={500} onChange={e=>setNote(e.target.value)}/></label>
@@ -302,7 +307,7 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
        <strong>{total}</strong>
       </div>
      </div>
-     <div style={scroll}><table><thead><tr><th>SKU</th><th>Requested units</th></tr></thead><tbody>{expanded.map(l=><tr key={l.variantId}><td>{caption(map.get(l.variantId))}</td><td>{l.quantity}</td></tr>)}</tbody></table></div>
+     <div style={{...scroll,maxHeight:280,overflowY:'auto'}}><table><thead><tr><th>SKU</th><th>Requested units</th></tr></thead><tbody>{expanded.map(l=><tr key={l.variantId}><td>{caption(map.get(l.variantId))}</td><td>{l.quantity}</td></tr>)}</tbody></table></div>
      {attempt&&<p>Attempt reference: {attempt.requestId}. Original request payload saved on this device. Retry uses the original reference and quantities.</p>}
      <div style={flex}><button disabled={busy||!online||(!attempt&&(!valid||customLines.length>0||!source||(!context.canReview&&(!deviceId||!shiftId))))} onClick={()=>void submit()}>{attempt?'Retry same request':context.canReview?'Submit stock request':'Send to branch manager'}</button>
       {attempt&&<button className="secondary" disabled={busy} onClick={()=>{if(window.confirm('Only abandon this attempt after confirming it was not recorded in history. Abandon?')){
@@ -330,6 +335,14 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
     {!pending.length&&<p>No pending drafts on this page.</p>}
     {pending.map(d=><article key={d.request.requestId} style={box}><strong>{sourceLabel(d.request.transfer.sourceId)} · {d.request.transfer.stockChannel==='NON_TRADE'?'Operational':'Merchandise'}</strong>
      <p>{d.request.requestedBy} · {new Date(d.createdAt).toLocaleString()} · {d.request.note||'No note'}</p>
+     <button type="button" disabled={busy} onClick={()=>{setReviewId(d.request.requestId);setReason('');setError('')}}>Review {qtyText(d.items,'quantity')} units</button>
+     {reviewId===d.request.requestId&&<RecordWorkspace title="Review stock request"
+      subtitle={sourceLabel(d.request.transfer.sourceId)+' · '+d.request.requestedBy}
+      busy={busy} onBack={()=>{
+       if(reason&&!window.confirm('Discard the decision reason?'))return;
+       setReviewId('');setReason('');
+      }} feedback={<>{!online&&<p role="alert">Reconnect before deciding.</p>}{error&&<p role="alert">{error}</p>}</>}>
+     <p>{d.request.requestedBy} · {new Date(d.createdAt).toLocaleString()} · {d.request.note||'No note'}</p>
      {d.items.map((i:any)=><div key={i.variantId}>{itemCaption(i.variant,i.variantId)} × {i.quantity}</div>)}
      {d.request.transfer.cartonPlan?.groups?.map((g:any,i:number)=>{
       const t=context.templates.find(t=>t.id===g.assortmentId&&t.version===g.expectedVersion);
@@ -339,22 +352,30 @@ export default function BranchRequestWorkspace({request,locationId,deviceId,shif
        {!lines&&<p>Original template version unavailable. Approval will be blocked; reject and request a refreshed draft.</p>}</div>;
      })}
      {d.request.transfer.cartonPlan?.loose?.map((l:any)=><div key={l.variantId}>Individual units: {itemCaption(d.items.find((x:any)=>x.variantId===l.variantId)?.variant,l.variantId)} × {l.quantity}</div>)}
-     <button className="secondary" disabled={busy} onClick={()=>{setReviewId(d.request.requestId);setReason('');}}>Review</button>
-     {reviewId===d.request.requestId&&<div><label>Decision reason<textarea maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label><div style={flex}><button disabled={busy||!online||reason.trim().length<5} onClick={()=>void decide('APPROVED')}>Approve draft and create transfer request</button><button className="secondary" disabled={busy||!online||reason.trim().length<5} onClick={()=>void decide('REJECTED')}>Reject</button></div></div>}
+     <div><label>Decision reason (at least 5 characters)<textarea maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label><div style={flex}><button disabled={busy||!online||reason.trim().length<5} onClick={()=>void decide('APPROVED')}>Approve draft and create transfer request</button><button className="secondary" disabled={busy||!online||reason.trim().length<5} onClick={()=>void decide('REJECTED')}>Reject</button></div></div>
+     </RecordWorkspace>}
     </article>)}
    </div>}
    {task==='HISTORY'&&<div style={box}>
-    <h3>{context.canReview?'POS request decisions':'My POS requests'}</h3>
+    {context.canReview&&<div style={flex}>
+     <button type="button" aria-pressed={!incoming} className={incoming?'secondary':''} onClick={()=>setIncoming(false)}>POS requests</button>
+     <button type="button" aria-pressed={incoming} className={incoming?'':'secondary'} onClick={()=>setIncoming(true)}>Incoming transfers</button>
+    </div>}
+    {(!context.canReview||!incoming)&&<>
+    {!context.canReview&&<h3>My POS requests</h3>}
     {!history?.drafts.length&&<p>No POS requests on this page.</p>}
-    {history?.drafts.map(d=><details key={d.request.requestId} style={box}><summary>{new Date(d.createdAt).toLocaleDateString()} · {sourceLabel(d.request.transfer.sourceId)} · {qtyText(d.items,'quantity')} units · {d.transfer?.status||d.decision?.decision||'PENDING_REVIEW'}</summary>
-     <p>{d.request.requestId} · {d.request.note||'No note'}</p>{d.items.map((i:any)=><div key={i.variantId}>{itemCaption(i.variant,i.variantId)} × {i.quantity}</div>)}{d.decision&&<p>Decision: {d.decision.decision} · {d.decision.reason}</p>}{d.transfer&&<p>Transfer: {d.transfer.transferNumber}</p>}</details>)}
-    {context.canReview&&<><div className="wf30d-heading">
-     <span>Fulfillment</span>
-     <h3>Incoming transfer register</h3>
-    </div><p>Source approval, dispatch and receipt are managed in Stock transfers.</p>
+    {history?.drafts.map(d=><div key={d.request.requestId} style={box}>
+     <button type="button" className="secondary" onClick={()=>setDetail('request:'+d.request.requestId)}>{new Date(d.createdAt).toLocaleDateString()} · {sourceLabel(d.request.transfer.sourceId)} · {qtyText(d.items,'quantity')} units · {d.transfer?.status||d.decision?.decision||'PENDING_REVIEW'}</button>
+     {detail==='request:'+d.request.requestId&&<RecordWorkspace title="Stock request" busy={false} onBack={()=>setDetail('')}>
+     <p>{d.request.requestId} · {d.request.note||'No note'}</p>{d.items.map((i:any)=><div key={i.variantId}>{itemCaption(i.variant,i.variantId)} × {i.quantity}</div>)}{d.decision&&<p>Decision: {d.decision.decision} · {d.decision.reason}</p>}{d.transfer&&<p>Transfer: {d.transfer.transferNumber}</p>}</RecordWorkspace>}</div>)}
+    </>}
+    {context.canReview&&incoming&&<>
+     <p>Source approval, dispatch and receipt are managed in Stock transfers.</p>
      {!history?.transfers.length&&<p>No incoming transfers on this page.</p>}
-     {history?.transfers.map(t=><details key={t.id} style={box}><summary>{t.transferNumber} · {t.source.name} · {t.status} · {t.stockChannel==='NON_TRADE'?'Operational':'Merchandise'}</summary><p>Requested {qtyText(t.items,'requestedQty')} / received {qtyText(t.items,'receivedQty')} / damaged {qtyText(t.items,'damagedQty')} / shortage {qtyText(t.items,'shortageQty')}</p>
-      {t.items.map((i:any,j:number)=><div key={j}>{itemCaption(i.variant,'')} · {i.requestedQty} requested / {i.receivedQty} received</div>)}</details>)}</>}
+     {history?.transfers.map(t=><div key={t.id} style={box}>
+      <button type="button" className="secondary" onClick={()=>setDetail('transfer:'+t.id)}>{t.transferNumber} · {t.source.name} · {t.status} · {t.stockChannel==='NON_TRADE'?'Operational':'Merchandise'}</button>
+      {detail==='transfer:'+t.id&&<RecordWorkspace title={String(t.transferNumber)} busy={false} onBack={()=>setDetail('')}><p>Requested {qtyText(t.items,'requestedQty')} / received {qtyText(t.items,'receivedQty')} / damaged {qtyText(t.items,'damagedQty')} / shortage {qtyText(t.items,'shortageQty')}</p>
+      {t.items.map((i:any,j:number)=><div key={j}>{itemCaption(i.variant,'')} · {i.requestedQty} requested / {i.receivedQty} received</div>)}</RecordWorkspace>}</div>)}</>}
    </div>}
    {task!=='CREATE'&&<div style={flex}><button className="secondary" disabled={busy||!online||offset===0} onClick={()=>void refresh(Math.max(0,offset-50),false)}>Previous</button><span>Page {offset/50+1}</span><button className="secondary" disabled={busy||!online||!history?.hasMore} onClick={()=>void refresh(offset+50,false)}>Next</button></div>}
   </>}

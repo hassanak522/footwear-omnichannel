@@ -1,5 +1,6 @@
 'use client';
 
+import {RecordWorkspace,RegisterPages} from '../../admin/RecordWorkspace';
 import {useCallback,useEffect,useState} from 'react';
 
 type Action={
@@ -49,6 +50,8 @@ export default function CorrectiveActionsPage(){
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
  const [filter,setFilter]=useState('ALL');
+ const [active,setActive]=useState('');
+ const [index,setIndex]=useState(0);
 
  const load=useCallback(async()=>{
   setLoading(true);
@@ -168,7 +171,7 @@ export default function CorrectiveActionsPage(){
    });
 
    await load();
-   setMessage('Action progress saved.');
+   setActive('');setMessage('Action progress saved.');
   }catch(e){
    setError(e instanceof Error?e.message:'Update failed');
   }finally{
@@ -189,6 +192,8 @@ export default function CorrectiveActionsPage(){
     new Date(r.dueAt).getTime()<Date.now()
    :r.status===filter)
  );
+
+ const page=Math.min(index,Math.max(0,Math.ceil(visible.length/12)-1));
 
  return (
   <main data-wf-u2-page="retail-ops/corrective-actions" className="wf-ui-corrective-actions">
@@ -218,7 +223,7 @@ export default function CorrectiveActionsPage(){
 
    <div className="wf-ui-toolbar">
     <select aria-label="Action status" value={filter}
-     onChange={e=>setFilter(e.target.value)}>
+     onChange={e=>{setIndex(0);setFilter(e.target.value)}}>
      <option value="ALL">All actions</option>
      <option value="OPEN">Open</option>
      <option value="IN_PROGRESS">In progress</option>
@@ -238,9 +243,27 @@ export default function CorrectiveActionsPage(){
     <p>No actions match the selected filter.</p>
    )}
 
-   {visible.map(row=>(
-    <section className="card wf-ui-action-card" key={row.id}>
-     <h2>{row.title}</h2>
+   {!!visible.length&&<div className="card" style={{overflowX:'auto'}}>
+    <table style={{width:'100%',textAlign:'left'}}>
+     <thead><tr><th>Action</th><th>Priority</th><th>Status</th><th>Due</th><th>Details</th></tr></thead>
+     <tbody>{visible.slice(page*12,page*12+12).map(row=>
+      <tr key={row.id}>
+       <td style={{paddingBlock:10}}>{row.title}</td>
+       <td>{row.priority}</td>
+       <td><span className="wf-ui-status" data-status={row.status}>{row.status.replace(/_/g,' ')}</span></td>
+       <td>{new Date(row.dueAt).toLocaleString()}
+        {row.status!=='COMPLETED'&&new Date(row.dueAt).getTime()<Date.now()&&<strong style={{color:'#b91c1c'}}> · Overdue</strong>}
+       </td>
+       <td><button type="button" disabled={loading||busy} onClick={()=>setActive(row.id)}>
+        {row.status==='COMPLETED'?'View evidence':'Review'}
+       </button></td>
+      </tr>)}</tbody>
+    </table>
+    <RegisterPages page={page} count={visible.length} size={12} onPage={setIndex}/>
+   </div>}
+   {rows.filter(row=>row.id===active).map(row=>(
+    <RecordWorkspace key={row.id} compact title={row.title} busy={busy||loading}
+     onBack={()=>setActive('')} feedback={error?<p role="alert">{error}</p>:null}>
      <p>{row.description}</p>
      <p>Priority: <strong>{row.priority}</strong></p>
      <p>
@@ -259,7 +282,7 @@ export default function CorrectiveActionsPage(){
 
      {row.status==='IN_PROGRESS'&&(
       <label>
-       Completion evidence
+       Completion evidence · {(evidence[row.id]||'').trim().length} characters (minimum 30)
        <textarea
         rows={4}
         maxLength={4000}
@@ -283,7 +306,7 @@ export default function CorrectiveActionsPage(){
         {row.status==='OPEN'?'Start work':'Submit completion'}
        </button>
      }
-    </section>
+    </RecordWorkspace>
    ))}
   </main>
  );
