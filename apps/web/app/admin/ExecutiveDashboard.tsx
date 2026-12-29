@@ -1,5 +1,6 @@
 'use client';
 
+import SectionButtons from './FinanceSections';
 import {useEffect,useMemo,useState} from 'react';
 import type {ReactNode} from 'react';
 
@@ -161,23 +162,13 @@ function Tile({
 }
 
 function Section({
- title,description,children,actions,expanded=false
+ title,description,children,actions
 }:{
  title:string;
  description?:string;
  children:ReactNode;
  actions?:ReactNode;
- expanded?:boolean;
 }){
- if(!expanded)return <details style={styles.panel} className="wf-r21-report">
-  <summary>{title}</summary>
-  <div className="wf-r21-report-body">
-   {description&&<p style={styles.muted}>{description}</p>}
-   {actions&&<div style={{marginBottom:12}}>{actions}</div>}
-   {children}
-  </div>
- </details>;
-
  return <section style={styles.panel}>
   <div style={{
    display:'flex',
@@ -414,6 +405,9 @@ export default function ExecutiveDashboard({
  onNavigate?:(tab:string)=>void;
 }){
 
+ const [view,setView]=useState('Overview');
+ const reportNames=['Commercial performance', 'Financial performance', 'Collections, obligations and liquidity', 'Inventory and stock health', 'Stock aging and replenishment', 'Procurement performance', 'Wholesale performance', 'Human resources and payroll', 'Operational control detail', 'Governance and access integrity'];
+ const [reportIndex,setReportIndex]=useState(0);
  const [range,setRange]=useState(initialRange);
  const [draft,setDraft]=useState(initialRange);
  const [revision,setRevision]=useState(0);
@@ -583,7 +577,6 @@ export default function ExecutiveDashboard({
  return <div style={{minWidth:0}}>
 
   <Section
-   expanded
    title="Reporting period"
    actions={<button type="button" className="secondary"
     disabled={busy}
@@ -677,7 +670,10 @@ export default function ExecutiveDashboard({
   </Section>
 
 
-  <Section expanded title="Business at a glance">
+  <SectionButtons label="Dashboard view" options={['Overview','Sales and branches','Detailed reports']}
+   value={view} onChange={setView}/>
+  {view==='Overview'&&<>
+  <Section title="Business at a glance">
    <div className="wf30b-section-heading">
      <div>
       <span className="wf30b-eyebrow">Performance</span>
@@ -781,7 +777,7 @@ export default function ExecutiveDashboard({
 
   </Section>
 
-  <Section expanded
+  <Section
    title="Needs attention"
    actions={jump('Attention','All operational priorities')}
   >
@@ -838,10 +834,11 @@ export default function ExecutiveDashboard({
    </div>
 
   </Section>
-
+  </>}
+  {view==='Sales and branches'&&<>
   <div style={styles.columns}>
 
-   <Section expanded title="Sales trend"
+   <Section title="Sales trend"
     description="Daily results, grouped by month for periods longer than 31 days">
 
     {retail&&wholesale
@@ -855,7 +852,6 @@ export default function ExecutiveDashboard({
    </Section>
 
    <Section
-    expanded
     title="Branch sales performance"
     description="Gross accepted POS sales by location"
    >
@@ -911,11 +907,15 @@ export default function ExecutiveDashboard({
    </Section>
 
   </div>
-
-  <details className="wf-r21-detail-reports" style={styles.panel}>
-   <summary>Detailed business reports</summary>
-   <div className="wf-r21-report-body">
-  <Section
+  </>}
+  {view==='Detailed reports'&&<>
+   <label style={{display:'grid',gap:6,marginBottom:16}}>Business report
+    <select style={{maxWidth:'100%',width:440,padding:10,border:'1px solid #cbd5e1',borderRadius:8}}
+     value={reportIndex} onChange={e=>setReportIndex(Number(e.target.value))}>
+     {reportNames.map((name,index)=><option key={name} value={index}>{name}</option>)}
+    </select>
+   </label>
+   {reportIndex===0&&<Section
    title="Commercial performance"
    description="Recorded sales activity for the selected period"
   >
@@ -958,9 +958,8 @@ export default function ExecutiveDashboard({
     Approved return amounts are not proof of completed refunds.
    </p>
 
-  </Section>
-
-  <Section
+  </Section>}
+   {reportIndex===1&&<Section
    title="Financial performance"
    description="Actual posted journals, using the existing enterprise financial statement engine"
    actions={<LinkTo
@@ -1028,9 +1027,8 @@ export default function ExecutiveDashboard({
 
    </div>
 
-  </Section>
-
-  <Section
+  </Section>}
+   {reportIndex===2&&<Section
    title="Collections, obligations and liquidity"
    description="Current balances; not restricted to the sales reporting period"
    actions={<LinkTo
@@ -1082,9 +1080,8 @@ export default function ExecutiveDashboard({
     physical cash counts or live bank balances.
    </p>
 
-  </Section>
-
-  <Section
+  </Section>}
+   {reportIndex===3&&<Section
    title="Inventory and stock health"
    description="Physical balances and channel-specific sellable stock"
    actions={<div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
@@ -1158,11 +1155,8 @@ export default function ExecutiveDashboard({
     ])}
    />
 
-  </Section>
-
-  <div style={styles.columns}>
-
-   <Section
+  </Section>}
+   {reportIndex===4&&<Section
     title="Stock aging and replenishment"
     description="Current branch inventory indicators"
     actions={jump('Replenishment planner','Open planner')}
@@ -1211,9 +1205,8 @@ export default function ExecutiveDashboard({
 
     {jump('Aging inventory','Detailed aging analysis')}
 
-   </Section>
-
-   <Section
+   </Section>}
+   {reportIndex===5&&<Section
     title="Procurement performance"
     description="Controlled purchasing and supplier commitments"
     actions={<LinkTo
@@ -1266,11 +1259,8 @@ export default function ExecutiveDashboard({
      not an accounts-payable balance.
     </p>
 
-   </Section>
-
-  </div>
-
-  <Section
+   </Section>}
+   {reportIndex===6&&<Section
    title="Wholesale performance"
    description="Wholesale invoicing and recorded packing evidence"
    actions={<LinkTo label="Wholesale workspace" href="/wholesale"/>}
@@ -1310,11 +1300,8 @@ export default function ExecutiveDashboard({
     Earlier invoices are not automatically classified as cartons.
    </p>
 
-  </Section>
-
-  <div style={styles.columns}>
-
-   <Section
+  </Section>}
+   {reportIndex===7&&<Section
     title="Human resources and payroll"
     description="Current employment status and latest authorized payroll"
     actions={<LinkTo label="HR workspace" href="/admin/hr"/>}
@@ -1362,9 +1349,8 @@ export default function ExecutiveDashboard({
 
     <LinkTo label="Payroll workspace" href="/admin/hr/payroll"/>
 
-   </Section>
-
-   <Section
+   </Section>}
+   {reportIndex===8&&<Section
     title="Operational control detail"
     description="Open exceptions and administrative workload"
     actions={jump('Attention','Operational priorities')}
@@ -1404,11 +1390,8 @@ export default function ExecutiveDashboard({
 
     </div>
 
-   </Section>
-
-  </div>
-
-  <Section title="Governance and access integrity">
+   </Section>}
+   {reportIndex===9&&<Section title="Governance and access integrity">
 
    <Table
     headers={['Control','Current records']}
@@ -1454,11 +1437,8 @@ export default function ExecutiveDashboard({
     Related exception counts can overlap.
    </p>
 
-  </Section>
-
-   </div>
-  </details>
-
+  </Section>}
+  </>}
   <p style={{...styles.muted,textAlign:'center'}}>
    Read-only enterprise overview. Source sections are reconciled
    independently and may have different observation times.

@@ -1,5 +1,6 @@
 'use client';
 
+import {RegisterPages,RecordWorkspace} from './RecordWorkspace';
 import {useEffect,useMemo,useState} from 'react';
 
 type Staff = {
@@ -81,6 +82,10 @@ export default function StaffManagement(){
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [success,setSuccess]=useState('');
+ const [task,setTask]=useState('');
+ const [pageIndex,setPageIndex]=useState(0);
+ const [original,setOriginal]=useState(emptyForm);
+ const resetUser=users.find(u=>u.id===resetId);
 
  async function load(){
   const [staff,places]=await Promise.all([
@@ -141,25 +146,32 @@ export default function StaffManagement(){
   );
  }),[users,search,roleFilter,statusFilter,locationFilter]);
 
+ const page=Math.min(pageIndex,Math.max(0,Math.ceil(filtered.length/15)-1));
+ function closeEditor(){
+  if(JSON.stringify(original)!==JSON.stringify(form)&&!window.confirm('Discard unsaved staff changes?'))return;
+  setError('');cancel();
+ }
  function update(key:string,value:string){
   setForm(previous=>({...previous,[key]:value}));
  }
 
  function edit(user:Staff){
   setEditing(user.id);
-  setForm({
+  const initial={
    name:user.name,
    email:user.email,
    password:'',
    role:user.roles.some(r=>r.role.code===CENTRAL_PROFILE)?CENTRAL_PROFILE:(user.roles[0]?.role.code||'BRANCH_MANAGER'),
    locationId:user.locations[0]?.location.id||'',
    status:user.status
-  });
+  };
+  setOriginal(initial);setForm(initial);setTask('editor');
   setError('');
   setSuccess('');
  }
 
  function cancel(){
+  setTask('');
   setEditing(null);
   setForm({...emptyForm});
  }
@@ -189,9 +201,9 @@ export default function StaffManagement(){
     });
    }
 
-   await load();
-   setSuccess(editing?'Staff updated':'Staff created');
    cancel();
+   setSuccess(editing?'Staff updated':'Staff created');
+   try{await load()}catch{setError('Saved. Refresh the staff list to see your changes.')}
   }catch(e){
    setError(e instanceof Error?e.message:'Save failed');
   }finally{
@@ -243,10 +255,88 @@ export default function StaffManagement(){
   <section className="card stack">
    <div className="row">
     <h2>Staff Management</h2>
+    <button type="button" disabled={busy} onClick={()=>{
+     setEditing(null);setForm({...emptyForm});setOriginal(emptyForm);setError('');setSuccess('');setTask('editor');
+    }}>Create staff</button>
+    <button type="button" className="secondary" onClick={()=>setTask('roles')}>Role guide</button>
     <button className="secondary" disabled={busy}
      onClick={()=>load().catch(e=>setError(e.message))}>Refresh</button>
    </div>
 
+   {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
+   {success&&<p role="status" style={{color:'#15803d'}}>{success}</p>}
+
+   <div className="grid">
+    <label>Search
+     <input value={search} placeholder="Name or email"
+      onChange={e=>{setPageIndex(0);setSearch(e.target.value)}}/>
+    </label>
+
+    <label>Role
+     <select value={roleFilter} onChange={e=>{setPageIndex(0);setRoleFilter(e.target.value)}}>
+      <option value="">All roles</option>
+      <option value="SUPER_ADMIN">Super Admin</option>
+      {roleOptions.map(r=><option key={r.code} value={r.code}>{r.name}</option>)}
+     </select>
+    </label>
+
+    <label>Status
+     <select value={statusFilter} onChange={e=>{setPageIndex(0);setStatusFilter(e.target.value)}}>
+      <option value="">All statuses</option>
+      <option value="ACTIVE">Active</option>
+      <option value="DISABLED">Disabled</option>
+     </select>
+    </label>
+
+    <label>Location
+     <select value={locationFilter} onChange={e=>{setPageIndex(0);setLocationFilter(e.target.value)}}>
+      <option value="">All locations</option>
+      {locations.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}
+     </select>
+    </label>
+   </div>
+
+   <p>{filtered.length} staff account(s)</p>
+   <RegisterPages page={page} count={filtered.length} size={15} onPage={setPageIndex}/>
+
+   <div style={{overflowX:'auto'}}>
+    <table style={{width:'100%'}}>
+     <thead><tr>
+      <th>Name</th><th>Email</th><th>Role</th>
+      <th>Location</th><th>Status</th><th>Actions</th>
+     </tr></thead>
+     <tbody>
+      {filtered.slice(page*15,page*15+15).map(user=>{
+       const privileged=user.roles.some(r=>r.role.code==='SUPER_ADMIN');
+       return <tr key={user.id}>
+        <td>{user.name}</td>
+        <td>{user.email}</td>
+        <td>{user.roles.some(r=>r.role.code===CENTRAL_PROFILE)?'Central Operations & Accounts':user.roles.map(r=>r.role.code==='BRANCH_MANAGER'?'Branch Manager / Cashier':r.role.name).join(', ')}</td>
+        <td>{user.locations.map(l=>l.location.name).join(', ')}</td>
+        <td>{user.status}</td>
+        <td>
+         {privileged?'Protected':<>
+          <button className="secondary" disabled={busy}
+           onClick={()=>edit(user)}>Edit</button>{' '}
+          <button className="secondary" disabled={busy}
+           onClick={()=>changeStatus(user)}>
+           {user.status==='ACTIVE'?'Disable':'Activate'}
+          </button>{' '}
+          <button className="secondary" disabled={busy}
+           onClick={()=>{
+            setSuccess('');setError('');setResetId(user.id);
+            setResetPassword('');
+           }}>Reset password</button>
+         </>}
+        </td>
+       </tr>;
+      })}
+     </tbody>
+    </table>
+   </div>
+  </section>
+
+  {task==='roles'&&<RecordWorkspace title="Staff roles" compact busy={false} onBack={()=>setTask('')}>
    <p>
     Assign one central operations and accounts employee per authorized warehouse,
     or a branch manager who also operates the POS. Existing specialist roles remain available.
@@ -286,82 +376,10 @@ export default function StaffManagement(){
      </a>
     </p>
    </div>
-
-   {error&&<p role="alert" style={{color:'#b91c1c'}}>{error}</p>}
-   {success&&<p role="status" style={{color:'#15803d'}}>{success}</p>}
-
-   <div className="grid">
-    <label>Search
-     <input value={search} placeholder="Name or email"
-      onChange={e=>setSearch(e.target.value)}/>
-    </label>
-
-    <label>Role
-     <select value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}>
-      <option value="">All roles</option>
-      <option value="SUPER_ADMIN">Super Admin</option>
-      {roleOptions.map(r=><option key={r.code} value={r.code}>{r.name}</option>)}
-     </select>
-    </label>
-
-    <label>Status
-     <select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
-      <option value="">All statuses</option>
-      <option value="ACTIVE">Active</option>
-      <option value="DISABLED">Disabled</option>
-     </select>
-    </label>
-
-    <label>Location
-     <select value={locationFilter} onChange={e=>setLocationFilter(e.target.value)}>
-      <option value="">All locations</option>
-      {locations.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}
-     </select>
-    </label>
-   </div>
-
-   <p>{filtered.length} staff account(s)</p>
-
-   <div style={{overflowX:'auto'}}>
-    <table style={{width:'100%'}}>
-     <thead><tr>
-      <th>Name</th><th>Email</th><th>Role</th>
-      <th>Location</th><th>Status</th><th>Actions</th>
-     </tr></thead>
-     <tbody>
-      {filtered.map(user=>{
-       const privileged=user.roles.some(r=>r.role.code==='SUPER_ADMIN');
-       return <tr key={user.id}>
-        <td>{user.name}</td>
-        <td>{user.email}</td>
-        <td>{user.roles.some(r=>r.role.code===CENTRAL_PROFILE)?'Central Operations & Accounts':user.roles.map(r=>r.role.code==='BRANCH_MANAGER'?'Branch Manager / Cashier':r.role.name).join(', ')}</td>
-        <td>{user.locations.map(l=>l.location.name).join(', ')}</td>
-        <td>{user.status}</td>
-        <td>
-         {privileged?'Protected':<>
-          <button className="secondary" disabled={busy}
-           onClick={()=>edit(user)}>Edit</button>{' '}
-          <button className="secondary" disabled={busy}
-           onClick={()=>changeStatus(user)}>
-           {user.status==='ACTIVE'?'Disable':'Activate'}
-          </button>{' '}
-          <button className="secondary" disabled={busy}
-           onClick={()=>{
-            setResetId(user.id);
-            setResetPassword('');
-           }}>Reset password</button>
-         </>}
-        </td>
-       </tr>;
-      })}
-     </tbody>
-    </table>
-   </div>
-  </section>
-
-  <section className="card stack">
-   <h2>{editing?'Edit Staff':'Create Staff'}</h2>
-
+  </RecordWorkspace>}
+  {task==='editor'&&<RecordWorkspace title={editing?'Edit staff':'Create staff'}
+   subtitle={editing?original.email:undefined} busy={busy} onBack={closeEditor}
+   feedback={error?<p role="alert">{error}</p>:null}>
    <form className="stack" onSubmit={save}>
     <div className="grid">
      <label>Name
@@ -450,14 +468,13 @@ export default function StaffManagement(){
      <button disabled={busy} type="submit">
       {busy?'Saving...':editing?'Save changes':'Create staff'}
      </button>
-     {editing&&<button type="button" className="secondary"
-      onClick={cancel}>Cancel</button>}
     </div>
    </form>
-  </section>
-
-  {resetId&&<section className="card stack">
-   <h2>Reset Password</h2>
+  </RecordWorkspace>}
+  {resetUser&&<RecordWorkspace title="Reset password" compact busy={busy}
+   subtitle={resetUser.name+' · '+resetUser.email}
+   feedback={error?<p role="alert">{error}</p>:null}
+   onBack={()=>{setResetId(null);setResetPassword('');setError('')}}>
    <form className="stack" onSubmit={reset}>
     <label>New password
      <input type="password" minLength={10} required
@@ -466,13 +483,8 @@ export default function StaffManagement(){
     </label>
     <div className="row">
      <button disabled={busy}>Reset password</button>
-     <button type="button" className="secondary"
-      onClick={()=>{
-       setResetId(null);
-       setResetPassword('');
-      }}>Cancel</button>
     </div>
    </form>
-  </section>}
+  </RecordWorkspace>}
  </div>;
 }

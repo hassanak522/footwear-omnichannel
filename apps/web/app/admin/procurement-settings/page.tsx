@@ -1,6 +1,8 @@
 
 'use client';
 
+import {RegisterPages,RecordWorkspace} from '../RecordWorkspace';
+import SectionButtons from '../FinanceSections';
 import {useEffect,useState} from 'react';
 import type {CSSProperties} from 'react';
 import Link from 'next/link';
@@ -90,10 +92,15 @@ export default function ProcurementSettings(){
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
+ const [view,setView]=useState('Policy');
+ const [auditId,setAuditId]=useState('');
+ const [auditPage,setAuditPage]=useState(0);
+ const evidenceRow=model?.history.find(item=>item.id===auditId);
 
  async function load(){
   const data:Settings=await request();
   setModel(data);
+  setAuditId('');setAuditPage(0);
   setLimit(String(data.value??data.defaultValue));
   setConfirmed(false);
  }
@@ -216,6 +223,9 @@ export default function ProcurementSettings(){
     <p>Readiness here covers the approval policy only. Supplier, inventory, location and other purchasing requirements remain subject to their existing checks.</p>
    </section>
 
+   <SectionButtons label="Procurement settings" value={view} onChange={setView}
+    disabled={busy} options={['Policy','Approval authority','Audit history']}/>
+   {view==='Policy'&&<>
    <section style={panel}>
     <h2>{model.initialized?'Edit approval policy':'Initialize approval policy'}</h2>
 
@@ -281,7 +291,8 @@ export default function ProcurementSettings(){
      </div>
     </fieldset>
    </section>
-
+   </>}
+   {view==='Approval authority'&&<>
    <section style={panel}>
     <h2>Approval authority</h2>
     <p><strong>Procurement requester:</strong> Creates and submits requisitions.</p>
@@ -289,11 +300,13 @@ export default function ProcurementSettings(){
     <p><strong>HQ / Super Admin:</strong> Handles escalated approval requirements and controls the approval policy.</p>
     <p>Changing the limit does not grant additional user permissions or bypass maker-checker restrictions.</p>
    </section>
-
+   </>}
+   {view==='Audit history'&&<>
    <section style={panel}>
     <h2>Policy audit history</h2>
     {!model.history.length&&<p>No recorded policy changes.</p>}
-    {model.history.map(item=>{
+    <RegisterPages page={auditPage} size={10} count={model.history.length} onPage={setAuditPage}/>
+    {model.history.slice(auditPage*10,auditPage*10+10).map(item=>{
      const evidence=item.after&&typeof item.after==='object'
       ?item.after as Record<string,unknown>:{};
 
@@ -308,15 +321,18 @@ export default function ProcurementSettings(){
       {typeof evidence.reason==='string'&&
        <p>Reason: {evidence.reason}</p>}
       <small>Actor: {item.actorId??'Unavailable'}</small>
-      <details>
-       <summary>Recorded audit evidence</summary>
-       <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>
-        {JSON.stringify(item.after,null,2)}
-       </pre>
-      </details>
+      <button type="button" style={button} onClick={()=>setAuditId(item.id)}>View evidence</button>
      </article>;
     })}
    </section>
+    {evidenceRow&&<RecordWorkspace title="Recorded audit evidence" busy={false}
+     subtitle={evidenceRow.action.replace(/_/g,' ')+' · '+new Date(evidenceRow.createdAt).toLocaleString()}
+     onBack={()=>setAuditId('')}>
+       <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>
+        {JSON.stringify(evidenceRow.after,null,2)}
+       </pre>
+    </RecordWorkspace>}
+   </>}
 
    <Link href="/procurement">Return to Procurement Portal</Link>
   </>}

@@ -1,5 +1,7 @@
 'use client';
 
+import {RegisterPages,RecordWorkspace} from '../RecordWorkspace';
+import SectionButtons from '../FinanceSections';
 import {useEffect,useState} from 'react';
 import type {CSSProperties} from 'react';
 import FinancialReleaseControls from '../FinancialReleaseControls';
@@ -180,10 +182,16 @@ export default function SystemConfiguration(){
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
+ const [review,setReview]=useState('');
+ const [historyIndex,setHistoryIndex]=useState(0);
+ const [accountIndex,setAccountIndex]=useState(0);
+ const [query,setQuery]=useState('');
+ const [releaseView,setReleaseView]=useState('Financial release');
 
  async function load(){
   const result=await request() as Model;
   setModel(result);
+  setReview('');setHistoryIndex(0);
   setValues(result.values);
   setReason('');
   setOwnerPassword('');
@@ -243,6 +251,8 @@ export default function SystemConfiguration(){
  ])].sort();
 
  const accountCodes=Object.keys(classes).sort();
+ const matchingCodes=accountCodes.filter(code=>(code+' '+classes[code]).toLowerCase().includes(query.trim().toLowerCase()));
+ const accountPage=Math.min(accountIndex,Math.max(0,Math.ceil(matchingCodes.length/15)-1));
 
  const editable=model.imported&&!model.pending&&!busy;
 
@@ -348,8 +358,12 @@ export default function SystemConfiguration(){
   </section>}
 
   {model.pending&&<section style={panel}>
-   <h2>Pending configuration approval</h2>
+   <strong>Pending configuration approval · {model.pending.changed.length} changes</strong>
    <p>{model.pending.reason}</p>
+   <button type="button" disabled={busy} style={button} onClick={()=>{setReview('pending');setError('')}}>Review proposal</button>
+   {review==='pending'&&<RecordWorkspace title="Pending configuration approval"
+    subtitle={model.pending.reason} busy={busy} onBack={()=>{setOwnerPassword('');setReview('')}}
+    feedback={error?<p role="alert">{error}</p>:null}>
    <ul>
     {model.pending.changed.map(key=>
      <li key={key}>
@@ -396,8 +410,13 @@ export default function SystemConfiguration(){
         decision==='REJECT'?'Reject proposal':'Cancel my proposal'}</button>
     )}
    </div>
+   </RecordWorkspace>}
   </section>}
-
+  {changed.length>0&&model.imported&&!model.pending&&<div style={{position:'sticky',top:8,zIndex:5,marginBottom:12}}>
+   <button type="button" style={button} disabled={busy} onClick={()=>{setReview('changes');setError('')}}>
+    Review unsaved changes ({changed.length})
+   </button>
+  </div>}
   <nav style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>
    {[
     ['features','Business features'],
@@ -411,7 +430,7 @@ export default function SystemConfiguration(){
    ].map(([key,label])=>
     <button
      key={key}
-     style={section===key?button:field}
+     aria-pressed={section===key} style={section===key?button:field}
      onClick={()=>setSection(key)}
     >{label}</button>
    )}
@@ -420,8 +439,14 @@ export default function SystemConfiguration(){
   {section==='go-live'&&<OperationalReadiness dirty={changed.length>0}/>}
 
   {section==='release'&&<>
+   <SectionButtons label="Release controls" value={releaseView} onChange={setReleaseView}
+    options={['Financial release','Offline POS']} disabled={busy}/>
+   <div hidden={releaseView!=='Financial release'}>
    <FinancialReleaseControls values={values} editable={editable} dirty={changed.length>0} version={model.version} setValues={setValues}/>
+   </div>
+   <div hidden={releaseView!=='Offline POS'}>
    <OfflineReleaseControls values={values} editable={editable} dirty={changed.length>0} version={model.version} setValues={setValues}/>
+   </div>
   </>}
 
   {section==='features'&&<section style={panel}>
@@ -476,12 +501,18 @@ export default function SystemConfiguration(){
      disabled={!editable||!/^[A-Za-z0-9_-]{2,32}$/.test(newCode)}
      onClick={()=>{
       update(CLASS_MAP,JSON.stringify({...classes,[newCode]:newClass}));
-      setNewCode('');
+      setNewCode('');setQuery('');setAccountIndex(0);
      }}
     >Add account</button>
    </div>
 
-   {accountCodes.map(code=><div key={code} style={rowStyle}>
+   <label>Search accounts
+    <input type="search" style={field} placeholder="Code or classification" value={query}
+     onChange={e=>{setQuery(e.target.value);setAccountIndex(0)}}/>
+   </label>
+   <RegisterPages page={accountPage} size={15} count={matchingCodes.length} onPage={setAccountIndex}/>
+   {!matchingCodes.length&&<p>No matching accounts.</p>}
+   {matchingCodes.slice(accountPage*15,accountPage*15+15).map(code=><div key={code} style={rowStyle}>
     <strong style={{minWidth:120}}>{code}</strong>
     <select
      style={field}
@@ -633,15 +664,17 @@ export default function SystemConfiguration(){
   {section==='history'&&<section style={panel}>
    <h2>Configuration history</h2>
    {!model.history.length&&<p>No configuration changes recorded.</p>}
-   {model.history.map(item=><div key={item.id} style={rowStyle}>
+   <RegisterPages page={historyIndex} size={15} count={model.history.length} onPage={setHistoryIndex}/>
+   {model.history.slice(historyIndex*15,historyIndex*15+15).map(item=><div key={item.id} style={rowStyle}>
     <strong style={{flex:1}}>{item.action.replaceAll('_',' ')}</strong>
     <span>{item.actor?.email||'Authorized user'}</span>
     <small>{new Date(item.createdAt).toLocaleString()}</small>
    </div>)}
   </section>}
 
-  {editable&&changed.length>0&&<section style={panel}>
-   <h2>Review configuration changes</h2>
+  {review==='changes'&&model.imported&&!model.pending&&changed.length>0&&
+   <RecordWorkspace title="Review configuration changes" busy={busy}
+    onBack={()=>setReview('')} feedback={error?<p role="alert">{error}</p>:null}>
    <ul>{changed.map(k=><li key={k}>{labels[k]||k}</li>)}</ul>
    <textarea
     style={{...field,width:'min(100%,650px)'}}
@@ -662,11 +695,12 @@ export default function SystemConfiguration(){
      })}
     >{changed.some(k=>!model.operational.includes(k))
        ?'Submit for authorization':'Apply changes'}</button>
-    <button style={field} onClick={()=>{
-     setValues(model.values);
+    <button style={field} disabled={busy} onClick={()=>{
+     if(!window.confirm('Discard all unsaved configuration changes?'))return;
+     setReview('');setValues(model.values);
      setReason('');
     }}>Discard changes</button>
    </div>
-  </section>}
+   </RecordWorkspace>}
  </main>;
 }
