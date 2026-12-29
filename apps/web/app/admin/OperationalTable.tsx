@@ -3,6 +3,8 @@
 
 // R15U3_OPERATIONAL_REGISTER
 
+import {RecordWorkspace} from './RecordWorkspace';
+import ui from './record-workspace.module.css';
 import React,{
  useState,useMemo,useEffect,useRef,
  isValidElement,type ReactNode
@@ -320,6 +322,7 @@ export default function OperationalTable({
  );
  const [detail,setDetail]=useState<number|null>(null);
  const [notice,setNotice]=useState('');
+ const [settingsOpen,setSettingsOpen]=useState(false);
 
  const [period,setPeriod]=useState<Period>({
   from:'',to:''
@@ -756,17 +759,6 @@ export default function OperationalTable({
 
   <div className="wf-op-toolbar">
 
-   <button
-    type="button"
-    className="wf-r30-density"
-    aria-pressed={r30Compact}
-    aria-label="Compact table rows"
-    title="Change table row spacing"
-    onClick={r30ChangeDensity}
-   >
-    {r30Compact?'Compact':'Comfortable'}
-   </button>
-
    {full&&<>
 
     <input type="search"
@@ -818,12 +810,44 @@ export default function OperationalTable({
 
    </>}
 
-   <details className="wf-op-columns">
+   <button type="button" aria-haspopup="dialog"
+    onClick={()=>{setNotice('');setSettingsOpen(true);}}>
+    Table settings
+   </button>
+  </div>
 
-    <summary>Columns</summary>
+  {settingsOpen&&<RecordWorkspace compact title="Table settings"
+   backLabel="Back to table" busy={false} onBack={()=>setSettingsOpen(false)}
+   feedback={notice?<p className="wf-op-notice" role="status">{notice}</p>:undefined}>
+   <div className={ui.preferences}>
+    <div className={ui.tools}>
+     <strong>Row spacing</strong>
+   <button
+    type="button"
+    className="wf-r30-density"
+    aria-pressed={r30Compact}
+    aria-label="Compact table rows"
+    title="Change table row spacing"
+    onClick={r30ChangeDensity}
+   >
+    {r30Compact?'Compact':'Comfortable'}
+   </button>
 
-    <div className="wf-op-column-list">
-
+    </div>
+    {filtered.length<=10&&<>
+   <label>
+    Rows per page
+    <select value={filters.size}
+     onChange={e=>change('size',Number(e.target.value))}>
+     {[10,25,50,100].map(size=>
+      <option key={size} value={size}>{size}</option>
+     )}
+    </select>
+   </label>
+    </>}
+    <fieldset>
+     <legend>Visible columns</legend>
+     <div className={ui.columns}>
      {headers.map((header,index)=>
       <label key={index}>
        <input type="checkbox"
@@ -836,26 +860,12 @@ export default function OperationalTable({
        {header}
       </label>
      )}
-
+     </div>
      <button type="button"
       onClick={()=>setHidden([])}>
       Show all columns
      </button>
-
-    </div>
-
-   </details>
-
-   <button type="button" onClick={savePreferences}>
-    Save preferences
-   </button>
-
-   <button type="button" onClick={reset}>
-    Reset
-   </button>
-
-  </div>
-
+    </fieldset>
   {supportsDate&&
    <div className="wf-shared-period">
 
@@ -929,9 +939,21 @@ export default function OperationalTable({
 
    </div>
   }
+    <div className={ui.tools}>
+   <button type="button" onClick={savePreferences}>
+    Save preferences
+   </button>
+
+   <button type="button" onClick={reset}>
+    Reset table
+   </button>
+    </div>
+   </div>
+  </RecordWorkspace>}
 
   <div className="wf-op-summary">
 
+   {supportsDate&&useSharedPeriod&&<span>Shared period · {period.from||'Any date'} – {period.to||'Any date'}</span>}
    <span>
     {filtered.length} of {rows.length} loaded records
     {full&&activeSelection.size>0
@@ -946,7 +968,7 @@ export default function OperationalTable({
 
   </div>
 
-  {notice&&
+  {!settingsOpen&&notice&&
    <p className="wf-op-notice" role="status">
     {notice}
    </p>
@@ -1097,10 +1119,12 @@ export default function OperationalTable({
 
   </div>
 
+  {filtered.length>10&&(
   <div className="wf-op-pagination"
    role="group"
    aria-label="Record pagination">
 
+   {pageCount>1&&(
    <span className="wf30f-range"
     role="status" aria-live="polite">
     {filtered.length
@@ -1111,6 +1135,7 @@ export default function OperationalTable({
       )+' of '+filtered.length
      :'0 records'}
    </span>
+   )}
 
    <label>
     Rows per page
@@ -1122,6 +1147,7 @@ export default function OperationalTable({
     </select>
    </label>
 
+   {pageCount>1&&<>
    <button type="button"
     disabled={activePage===0}
     onClick={()=>setPage(0)}>
@@ -1150,7 +1176,8 @@ export default function OperationalTable({
     Last
    </button>
 
-  </div>
+   </>}
+  </div>)}
 
   <dialog ref={dialog}
    className="wf-op-drawer"

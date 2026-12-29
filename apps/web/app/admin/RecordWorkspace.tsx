@@ -4,6 +4,7 @@ import {useLayoutEffect,useRef,type ReactNode} from 'react';
 import ui from './record-workspace.module.css';
 
 type WorkspaceProps = {
+  backLabel?:string;
   visible?:boolean;
   title:string;
   subtitle?:string;
@@ -17,7 +18,7 @@ type WorkspaceProps = {
   children:ReactNode;
 };
 
-export function RecordWorkspace({visible=true,title,subtitle,sections,current,onSelect,onBack,busy,feedback,compact,children}:WorkspaceProps){
+export function RecordWorkspace({backLabel='← Back to list',visible=true,title,subtitle,sections,current,onSelect,onBack,busy,feedback,compact,children}:WorkspaceProps){
   const dialog=useRef<HTMLDialogElement>(null);
   const body=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
@@ -36,6 +37,10 @@ export function RecordWorkspace({visible=true,title,subtitle,sections,current,on
   },[visible]);
   useLayoutEffect(()=>{
     if(body.current)body.current.scrollTop=0;
+    if(visible&&current){
+      const active=dialog.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"][data-record-section]');
+      if(active)active.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
   },[current,title,visible]);
   return <dialog ref={dialog} aria-label={title} className={ui.workspace}
     data-compact={compact?'yes':'no'}
@@ -45,11 +50,11 @@ export function RecordWorkspace({visible=true,title,subtitle,sections,current,on
         <div><strong className={ui.title}>{title}</strong>
           {subtitle&&<div className={ui.subtitle}>{subtitle}</div>}
         </div>
-        <button type="button" disabled={busy} onClick={onBack}>← Back to list</button>
+        <button type="button" disabled={busy} onClick={onBack}>{backLabel}</button>
       </div>
       {sections&&<div className={ui.sections} role="group" aria-label="Record sections">
         {sections.map(name=><button type="button" key={name} disabled={busy}
-          aria-pressed={current===name} onClick={()=>onSelect?.(name)}>{name}</button>)}
+          data-record-section="yes" aria-pressed={current===name} onClick={()=>onSelect?.(name)}>{name}</button>)}
       </div>}
       {feedback}
     </div>

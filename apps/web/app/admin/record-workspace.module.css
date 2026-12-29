@@ -27,3 +27,21 @@ dialog.workspace[data-compact=yes]{width:min(720px,96vw);margin:0 0 0 auto;heigh
   .sections{flex-wrap:nowrap;overflow:auto;padding:4px;white-space:nowrap}
   .sections button{flex:none}
 }
+
+.finance,.tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.finance{margin:12px 0 16px}
+.finance button[type=button]{margin:0;background:white;color:#26465c;border:1px solid #cbd9e1;border-radius:8px;padding:8px 12px;font-size:14px;font-weight:600}
+.finance button[aria-pressed=true]{background:#08776c;color:white;border-color:#08776c}
+.finance button:focus-visible{outline:3px solid #267bc3;outline-offset:2px}
+.finance button,.sections button,.pages button,.preferences button{min-height:38px}
+.preferences{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;border:1px solid #dae4e9;border-radius:12px;padding:16px}
+.preferences fieldset{min-width:0;margin:0;padding:12px;border:1px solid #dae4e9;border-radius:10px}
+.preferences legend{font-weight:600;padding:0 6px}
+.columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:4px 12px;margin-bottom:12px}
+.preferences .columns label{display:flex;flex-direction:row;align-items:center;gap:10px;min-height:36px;overflow-wrap:anywhere;margin:0}
+.preferences input[type=checkbox]{width:17px;height:17px;min-height:0;flex:none;margin:0;accent-color:#08776c}
+.preferences button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:720px){
+ .preferences{padding:10px;gap:12px}
+ .finance button,.sections button,.pages button,.preferences button{min-height:44px}
+}

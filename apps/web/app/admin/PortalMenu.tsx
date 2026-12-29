@@ -47,7 +47,7 @@ export default function PortalMenu({groups,pathname,close,staff=false}:{
       </button>}
      {open&&<div className={staff?'ux3-staff':'wf-submenu'}>
       <CompactWorkspaceNavigation group={result} activeKey={pathname} staff={staff}
-       flat={searching} onHref={()=>{setQuery('');close();}}/>
+       flat={searching} onHref={()=>{setQuery('');setExpanded(null);close();}}/>
      </div>}
     </>}
    </div>;
