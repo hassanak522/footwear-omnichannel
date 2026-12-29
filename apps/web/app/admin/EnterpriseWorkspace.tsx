@@ -1039,6 +1039,7 @@ export default function EnterpriseWorkspace({
       <div className="wf-user-copy">
        <strong>{isHQ?'Administrator':'Staff member'}</strong>
        <small>{workspace}</small>
+       <a href="/password" target="_blank" rel="noopener noreferrer">Password</a>
       </div>
 
      </div>

@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Injectable, Post, UnauthorizedException, UseGuards, ExecutionContext, CanActivate, SetMetadata, ForbiddenException, createParamDecorator } from '@nestjs/common';
+import { Header, BadRequestException, HttpException, Body, Controller, Get, Injectable, Post, UnauthorizedException, UseGuards, ExecutionContext, CanActivate, SetMetadata, ForbiddenException, createParamDecorator } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { AuthGuard } from '@nestjs/passport';
 import { PassportStrategy } from '@nestjs/passport';
 import { Strategy, ExtractJwt } from 'passport-jwt';
-import { IsEmail, IsString, MinLength } from 'class-validator';
+import { IsIn, IsOptional, MaxLength, IsEmail, IsString, MinLength } from 'class-validator';
 import * as bcrypt from 'bcryptjs';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { Db } from './db';
@@ -47,10 +47,69 @@ function credentialVersionMatches(
   Buffer.from(expected,'hex')
  );
 }
+class PasswordAction {
+ @IsEmail() @MaxLength(320) email!:string;
+ @IsIn(['change','code','recover']) action!:'change'|'code'|'recover';
+ @IsString() @MinLength(1) @MaxLength(1024) proof!:string;
+ @IsOptional() @IsString() @MaxLength(72) replacement?:string;
+}
+
+// A private backup code is valid for exactly one credential version.
+function backupCode(id:string,email:string,hash:string){
+ const secret=process.env.JWT_SECRET;
+ if(!secret)throw new Error('JWT_SECRET is not configured');
+ return createHmac('sha256',secret).update(JSON.stringify(['walkify.erp.recovery.v1',id,email,hash])).digest('hex');
+}
+
 export class LoginDto { @IsEmail() email!:string; @IsString() @MinLength(1) password!:string; }
 @Injectable()
 export class AuthService {
  constructor(private db:Db,private jwt:JwtService){}
+ private readonly passwordAttempts=new Map<string,{until:number;count:number}>();
+ async passwordAction(dto:PasswordAction){
+  const email=dto.email.trim().toLowerCase();
+  const now=Date.now();
+  for(const [key,item] of this.passwordAttempts)if(item.until<=now)this.passwordAttempts.delete(key);
+  const entry=this.passwordAttempts.get(email)??{until:now+300000,count:0};
+  if(entry.count>=8||this.passwordAttempts.size>=5000)throw new HttpException('Try again later',429);
+  entry.count++;
+  this.passwordAttempts.set(email,entry);
+  const user=await this.db.user.findUnique({where:{email},include:{roles:{include:{role:true}}}});
+  const valid=user&&user.status==='ACTIVE'&&user.roles.length>0&&user.id!=='8292586b-22c0-43eb-a001-000000000001';
+  const denied=()=>new UnauthorizedException('Unable to verify account');
+  const owner=email==='admin@walkify.pk'&&user?.roles.some(link=>link.role.code==='SUPER_ADMIN');
+  if(dto.action!=='change'&&!owner)throw denied();
+  if(dto.action==='recover'){
+   if(!user||!valid||!credentialVersionMatches(dto.proof.trim().toLowerCase(),backupCode(user.id,email,user.passwordHash)))throw denied();
+  }else{
+   const hash=user&&valid?user.passwordHash:'$2a$12$GWKU8H77KuEX8kZwjAsUseXi0MKCm4Dfq1vtIJ19V6.bEyVYhZb2.';
+   const verified=await bcrypt.compare(dto.proof,hash);
+   if(!verified||!valid||!user||Buffer.byteLength(dto.proof,'utf8')>72)throw denied();
+  }
+  if(!user)throw denied();
+  if(dto.action==='code'){
+   await this.db.auditLog.create({data:{actorId:user.id,entityType:'User',entityId:user.id,action:'ERP_RECOVERY_CODE_VIEWED'}});
+   this.passwordAttempts.delete(email);
+   return {code:backupCode(user.id,email,user.passwordHash)};
+  }
+  const password=dto.replacement;
+  if(!password||password.trim().length<12||Buffer.byteLength(password,'utf8')>72||
+    await bcrypt.compare(password,user.passwordHash)){
+   throw new BadRequestException('Choose a different password of at least 12 characters and at most 72 UTF-8 bytes.');
+  }
+  const passwordHash=await bcrypt.hash(password,12);
+  await this.db.$transaction(async tx=>{
+   const changed=await tx.user.updateMany({
+    where:{id:user.id,email,status:'ACTIVE',passwordHash:user.passwordHash,roles:{some:dto.action==='recover'?{role:{code:'SUPER_ADMIN'}}:{}}},
+    data:{passwordHash}
+   });
+   if(changed.count!==1)throw denied();
+   await tx.auditLog.create({data:{actorId:user.id,entityType:'User',entityId:user.id,
+    action:dto.action==='recover'?'ERP_PASSWORD_RECOVERED':'ERP_PASSWORD_CHANGED'}});
+  });
+  this.passwordAttempts.delete(email);
+  return {changed:true};
+ }
  async login(dto:LoginDto){
   const user=await this.db.user.findUnique({where:{email:dto.email.trim().toLowerCase()},include:{roles:{include:{role:true}},locations:true}});
   if(!user || user.id==='8292586b-22c0-43eb-a001-000000000001' || user.status!=='ACTIVE' ||
@@ -343,7 +402,8 @@ export class JwtAuthGuard extends AuthGuard('jwt'){
   return true;
  }
 }
-@Controller('auth') export class AuthController { constructor(private auth:AuthService){} @Post('login') login(@Body() dto:LoginDto){return this.auth.login(dto);} @Get('session') @UseGuards(JwtAuthGuard) session(@CurrentUser() user:Principal){return {
+@Controller('auth') export class AuthController { constructor(private auth:AuthService){} @Post('password') @Header('Cache-Control','no-store') password(@Body() dto:PasswordAction){return this.auth.passwordAction(dto);}
+ @Post('login') login(@Body() dto:LoginDto){return this.auth.login(dto);} @Get('session') @UseGuards(JwtAuthGuard) session(@CurrentUser() user:Principal){return {
  authenticated:true,
  userId:user.id,
  roles:user.roles,

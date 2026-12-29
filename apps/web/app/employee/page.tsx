@@ -516,6 +516,7 @@ export default function EmployeePortal(){
       {authenticating?'Signing in...':'Sign in'}
      </button>
 
+     <a href="/password?mode=recover">Forgot password?</a>
      <small>
       Sign in using your assigned employee account.
       Contact HR if you need account assistance.
@@ -559,6 +560,7 @@ export default function EmployeePortal(){
      ))}
     </nav>
 
+    <a href="/password" target="_blank" rel="noopener noreferrer">Password</a>
     <button className={styles.logout} onClick={logout}>
      Sign out of workspace
     </button>

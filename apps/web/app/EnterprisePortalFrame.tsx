@@ -191,11 +191,12 @@ export default function EnterprisePortalFrame({
 
    {isLogin?<>
     <div className="wf-portal-area">{businessArea}</div>
-    <div className="wf-portal-actions"><span className="wf-portal-current">{pageTitle}</span></div>
+    <div className="wf-portal-actions"><a href="/password?mode=recover">Forgot password?</a></div>
    </>:<nav className="ux3-path" aria-label="Workspace breadcrumb">
     <Link href="/admin" prefetch={false}>Workspace</Link>
     {pageTitle!==businessArea&&<span>{businessArea}</span>}
     <strong aria-current="page">{pageTitle}</strong>
+    <a href="/password" target="_blank" rel="noopener noreferrer">Password</a>
    </nav>}
   </div>
 

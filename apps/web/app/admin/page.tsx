@@ -693,6 +693,7 @@ export default function Admin(){
      </button>
 
     </form>
+    <a href="/password?mode=recover">Forgot password?</a>
 
    </div>
 
