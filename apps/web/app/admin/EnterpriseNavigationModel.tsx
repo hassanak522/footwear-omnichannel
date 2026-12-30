@@ -208,6 +208,7 @@ export const GROUPS:Group[]=[
    tabEntry('Governance'),
    linkEntry('Finance controls','/admin/finance-controls'),
    linkEntry('Financial cutover controls','/admin/financial-cutover'),
+   linkEntry('Warehouses & branches','/admin/locations','HQ','locations stores physical sites'),
    linkEntry('System configuration','/admin/system-configuration','HQ','feature controls account mappings financial activation'),
    linkEntry('Procurement settings','/admin/procurement-settings','HQ','procurement approval policy purchasing requisition readiness'),
    linkEntry('Advanced administration','/admin/advanced')

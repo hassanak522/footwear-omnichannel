@@ -1,6 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { BadRequestException, Body, ConflictException, Controller, Get, Injectable, Param, Post, Query, UseGuards } from '@nestjs/common';
-import { IsEnum, IsInt, IsOptional, IsString, IsUUID, Min, MinLength } from 'class-validator';
+import { IsIn, MaxLength, IsEnum, IsInt, IsOptional, IsString, IsUUID, Min, MinLength } from 'class-validator';
 import { Prisma, ReservationPurpose, StockMovementType } from '@prisma/client';
 import { Db } from './db';
 import {
@@ -10,6 +10,23 @@ import {
 } from './retail-availability';
 import { assertLocation, CurrentUser, JwtAuthGuard, Principal, Roles, RolesGuard, RetailCentralRead } from './auth';
 import { isDeepStrictEqual } from 'node:util';
+class SiteDetailsDto {
+ @IsString() @MaxLength(120) name!:string;
+ @IsString() @MaxLength(300) address!:string;
+}
+class NewSiteDto extends SiteDetailsDto {
+ @IsString() @MaxLength(32) code!:string;
+ @IsIn(['WAREHOUSE','BRANCH']) type!:'WAREHOUSE'|'BRANCH';
+}
+class EditSiteDto extends SiteDetailsDto {
+ @IsUUID() id!:string;
+ @IsString() version!:string;
+}
+function siteDetails(dto:SiteDetailsDto){
+ const name=dto.name.trim(),address=dto.address.trim()||null;
+ if(name.length<2||/[\x00-\x1F]/.test(name))throw new BadRequestException('Enter a valid location name.');
+ return {name,address};
+}
 class AdjustDto { @IsOptional() @IsUUID() valuationAuthorizationId?:string; @IsUUID() locationId!:string; @IsUUID() variantId!:string; @IsInt() delta!:number; @IsString() @MinLength(8) idempotencyKey!:string; @IsString() @MinLength(3) reason!:string; }
 class ReserveDto { @IsUUID() locationId!:string; @IsUUID() variantId!:string; @IsInt() @Min(1) quantity!:number; @IsEnum(ReservationPurpose) purpose!:ReservationPurpose; @IsString() @MinLength(3) referenceId!:string; @IsString() @MinLength(8) idempotencyKey!:string; }
 class ReleaseDto { @IsString() @MinLength(8) idempotencyKey!:string; }
@@ -218,6 +235,43 @@ export class InventoryService {
 }
 @Controller('inventory') @UseGuards(JwtAuthGuard,RolesGuard)
 export class InventoryController {
+ @Get('physical-sites') @Roles('SUPER_ADMIN')
+ physicalSites(){
+  return this.db.location.findMany({where:{type:{in:['BRANCH','WAREHOUSE']}},
+   select:{id:true,code:true,type:true,name:true,address:true,active:true,updatedAt:true},orderBy:{code:'asc'}});
+ }
+ @Post('physical-sites') @Roles('SUPER_ADMIN')
+ async addSite(@Body() dto:NewSiteDto,@CurrentUser() actor:Principal){
+  const code=dto.code.trim().toUpperCase();
+  if(!/^[A-Z0-9][A-Z0-9_-]{1,31}$/.test(code))throw new BadRequestException('Use 2–32 letters, digits, hyphens or underscores.');
+  const data={...siteDetails(dto),code,type:dto.type,active:true};
+  try{
+   return await this.db.$transaction(async tx=>{
+    if(await tx.location.findFirst({where:{code:{equals:code,mode:'insensitive'}}}))
+     throw new ConflictException('This location code is already in use.');
+    const site=await tx.location.create({data});
+    await tx.auditLog.create({data:{actorId:actor.id,entityType:'Location',entityId:site.id,action:'PHYSICAL_LOCATION_CREATED',after:data}});
+    return site;
+   });
+  }catch(error){
+   if((error as {code?:string})?.code==='P2002')throw new ConflictException('This location code is already in use.');
+   throw error;
+  }
+ }
+ @Post('physical-sites/edit') @Roles('SUPER_ADMIN')
+ editSite(@Body() dto:EditSiteDto,@CurrentUser() actor:Principal){
+  const data=siteDetails(dto);
+  return this.db.$transaction(async tx=>{
+   const site=await tx.location.findFirst({where:{id:dto.id,type:{in:['WAREHOUSE','BRANCH']},active:true}});
+   if(!site||site.updatedAt.toISOString()!==dto.version)throw new ConflictException('Location changed. Refresh and try again.');
+   const updated=await tx.location.updateMany({where:{id:site.id,updatedAt:site.updatedAt,active:true,type:site.type},data});
+   if(updated.count!==1)throw new ConflictException('Location changed. Refresh and try again.');
+   await tx.auditLog.create({data:{actorId:actor.id,entityType:'Location',entityId:site.id,action:'PHYSICAL_LOCATION_EDITED',
+    before:{name:site.name,address:site.address},after:data}});
+   return {...site,...data};
+  });
+ }
+
   // R5-B2A STOCK MOVEMENT HISTORY
   @Get('movements')
   @Roles('SUPER_ADMIN','WAREHOUSE_MANAGER','BRANCH_MANAGER')
