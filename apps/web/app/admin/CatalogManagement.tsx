@@ -26,6 +26,7 @@ type Variant = {
 const itemClasses=['FOOTWEAR','ACCESSORY','PACKAGING','CONSUMABLE','FIXED_ASSET','SERVICE'];
 const tradeItem=(itemClass:string)=>['FOOTWEAR','ACCESSORY'].includes(itemClass);
 type Product = {
+ article?:{articleNumber:string|null;departmentId:string|null;subcategoryId:string|null}|null;
  enterpriseItemClass:string;
  id:string;title:string;slug:string;description:string|null;
  active:boolean;categoryId:string;brandId:string|null;
@@ -126,12 +127,43 @@ async function api(path:string,method='GET',body?:unknown){
  return data;
 }
 
+type Choice={id:string;name:string;kind:string;categoryId:string|null};
+const types=[['DEPARTMENT','Department'],['SUBCATEGORY','Subcategory'],['BRAND','Brand'],['SIZE','Size'],['COLOR','Color']];
+const blankArticle={articleNumber:'',brandId:'',departmentId:'',subcategoryId:''};
+const slugFor=(v:string)=>v.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+function productPayload(form:Any){
+ return {...form,brandId:form.brandId||null,articleNumber:form.articleNumber?.trim()||null,
+  departmentId:form.departmentId||null,subcategoryId:form.subcategoryId||null};
+}
+function ArticleFields({form,choices,change}:{form:Any;choices:Choice[];change:(key:string,v:string)=>void}){
+ return <>
+  <label>Article number<input maxLength={64} placeholder="Supplier or internal style reference"
+   value={form.articleNumber||''} onChange={e=>change('articleNumber',e.target.value)}/></label>
+  {(['departmentId','subcategoryId','brandId'] as const).map((key,i)=>{
+   const [kind,label]=types[i];
+   const list=choices.filter(x=>x.kind===kind&&(kind!=='SUBCATEGORY'||x.categoryId===form.categoryId));
+   return <label key={key}>{label}<select value={form[key]||''} onChange={e=>change(key,e.target.value)}>
+    <option value="">{list.length?'Unassigned':kind==='SUBCATEGORY'&&!form.categoryId?'Select category first':'Add in Catalog lists'}</option>
+    {list.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
+   </select></label>;
+  })}
+ </>;
+}
+
 export default function CatalogManagement({
   recordFocus,onClearFocus,entryOnly=false
  }:FocusProps&{entryOnly?:boolean}){
+ const [choices,setChoices]=useState<Choice[]>([]);
+ const [listKind,setListKind]=useState('DEPARTMENT');
+ const [parent,setParent]=useState('');
+ const [listText,setListText]=useState('');
+ const [facets,setFacets]=useState<Record<string,string>>({});
+ const labels=useMemo(()=>new Map(choices.map(x=>[x.id,x.name] as const)),[choices]);
+ const sizes=choices.filter(x=>x.kind==='SIZE').map(x=>x.name);
+ const colors=choices.filter(x=>x.kind==='COLOR').map(x=>x.name);
  const [newCategory,setNewCategory]=useState({name:'',slug:''});
  const [newProduct,setNewProduct]=useState({
-  title:'',slug:'',categoryId:'',description:'',enterpriseItemClass:'FOOTWEAR'
+  ...blankArticle,title:'',slug:'',categoryId:'',description:'',enterpriseItemClass:'FOOTWEAR'
  });
  const [newVariant,setNewVariant]=useState({
   productId:'',sku:'',barcode:'',size:'',color:'',price:'',cost:''
@@ -268,15 +300,15 @@ export default function CatalogManagement({
  }
 
  async function load(){
-  const [p,c]=await Promise.all([
+  const [p,c,options]=await Promise.all([
    api('/catalog/products'),
-   api('/catalog/categories')
+   api('/catalog/categories'),api('/catalog/choices')
   ]);
-  if(!Array.isArray(p)||!Array.isArray(c)){
+  if(!Array.isArray(p)||!Array.isArray(c)||!Array.isArray(options)){
    throw new Error('Invalid catalog response');
   }
   setProducts(p);
-  setCategories(c);
+  setCategories(c);setChoices(options);
  }
 
  useEffect(()=>{load().catch(e=>setError(e.message));},[]);
@@ -292,22 +324,29 @@ export default function CatalogManagement({
   }
   const q=search.trim().toLowerCase();
   const matchesSearch=!q||
+   [p.article?.articleNumber,p.brand?.name,labels.get(p.article?.departmentId||''),labels.get(p.article?.subcategoryId||''),p.category?.name].some(v=>v?.toLowerCase().includes(q))||
    p.title.toLowerCase().includes(q)||
    p.slug.toLowerCase().includes(q)||
    p.variants.some(v=>
+    v.size.toLowerCase().includes(q)||v.color.toLowerCase().includes(q)||
     v.sku.toLowerCase().includes(q)||
     v.barcode.toLowerCase().includes(q)
    );
-  return matchesSearch&&(!classFilter||p.enterpriseItemClass===classFilter)&&
+  return matchesSearch&&
+   (!facets.DEPARTMENT||p.article?.departmentId===facets.DEPARTMENT)&&
+   (!facets.SUBCATEGORY||p.article?.subcategoryId===facets.SUBCATEGORY)&&
+   (!facets.BRAND||p.brandId===facets.BRAND)&&
+   ((!facets.SIZE&&!facets.COLOR)||p.variants.some(v=>
+    (!facets.SIZE||v.size===labels.get(facets.SIZE))&&(!facets.COLOR||v.color===labels.get(facets.COLOR))))&&(!classFilter||p.enterpriseItemClass===classFilter)&&
    (!categoryFilter||p.categoryId===categoryFilter)&&
    (!statusFilter||
     (statusFilter==='active'?p.active:!p.active));
- }),[products,search,categoryFilter,statusFilter,recordFocus,classFilter]);
+ }),[products,search,categoryFilter,statusFilter,recordFocus,classFilter,facets,labels]);
  const pageSize=20;
  const pageCount=Math.max(1,Math.ceil(filtered.length/pageSize));
  const page=Math.min(productPage,pageCount-1);
  const pageProducts=filtered.slice(page*pageSize,(page+1)*pageSize);
- useEffect(()=>{setProductPage(0);},[search,categoryFilter,statusFilter,recordFocus,classFilter]);
+ useEffect(()=>{setProductPage(0);},[search,categoryFilter,statusFilter,recordFocus,classFilter,facets,labels]);
 
  async function createCategory(e:React.FormEvent){
   e.preventDefault();
@@ -325,10 +364,10 @@ export default function CatalogManagement({
   e.preventDefault();
   setBusy(true);setError('');setSuccess('');
   try{
-   await api('/catalog/products','POST',newProduct);
+   await api('/catalog/products','POST',productPayload(newProduct));
    await load();
    setNewProduct({
-    title:'',slug:'',categoryId:'',description:'',enterpriseItemClass:'FOOTWEAR'
+    ...blankArticle,title:'',slug:'',categoryId:'',description:'',enterpriseItemClass:'FOOTWEAR'
    });
    setSuccess('Product created');
   }catch(e:any){setError(e.message);}
@@ -373,6 +412,7 @@ export default function CatalogManagement({
   setEdited(false);
   setEditingProduct(p);
   setProductForm({
+   departmentId:p.article?.departmentId||'',subcategoryId:p.article?.subcategoryId||'',articleNumber:p.article?.articleNumber||'',brandId:p.brandId||'',
    title:p.title,slug:p.slug,
    description:p.description||'',
    categoryId:p.categoryId,
@@ -399,7 +439,7 @@ export default function CatalogManagement({
   if(!editingProduct)return;
   setBusy(true);setError('');setSuccess('');
   try{
-   await api('/catalog/products/'+editingProduct.id,'PATCH',productForm);
+   await api('/catalog/products/'+editingProduct.id,'PATCH',productPayload(productForm));
    await load();
    setEditingProduct(null);
    setSuccess('Product updated successfully');
@@ -482,17 +522,19 @@ export default function CatalogManagement({
 
   {!openProduct&&!editingProduct&&!editingVariant&&!createTask&&feedback}
   <div className="row" style={{flexWrap:'wrap'}}>
-   {['Product','Category','Variant / SKU'].map(name=>
+   {['Product','Category','Variant / SKU','Catalog lists'].map(name=>
     <button type="button" key={name} disabled={busy} className={name==='Product'?'primary':'secondary'}
-     onClick={()=>startTask(name)}>+ {name}</button>)}
+     onClick={()=>startTask(name)}>{name==='Catalog lists'?name:'+ '+name}</button>)}
    <button className="secondary" type="button" disabled={busy}
     onClick={()=>setBulkPanel({productId:'',mode:'variants'})}>
     {entryOnly?'Create multiple variants':'Bulk variants, pricing & cartons'}
    </button>
   </div>
+  <datalist id="catalog-size">{sizes.map(x=><option key={x} value={x}/>)}</datalist>
+  <datalist id="catalog-color">{colors.map(x=><option key={x} value={x}/>)}</datalist>
   {bulkPanel&&<RecordWorkspace title="Bulk catalog tools" busy={busy}
    onBack={()=>{if(window.confirm('Close bulk tools and discard any unsaved edits?'))setBulkPanel(null);}}>
-   <BulkVariantCartons
+   <BulkVariantCartons savedSizes={sizes} savedColors={colors}
    key={bulkPanel.productId+'-'+bulkPanel.mode}
        products={bulkPanel.mode==='pricing'?products:products.filter(p=>tradeItem(p.enterpriseItemClass))}
    initialProductId={bulkPanel.productId}
@@ -510,16 +552,40 @@ export default function CatalogManagement({
    }}
    />
   </RecordWorkspace>}
-  {createTask&&<RecordWorkspace title="Catalog entry" sections={['Product','Category','Variant / SKU']}
+  {createTask&&<RecordWorkspace title="Catalog entry" sections={['Product','Category','Variant / SKU','Catalog lists']}
    current={createTask} onSelect={startTask} busy={busy} feedback={feedback}
    onBack={()=>setCreateTask('')} compact>
+   {createTask==='Catalog lists'&&<form className="card stack" onSubmit={async e=>{
+    e.preventDefault();setBusy(true);setError('');setSuccess('');
+    try{
+     const names=listText.split(/[,;\n]+/).map(v=>v.trim()).filter(Boolean);
+     if(!names.length||names.length>100)throw Error('Enter 1 to 100 values.');
+     const result=await api('/catalog/choices','POST',{kind:listKind,names,
+      ...(listKind==='SUBCATEGORY'?{categoryId:parent}:{} )});
+     setListText('');await load();setSuccess(result.added+' added · '+(names.length-result.added)+' already saved');
+    }catch(e:any){setError(e.message);}finally{setBusy(false);}
+   }}>
+    <label>List<select value={listKind} disabled={busy} onChange={e=>{setListKind(e.target.value);setListText('');setSuccess('');setError('');}}>
+     {types.map(([kind,name])=><option key={kind} value={kind}>{name}</option>)}
+    </select></label>
+    {listKind==='SUBCATEGORY'&&<label>Parent category<select required disabled={busy} value={parent} onChange={e=>{setParent(e.target.value);setListText('');setSuccess('');}}>
+     <option value="">Choose a category</option>
+     {categories.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
+    </select></label>}
+    <label>New values<textarea rows={3} required disabled={busy} value={listText} onChange={e=>setListText(e.target.value)}
+     placeholder={({DEPARTMENT:'Men, Women, Kids, Unisex',SIZE:'40, 41, 42',COLOR:'Black, Navy Blue',SUBCATEGORY:'Oxford, Derby',BRAND:'Enter your actual brands'} as Record<string,string>)[listKind]}/></label>
+    <small>Enter one name per line or separate with commas. Saved values are shared across the ERP.</small>
+    <button disabled={busy||!listText.trim()||(listKind==='SUBCATEGORY'&&!parent)}>Save values</button>
+    <strong>Saved values</strong>
+    <div style={{maxHeight:200,overflow:'auto',overflowWrap:'anywhere'}}>{choices.filter(x=>x.kind===listKind&&(listKind!=='SUBCATEGORY'||x.categoryId===parent)).map(x=>x.name).join(' · ')||'No values yet'}</div>
+   </form>}
    {createTask==='Category'&&
    <form className="card stack" onSubmit={createCategory}>
     <label>Category name<input required minLength={2}
      value={newCategory.name}
-     onChange={e=>setNewCategory({...newCategory,name:e.target.value})}/></label>
+     onChange={e=>setNewCategory({...newCategory,name:e.target.value,slug:newCategory.slug===slugFor(newCategory.name)?slugFor(e.target.value):newCategory.slug})}/></label>
     <label>Category slug<input required minLength={2}
-     placeholder="mens-footwear"
+     placeholder="formal"
      value={newCategory.slug}
      onChange={e=>setNewCategory({...newCategory,slug:e.target.value})}/></label>
     <button disabled={busy}>Create category</button>
@@ -533,15 +599,16 @@ export default function CatalogManagement({
      </select></label>
     <label>Product title<input required minLength={2}
      value={newProduct.title}
-     onChange={e=>setNewProduct({...newProduct,title:e.target.value})}/></label>
+     onChange={e=>setNewProduct({...newProduct,title:e.target.value,slug:newProduct.slug===slugFor(newProduct.title)?slugFor(e.target.value):newProduct.slug})}/></label>
     <label>Product slug<input required minLength={2}
      value={newProduct.slug}
      onChange={e=>setNewProduct({...newProduct,slug:e.target.value})}/></label>
     <label>Category<select required value={newProduct.categoryId}
-     onChange={e=>setNewProduct({...newProduct,categoryId:e.target.value})}>
+     onChange={e=>setNewProduct({...newProduct,categoryId:e.target.value,subcategoryId:''})}>
      <option value="">Select category</option>
      {categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
     </select></label>
+    <ArticleFields form={newProduct} choices={choices} change={(key,v)=>setNewProduct({...newProduct,[key]:v})}/>
     <label>Description<textarea
      value={newProduct.description}
      onChange={e=>setNewProduct({...newProduct,description:e.target.value})}/></label>
@@ -553,13 +620,13 @@ export default function CatalogManagement({
     <label>Product<select required value={newVariant.productId}
      onChange={e=>setNewVariant({...newVariant,productId:e.target.value,size:'',color:'',price:''})}>
      <option value="">Select product</option>
-     {products.filter(p=>!entryOnly||(p.active&&tradeItem(p.enterpriseItemClass))).map(p=><option key={p.id} value={p.id}>{p.title}</option>)}
+     {products.filter(p=>!entryOnly||(p.active&&tradeItem(p.enterpriseItemClass))).map(p=><option key={p.id} value={p.id}>{p.title} · {p.article?.articleNumber||p.slug} {p.brand?.name}</option>)}
     </select></label>
     {(['sku','barcode','size','color','price','cost'] as const).filter(k=>isTradeVariant||k!=='price').map(k=>
       <label key={k}>{!isTradeVariant&&k==='size'?'Specification (optional)':!isTradeVariant&&k==='color'?'Finish / type (optional)':k.toUpperCase()}
       <input
        required={k!=='cost'&&(isTradeVariant||!['size','color'].includes(k))}
-       type={k==='price'||k==='cost'?'number':'text'}
+       list={k==='size'||k==='color'?'catalog-'+k:undefined} type={k==='price'||k==='cost'?'number':'text'}
        min={k==='price'||k==='cost'?0:undefined}
        step={k==='price'||k==='cost'?'0.01':undefined}
        value={newVariant[k]}
@@ -583,11 +650,11 @@ export default function CatalogManagement({
   <div className="row">
      <label>Item classification filter <select value={classFilter} onChange={e=>setClassFilter(e.target.value)}><option value="">All classifications</option>{itemClasses.map(c=><option key={c} value={c}>{c.replaceAll('_',' ')}</option>)}</select></label>
    <input aria-label="Search products"
-    placeholder="Search product, SKU or barcode"
+    placeholder="Search title, article, brand, SKU or barcode"
     value={search} onChange={e=>setSearch(e.target.value)}/>
    <select aria-label="Filter category"
     value={categoryFilter}
-    onChange={e=>setCategoryFilter(e.target.value)}>
+    onChange={e=>{setCategoryFilter(e.target.value);setFacets({...facets,SUBCATEGORY:''});}}>
     <option value="">All categories</option>
     {categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
    </select>
@@ -598,6 +665,16 @@ export default function CatalogManagement({
     <option value="active">Active</option>
     <option value="inactive">Inactive</option>
    </select>
+   <details style={{width:'100%'}}><summary>More filters ({Object.values(facets).filter(Boolean).length})</summary>
+    <div className="row" style={{flexWrap:'wrap'}}>
+    {types.map(([kind,label])=><label key={kind}>{label}
+     <select value={facets[kind]||''} onChange={e=>setFacets({...facets,[kind]:e.target.value})}>
+      <option value="">All</option>
+      {choices.filter(x=>x.kind===kind&&(kind!=='SUBCATEGORY'||!categoryFilter||x.categoryId===categoryFilter)).map(x=>
+       <option value={x.id} key={x.id}>{x.name}{kind==='SUBCATEGORY'&&!categoryFilter?' · '+categories.find(c=>c.id===x.categoryId)?.name:''}</option>)}
+     </select></label>)}
+     <button type="button" onClick={()=>setFacets({})}>Clear extra filters</button>
+    </div></details>
    <button className="secondary" disabled={busy}
     onClick={()=>load().catch(e=>setError(e.message))}>
     Refresh
@@ -646,8 +723,8 @@ export default function CatalogManagement({
    <table style={{width:'100%',textAlign:'left'}}>
     <thead><tr>{['Product','Category','Classification','SKUs','Status','Action'].map(t=><th key={t}>{t}</th>)}</tr></thead>
     <tbody>{pageProducts.map(p=><tr key={p.id}>
-     <td><strong>{p.title}</strong><br/><small>{p.slug}</small></td>
-     <td>{p.category?.name||'Uncategorized'}</td><td>{p.enterpriseItemClass.replaceAll('_',' ')}</td>
+     <td><strong>{p.title}</strong><br/><small>{[p.brand?.name,p.article?.articleNumber,p.slug].filter(Boolean).join(' · ')}</small></td>
+     <td>{[labels.get(p.article?.departmentId||''),p.category?.name||'Uncategorized',labels.get(p.article?.subcategoryId||'')].filter(Boolean).join(' / ')}</td><td>{p.enterpriseItemClass.replaceAll('_',' ')}</td>
      <td>{p.variants.filter(v=>v.active).length} / {p.variants.length} active</td>
      <td>{p.active?'Active':'Inactive'}</td>
      <td><button type="button" className="secondary" disabled={busy}
@@ -657,7 +734,7 @@ export default function CatalogManagement({
    {!filtered.length&&<p role="status">No matching products.</p>}
   </div>
   {openProduct&&focused&&[focused].map(p=>
-   <RecordWorkspace key={p.id} title={p.title} subtitle={p.slug} busy={busy}
+   <RecordWorkspace key={p.id} title={p.title} subtitle={[p.brand?.name,p.article?.articleNumber,p.slug].filter(Boolean).join(' · ')} busy={busy}
     feedback={feedback} onBack={()=>setProductIdOpen('')}
     sections={tradeItem(p.enterpriseItemClass)&&p.variants.length?['SKUs','Size & color matrix']:undefined}
     current={productView} onSelect={setProductView}>
@@ -778,9 +855,10 @@ export default function CatalogManagement({
     onChange={e=>setProductForm({...productForm,description:e.target.value})}/></label>
    <label>Category<select required
     value={productForm.categoryId}
-    onChange={e=>setProductForm({...productForm,categoryId:e.target.value})}>
+    onChange={e=>setProductForm({...productForm,categoryId:e.target.value,subcategoryId:''})}>
     {categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
    </select></label>
+   <ArticleFields form={productForm} choices={choices} change={(key,v)=>setProductForm({...productForm,[key]:v})}/>
    <label><input type="checkbox" checked={productForm.active}
     onChange={e=>setProductForm({...productForm,active:e.target.checked})}/>
     Active</label>
@@ -796,7 +874,7 @@ export default function CatalogManagement({
     .map(k=><label key={k}>{k}
      <input
       required={k!=='cost'}
-      type={k==='price'||k==='cost'?'number':'text'}
+      list={k==='size'||k==='color'?'catalog-'+k:undefined} type={k==='price'||k==='cost'?'number':'text'}
       min={k==='price'||k==='cost'?0:undefined}
       step={k==='price'||k==='cost'?'0.01':undefined}
       value={variantForm[k]||''}

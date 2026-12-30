@@ -23,6 +23,8 @@ type Variant={
 };
 
 type Product={
+ article?:{articleNumber:string|null}|null;
+ brand?:{name:string}|null;
  id:string;
  title:string;
  slug:string;
@@ -31,6 +33,8 @@ type Product={
 };
 
 type Props={
+ savedSizes?:string[];
+ savedColors?:string[];
  products:Product[];
  initialProductId:string;
  initialMode:BulkMode;
@@ -42,6 +46,8 @@ type Props={
 };
 
 type EditorProps={
+ savedSizes?:string[];
+ savedColors?:string[];
  product:Product;
  products:Product[];
  busy:boolean;
@@ -229,7 +235,7 @@ function Feedback({
 }
 
 function VariantCreator({
- product,products,busy,onBusy,onChanged
+ product,products,busy,onBusy,onChanged,savedSizes=[],savedColors=[]
 }:EditorProps){
 
  const [sizes,setSizes]=useState('');
@@ -558,6 +564,10 @@ function VariantCreator({
 
     <div style={grid}>
      <label>Sizes
+      {savedSizes.length>0&&<select aria-label="Append a shared size" value="" onChange={e=>setSizes(sizes+(sizes.trim()?', ':'')+e.target.value)}>
+       <option value="" disabled>Add a saved size</option>
+       {savedSizes.map(x=><option key={x}>{x}</option>)}
+      </select>}
       <textarea
        placeholder="40, 41, 42, 43, 44"
        rows={3}
@@ -566,6 +576,10 @@ function VariantCreator({
      </label>
 
      <label>Colors
+      {savedColors.length>0&&<select aria-label="Append a shared color" value="" onChange={e=>setColors(colors+(colors.trim()?', ':'')+e.target.value)}>
+       <option value="" disabled>Add a saved color</option>
+       {savedColors.map(x=><option key={x}>{x}</option>)}
+      </select>}
       <textarea
        placeholder="Black, Brown, Tan"
        rows={3}
@@ -1508,7 +1522,7 @@ export default function BulkVariantCartons(props:Props){
 
     {props.products.filter(p=>p.active).map(p=>
      <option key={p.id} value={p.id}>
-      {p.title} ({p.variants.length} variants)
+      {[p.title,p.brand?.name,p.article?.articleNumber,p.slug].filter(Boolean).join(' · ')} ({p.variants.length} variants)
      </option>
     )}
    </select>
@@ -1537,7 +1551,7 @@ export default function BulkVariantCartons(props:Props){
   }
 
   {product&&mode==='variants'&&
-   <VariantCreator
+   <VariantCreator savedSizes={props.savedSizes} savedColors={props.savedColors}
     key={product.id}
     product={product}
     products={props.products}

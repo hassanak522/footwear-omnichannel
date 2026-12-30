@@ -290,6 +290,7 @@ model UserLocation {
 }
 
 model Category {
+  catalogChoices CatalogChoice[]
   id       String    @id @default(uuid()) @db.Uuid
   name     String
   slug     String    @unique
@@ -304,6 +305,7 @@ model Brand {
 }
 
 model Product {
+  article CatalogArticle?
   enterpriseItemClass EnterpriseItemClass @default(FOOTWEAR)
   enterpriseAssortments EnterpriseAssortment[]
 
@@ -5573,4 +5575,28 @@ model EcomContent {
   released Json
   releasedVersion Int
   updatedAt DateTime @updatedAt
+}
+
+model CatalogChoice {
+  id String @id @default(uuid()) @db.Uuid
+  kind String
+  scope String
+  normalized String
+  name String
+  categoryId String? @db.Uuid
+  category Category? @relation(fields:[categoryId],references:[id],onDelete:Restrict)
+  departments CatalogArticle[] @relation("ArticleDepartment")
+  subcategories CatalogArticle[] @relation("ArticleSubcategory")
+  @@unique([kind,scope,normalized])
+}
+
+model CatalogArticle {
+  productId String @id @db.Uuid
+  product Product @relation(fields:[productId],references:[id],onDelete:Cascade)
+  articleNumber String?
+  departmentId String? @db.Uuid
+  subcategoryId String? @db.Uuid
+  department CatalogChoice? @relation("ArticleDepartment",fields:[departmentId],references:[id],onDelete:Restrict)
+  subcategory CatalogChoice? @relation("ArticleSubcategory",fields:[subcategoryId],references:[id],onDelete:Restrict)
+  @@index([articleNumber])
 }

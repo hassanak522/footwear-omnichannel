@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { IsBoolean, IsIn, IsNumber, IsOptional, IsString, IsUUID, Min, MinLength, Max, MaxLength, IsArray, ArrayMinSize, ArrayMaxSize, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -15,7 +16,19 @@ const CATALOG_ITEM_CLASSES=[
  'SERVICE'
 ] as const;
 
-class ProductDto {
+function cleanLabel(s:string){return s.trim().replace(/\s+/g,' ');}
+function keyOf(s:string){return cleanLabel(s).toLowerCase();}
+class ChoiceDto {
+ @IsIn(['BRAND','DEPARTMENT','SUBCATEGORY','SIZE','COLOR']) kind!:string;
+ @IsOptional() @IsUUID() categoryId?:string;
+ @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsString({each:true}) @MaxLength(64,{each:true}) names!:string[];
+}
+class ArticleFields {
+ @IsOptional() @IsUUID() departmentId?:string|null;
+ @IsOptional() @IsUUID() subcategoryId?:string|null;
+ @IsOptional() @IsString() @MaxLength(64) articleNumber?:string|null;
+}
+class ProductDto extends ArticleFields {
 
  @IsString()
  @MinLength(2)
@@ -101,7 +114,7 @@ class BulkCatalogPricingDto {
  cost?:number;
 }
 
-class UpdateProductDto {
+class UpdateProductDto extends ArticleFields {
  @IsOptional() @IsString() @MinLength(2) title?:string;
  @IsOptional() @IsString() @MinLength(2) slug?:string;
  @IsOptional() @IsUUID() categoryId?:string;
@@ -141,7 +154,87 @@ export class CatalogController {
   return value;
  }
  constructor(private db:Db){}
- @Post('categories') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER',RETAIL_CENTRAL_PROFILE) createCategory(@Body() dto:CategoryDto){return this.db.category.create({data:dto});}
+ @Get('choices') @RetailCentralRead()
+ async catalogChoices(){
+  const [brands,choices]=await Promise.all([
+   this.db.brand.findMany({orderBy:{name:'asc'}}),
+   this.db.catalogChoice.findMany({orderBy:{name:'asc'}})
+  ]);
+  return [...choices,...brands.map(b=>({id:b.id,name:b.name,kind:'BRAND',categoryId:null}))];
+ }
+ @Post('choices') @Roles('SUPER_ADMIN',RETAIL_CENTRAL_PROFILE)
+ async addChoices(@Body() dto:ChoiceDto,@CurrentUser() user:Principal){
+  const kind=dto.kind;
+  const categoryId=kind==='SUBCATEGORY'?dto.categoryId?.toLowerCase():null;
+  if(kind==='SUBCATEGORY'&&!categoryId)throw new BadRequestException('Select a parent category.');
+  const names=dto.names.map(cleanLabel);
+  if(names.some(n=>!n||n.length>64||/[;,\\\r\n]/.test(n))||new Set(names.map(keyOf)).size!==names.length)
+   throw new BadRequestException('Enter distinct names of 1–64 characters.');
+  try{
+   return await this.db.$transaction(async tx=>{
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('walkify:catalog:options'))`;
+    let added=0;
+    if(kind==='BRAND'){
+     const known=new Set((await tx.brand.findMany()).map(b=>keyOf(b.name)));
+     for(const name of names){
+      if(known.has(keyOf(name)))continue;
+      const slug=keyOf(name).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'brand';
+      await tx.brand.create({data:{name,slug:slug+'-'+randomUUID().slice(0,8)}});added++;
+     }
+    }else{
+     added=(await tx.catalogChoice.createMany({data:names.map(name=>({
+      kind,categoryId,scope:categoryId||'GLOBAL',name,normalized:keyOf(name)
+     })),skipDuplicates:true})).count;
+    }
+    if(added)await tx.auditLog.create({data:{entityType:'CatalogChoice',entityId:categoryId||kind,
+     actorId:user.id,action:'CATALOG_CHOICES_ADDED',after:{kind,names,added}}});
+    return {added};
+   },{timeout:20000});
+  }catch(error){this.handleCatalogError(error);}
+ }
+ private async saveArticle(tx:Prisma.TransactionClient,productId:string,categoryId:string,fields:ArticleFields){
+  const previous=await tx.catalogArticle.findUnique({where:{productId}});
+  if(!previous&&fields.articleNumber===undefined&&fields.departmentId===undefined&&fields.subcategoryId===undefined)return;
+  const departmentId=fields.departmentId===undefined?previous?.departmentId??null:fields.departmentId;
+  const subcategoryId=fields.subcategoryId===undefined?previous?.subcategoryId??null:fields.subcategoryId;
+  const articleNumber=fields.articleNumber===undefined?previous?.articleNumber??null:fields.articleNumber?.trim()||null;
+  if(departmentId&&!await tx.catalogChoice.findFirst({where:{id:departmentId,kind:'DEPARTMENT'}}))
+   throw new BadRequestException('Select a valid department.');
+  if(subcategoryId&&!await tx.catalogChoice.findFirst({where:{id:subcategoryId,kind:'SUBCATEGORY',categoryId}}))
+   throw new BadRequestException('Select a subcategory belonging to this category.');
+  const values={departmentId,subcategoryId,articleNumber};
+  await tx.catalogArticle.upsert({where:{productId},create:{productId,...values},update:values});
+ }
+ private async standardize(tx:Prisma.TransactionClient,rows:{size?:string;color?:string}[]){
+  const choices=new Map<string,{kind:string;scope:string;name:string;normalized:string}>();
+  for(const row of rows)for(const k of ['size','color'] as const){
+   if(row[k]===undefined)continue;
+   const name=cleanLabel(row[k]??'');
+   if(!name||name.length>64)throw new BadRequestException('Enter one valid size or color per variant.');
+   const normalized=keyOf(name),kind=k.toUpperCase();
+   if(!choices.has(kind+normalized))choices.set(kind+normalized,{kind,scope:'GLOBAL',name,normalized});
+  }
+  if(!choices.size)return;
+  await tx.catalogChoice.createMany({data:[...choices.values()],skipDuplicates:true});
+  const saved=await tx.catalogChoice.findMany({where:{kind:{in:['SIZE','COLOR']},scope:'GLOBAL'}});
+  const names=new Map(saved.map(v=>[v.kind+v.normalized,v.name] as const));
+  for(const row of rows)for(const k of ['size','color'] as const){
+   if(row[k]!==undefined)row[k]=names.get(k.toUpperCase()+keyOf(row[k]!))||row[k];
+  }
+ }
+
+ @Post('categories') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER',RETAIL_CENTRAL_PROFILE) async createCategory(@Body() dto:CategoryDto){
+  const name=cleanLabel(dto.name),slug=dto.slug.trim();
+  if(name.length<2||slug.length<2)throw new BadRequestException('Enter a name and slug.');
+  try{
+   return await this.db.$transaction(async tx=>{
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('walkify:catalog:categories'))`;
+    if(await tx.category.findFirst({where:{OR:[{name:{equals:name,mode:'insensitive'}},{slug:{equals:slug,mode:'insensitive'}}]}}))
+     throw new ConflictException('Category name or slug already exists.');
+    return tx.category.create({data:{name,slug}});
+   });
+  }catch(error){this.handleCatalogError(error);}
+ }
  @Get('categories') @RetailCentralRead() categories(){return this.db.category.findMany({orderBy:{name:'asc'}});}
  // R12_CATALOG_TRADE_SCOPE
 
@@ -170,6 +263,7 @@ export class CatalogController {
      where:{active:true}
     }:true,
     category:true,
+    article:!retail&&user.roles.some(role=>['SUPER_ADMIN',RETAIL_CENTRAL_PROFILE,'ECOMMERCE_MANAGER'].includes(role)),
     brand:true
    },
 
@@ -214,7 +308,7 @@ export class CatalogController {
  }
  @Post('products')
  @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER',RETAIL_CENTRAL_PROFILE)
- createProduct(
+ async createProduct(
   @Body() dto:ProductDto,
   @CurrentUser() user:Principal
  ){
@@ -230,9 +324,16 @@ export class CatalogController {
    );
   }
 
-  return this.db.product.create({
-   data:dto
-  });
+  const {departmentId,subcategoryId,articleNumber,...data}=dto;
+  try{
+   return await this.db.$transaction(async tx=>{
+    const created=await tx.product.create({data});
+    await this.saveArticle(tx,created.id,created.categoryId,{departmentId,subcategoryId,articleNumber});
+    await tx.auditLog.create({data:{actorId:user.id,entityType:'Product',entityId:created.id,
+     action:'CATALOG_PRODUCT_CREATED',after:JSON.parse(JSON.stringify(dto))}});
+    return created;
+   });
+  }catch(error){this.handleCatalogError(error);}
  }
  @Post('variants') @Roles('SUPER_ADMIN','ECOMMERCE_MANAGER',RETAIL_CENTRAL_PROFILE)
  async createVariant(@Body() dto:VariantDto,@CurrentUser() user:Principal){
@@ -344,6 +445,11 @@ export class CatalogController {
      }
     });
 
+    if(['FOOTWEAR','ACCESSORY'].includes(product.enterpriseItemClass)){
+     await this.standardize(tx,rows);
+     if(new Set(rows.map(row=>combination(row.size,row.color))).size!==rows.length)
+      throw new ConflictException('Duplicate size and color after standardization.');
+    }
     const existingSkus=new Set(
      existing.map(row=>lower(row.sku))
     );
@@ -548,9 +654,12 @@ export class CatalogController {
      const variants=await tx.productVariant.count({where:{productId:id,active:true}});
      if(variants)throw new ConflictException('Retire the active variants after resolving stock and open commitments before deactivating this product');
     }
-    const updated=await tx.product.update({where:{id},data:dto,include:{category:true,brand:true,variants:true}});
+    const {departmentId,subcategoryId,articleNumber,...data}=dto;
+    const oldArticle=await tx.catalogArticle.findUnique({where:{productId:id}});
+    await this.saveArticle(tx,id,dto.categoryId??existing.categoryId,{departmentId,subcategoryId,articleNumber});
+    const updated=await tx.product.update({where:{id},data,include:{category:true,brand:true,variants:true}});
     await tx.auditLog.create({data:{actorId:user.id,entityType:'Product',entityId:id,action:'CATALOG_PRODUCT_UPDATED',
-     before:JSON.parse(JSON.stringify(existing)),after:JSON.parse(JSON.stringify({...dto}))}});
+     before:JSON.parse(JSON.stringify({...existing,article:oldArticle})),after:JSON.parse(JSON.stringify({...dto}))}});
     return updated;
    },{timeout:20000});
   }catch(error){this.handleCatalogError(error);}
@@ -566,7 +675,7 @@ export class CatalogController {
   try{
    return await this.db.$transaction(async tx=>{
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('walkify:catalog:barcode'))`;
-    const existing=await tx.productVariant.findUnique({where:{id},include:{product:{select:{active:true}}}});
+    const existing=await tx.productVariant.findUnique({where:{id},include:{product:{select:{active:true,enterpriseItemClass:true}}}});
     if(!existing)throw new NotFoundException('Variant not found');
     const lower=(value:string)=>value.trim().toLowerCase();
     if(dto.sku!==undefined){
@@ -583,6 +692,7 @@ export class CatalogController {
      if(!dto.color||dto.color.length>64)throw new BadRequestException('Color must contain 1-64 characters');
     }
     if(dto.active===true&&!existing.product.active)throw new ConflictException('Activate the parent product first');
+    if(['FOOTWEAR','ACCESSORY'].includes(existing.product.enterpriseItemClass))await this.standardize(tx,[dto]);
     const identityChanged=(dto.sku!==undefined&&dto.sku!==existing.sku)||
      (dto.barcode!==undefined&&dto.barcode!==existing.barcode)||
      (dto.size!==undefined&&dto.size!==existing.size)||(dto.color!==undefined&&dto.color!==existing.color);
