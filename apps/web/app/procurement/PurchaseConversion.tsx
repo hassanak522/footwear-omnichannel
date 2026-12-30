@@ -88,6 +88,19 @@ export default function PurchaseConversion({
  const [delivery,setDelivery]=useState('PREPARE');
  const [documentNo,setDocumentNo]=useState('');
  const direct=method==='NEGOTIATED';
+ const [termsMode,setTermsMode]=useState('IMMEDIATE');
+ const [days,setDays]=useState('0');
+ const [advance,setAdvance]=useState('0');
+ const owner=roles.includes('SUPER_ADMIN');
+ const needsOwner=direct&&termsMode==='ADVANCE'&&!owner;
+ function changeMethod(value:string){
+  const supplier=requisition?.supplier;
+  const pct=Number(supplier?.advancePercentage??0);
+  const period=Number(supplier?.paymentDays??0);
+  setTermsMode(pct>0?'ADVANCE':period>0?'CREDIT':'IMMEDIATE');
+  setAdvance(String(pct));setDays(String(pct===100?0:period));
+  setMethod(value);setContractId('');setArticles({});setDelivery('PREPARE');
+ }
  const [reason,setReason]=useState('');
 
  const [assortments,setAssortments]=useState<any[]>([]);
@@ -302,8 +315,22 @@ export default function PurchaseConversion({
      };
     });
 
-   if(delivery==='NOW'&&!documentNo.trim())throw new Error('Enter the supplier delivery document.');
+   const paymentTerms=direct?{
+    mode:termsMode,
+    paymentDays:termsMode==='IMMEDIATE'||(termsMode==='ADVANCE'&&Number(advance)===100)?0:Number(days),
+    advancePercentage:termsMode==='ADVANCE'?advance.trim():'0'
+   }:null;
+   if(paymentTerms){
+    if(termsMode==='ADVANCE'&&(!/^\d{1,3}(?:\.\d{1,2})?$/.test(advance.trim())||Number(advance)<=0||Number(advance)>100))
+     throw new Error('Enter an advance above 0 and up to 100%, with at most two decimal places.');
+    if(termsMode!=='IMMEDIATE'&&!(termsMode==='ADVANCE'&&Number(advance)===100)&&
+       (!days.trim()||!Number.isInteger(Number(days))||Number(days)<(termsMode==='CREDIT'?1:0)||Number(days)>365))
+     throw new Error('Enter whole payment days up to 365. Credit requires at least one day.');
+    paymentTerms.advancePercentage=Number(paymentTerms.advancePercentage).toFixed(2);
+   }
+   if(!needsOwner&&delivery==='NOW'&&!documentNo.trim())throw new Error('Enter the supplier delivery document.');
    const payload={
+    ...(paymentTerms?{paymentTerms}:{}),
     method,contractId:direct?null:contractId,
     supplierArticles:Object.fromEntries(Object.entries(articles).filter(([,v])=>v.trim())),
     reason:reason.trim(),
@@ -370,6 +397,9 @@ export default function PurchaseConversion({
    try{
     const po=await api(path);
     setNotice('Order '+po.reference+' saved. Open Purchase orders to continue.');
+    if(!owner&&Number(po.execution.advancePercentage)>0&&po.execution.status==='PREPARED'){
+     setNotice(po.reference+' saved for owner review. No payment has been recorded.');return;
+    }
     if(delivery==='PREPARE'||po.execution.status!=='PREPARED')return;
     const now=delivery==='NOW';
     const summary=po.lines.map((l:any)=>l.procurementTerms.skuSnapshot+' x '+l.orderedQty+' @ PKR '+l.unitCost).join('\n');
@@ -457,7 +487,7 @@ export default function PurchaseConversion({
     </label>
 
     {routine&&<label>Pricing method
-     <select style={field} value={method} onChange={e=>{setMethod(e.target.value);setContractId('');setArticles({});}}>
+     <select style={field} value={method} onChange={e=>changeMethod(e.target.value)}>
       <option value="CONTRACT">Rate contract</option>
       <option value="NEGOTIATED" disabled={!requisition?.supplierId}>Negotiated · approved unit costs</option>
      </select>
@@ -477,14 +507,35 @@ export default function PurchaseConversion({
       )}
      </select>
     </label>}
-    {routine&&<label>Delivery
+    {direct&&<>
+     <label>Payment terms for this order
+      <select style={field} value={termsMode} onChange={e=>{setTermsMode(e.target.value);setDelivery('PREPARE');}}>
+       <option value="IMMEDIATE">Immediate payment</option>
+       <option value="CREDIT">Credit</option>
+       <option value="ADVANCE">Advance and balance</option>
+      </select>
+     </label>
+     {termsMode==='ADVANCE'&&<label>Advance (% of order)
+      <input type="number" style={field} min="0.01" max="100" step="0.01" value={advance} onChange={e=>setAdvance(e.target.value)}/>
+     </label>}
+     {(termsMode==='CREDIT'||(termsMode==='ADVANCE'&&Number(advance)!==100))&&
+      <label>{termsMode==='CREDIT'?'Credit days':'Balance days (0 for delivery)'}
+       <input type="number" style={field} min={termsMode==='CREDIT'?1:0} max={365} step={1} value={days} onChange={e=>setDays(e.target.value)}/>
+      </label>}
+     <div style={{gridColumn:'1 / -1'}} role="status">
+      Supplier defaults · {requisition?.supplier?.paymentDays??0} days · {requisition?.supplier?.advancePercentage??0}% advance.
+      {' '}Changes apply only to this order. Record payments separately.
+      {needsOwner&&<strong> An advance requires owner approval before issue.</strong>}
+     </div>
+    </>}
+    {routine&&!needsOwner&&<label>Delivery
      <select style={field} value={delivery} onChange={e=>setDelivery(e.target.value)}>
       <option value="PREPARE">Prepare order for review</option>
       <option value="LATER">Issue · later, partial or extra charges</option>
       <option value="NOW">Issue and receive · all good, no extra charges</option>
      </select>
     </label>}
-    {routine&&delivery==='NOW'&&<label>Supplier delivery document
+    {routine&&!needsOwner&&delivery==='NOW'&&<label>Supplier delivery document
      <input style={field} maxLength={160} value={documentNo} onChange={e=>setDocumentNo(e.target.value)}/>
     </label>}
     <label>
@@ -669,7 +720,7 @@ export default function PurchaseConversion({
     <button style={button}
      disabled={busy||(direct?!routine||!requisition.supplierId:!contractId)}
      onClick={()=>void convert()}
-    >{busy?'Processing...':delivery==='PREPARE'?'Create purchase order':'Create and review before issue'}</button>
+    >{busy?'Processing...':needsOwner?'Prepare for owner review':delivery==='PREPARE'?'Create purchase order':'Create and review before issue'}</button>
 
    </>}
 

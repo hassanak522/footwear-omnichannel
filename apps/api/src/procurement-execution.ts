@@ -57,6 +57,22 @@ const APPROVE=[
  'PROCUREMENT_MANAGER'
 ];
 
+function readPurchaseTerms(raw:unknown,negotiated:boolean){
+ if(raw===undefined)return null; // Older clients use supplier or contract defaults.
+ if(!negotiated||!raw||typeof raw!=='object'||Array.isArray(raw))
+  throw new BadRequestException('Only negotiated orders accept custom payment terms');
+ const {mode,paymentDays,advancePercentage}=raw as Record<string,unknown>;
+ if(typeof paymentDays!=='number'||!Number.isInteger(paymentDays)||paymentDays<0||paymentDays>365||
+    typeof advancePercentage!=='string'||!/^\d{1,3}(?:\.\d{1,2})?$/.test(advancePercentage))
+  throw new BadRequestException('Invalid payment days or advance percentage');
+ const pct=Number(advancePercentage);
+ if(!((mode==='IMMEDIATE'&&paymentDays===0&&pct===0)||
+      (mode==='CREDIT'&&paymentDays>0&&pct===0)||
+      (mode==='ADVANCE'&&pct>0&&pct<=100&&(pct<100||paymentDays===0))))
+  throw new BadRequestException('Payment schedule does not match the order terms');
+ return {mode,paymentDays,advancePercentage:pct.toFixed(2)};
+}
+
 function uuid(value:unknown):string{
  if(
   typeof value!=='string'||
@@ -213,6 +229,7 @@ export class ProcurementExecutionController{
   const requestId=uuid(body?.requestId);
   const negotiated=body?.method==='NEGOTIATED';
   if(negotiated&&body.contractId!=null)throw new BadRequestException('Choose one purchase method');
+  const paymentTerms=readPurchaseTerms(body?.paymentTerms,negotiated);
   const contractId=negotiated?null:uuid(body?.contractId);
   const references:Record<string,string>={};
   const entries=Object.entries(body?.supplierArticles??{});
@@ -278,6 +295,7 @@ export class ProcurementExecutionController{
   );
 
   const purchaseConfiguration=JSON.stringify({
+   ...(paymentTerms?{paymentTerms}:{}),
    ...(entries.length?{supplierArticles:references}:{}),
    packs:requestedPacks,
    conversions:requestedConversions
@@ -782,8 +800,8 @@ export class ProcurementExecutionController{
      destinationChannel,
      merchandiseTotal:total,
      approvedTotal:req.estimatedTotal,
-     paymentDays:contract?.paymentDays??supplier.paymentDays,
-     advancePercentage:contract?.advancePercentage??supplier.advancePercentage,
+     paymentDays:contract?.paymentDays??paymentTerms?.paymentDays??supplier.paymentDays,
+     advancePercentage:contract?.advancePercentage??(paymentTerms?new Prisma.Decimal(paymentTerms.advancePercentage):supplier.advancePercentage),
      rebatePercentage:contract?.rebatePercentage??new Prisma.Decimal(0),
      promisedDeliveryAt:new Date(
       now.getTime()+maximumLeadTime*86400000
@@ -791,6 +809,7 @@ export class ProcurementExecutionController{
      commercialSnapshot:json({
       requisitionId:req.id,
       requisitionVersion:req.version,
+      ...(paymentTerms?{paymentTerms}:{}),
       purchaseMethod:negotiated?'NEGOTIATED_V1':'CONTRACT',
       supplierArticles:references,
       contractCode:contract?.code??null,
@@ -876,6 +895,9 @@ export class ProcurementExecutionController{
       (req.supplierId===null&&req.approvalLimitSnapshot!==null&&
        req.estimatedTotal.lte(req.approvalLimitSnapshot)))
     ));
+   if(!owner&&snapshot.purchaseMethod==='NEGOTIATED_V1'&&!execution.advancePercentage.eq(0)){
+    throw new ForbiddenException('Owner approval is required for negotiated advances');
+   }
    if(delegated&&!owner&&!routineAuthorization){
     throw new ForbiddenException('Owner approval required for changed or exceptional commercial terms');
    }

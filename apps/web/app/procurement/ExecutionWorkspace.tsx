@@ -306,6 +306,12 @@ export default function ExecutionWorkspace({roles=[],catalog=[],onOrders,revisio
   [o.reference,o.supplier?.name,o.supplier?.code,...Object.values(o.procurementExecution?.commercialSnapshot?.supplierArticles??{})]
    .join(' ').toLowerCase().includes(search.trim().toLowerCase()));
  const page=Math.min(orderPage,Math.max(0,Math.ceil(filtered.length/15)-1));
+ function paymentLabel(x:any){
+  const pct=Number(x.advancePercentage);
+  if(pct===100)return 'Full advance';
+  if(pct>0)return pct+'% advance · balance '+(x.paymentDays? 'in '+x.paymentDays+' days':'on delivery');
+  return x.paymentDays?'Credit · '+x.paymentDays+' days':'Immediate payment';
+ }
  function printPurchase(o:any){
   const x=o.procurementExecution;
   const win=window.open('','_blank');
@@ -320,7 +326,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[],onOrders,revisio
   add('h1','Walkify · Purchase order');
   add('h2',o.reference+' / '+x.status);
   add('p',o.supplier.name+' · '+new Date(o.createdAt).toLocaleDateString('en-PK')+' · '+(o.procurementRequisition?.destinationLocation?.name??''));
-  add('p','Terms: '+x.paymentDays+' days · Advance '+x.advancePercentage+'% · Rebate '+x.rebatePercentage+'%');
+  add('p',paymentLabel(x)+' · Rebate '+x.rebatePercentage+'%');
   const table=doc.createElement('table');table.style.width='100%';doc.body.appendChild(table);
   function row(cells:string[]){
    const tr=table.insertRow();
@@ -493,6 +499,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[],onOrders,revisio
      sections={['Order','Connected history']} current={view} onSelect={setView}>
      <div style={panel}>
       <p>{execution?.commercialSnapshot?.purchaseMethod==='NEGOTIATED_V1'?'Negotiated prices':execution?.contractId?'Rate contract':'Purchase order'} · PKR {execution?.merchandiseTotal}</p>
+      {execution&&<p>Agreed terms · {paymentLabel(execution)}. See settlements for actual payments.</p>}
       {execution&&<button type="button" style={button} onClick={()=>printPurchase(order)}>Print purchase order</button>}
       {view==='Connected history'?<>
       <p>Requisition: {order.procurementRequisition?.reference??'Not linked'} · Order: {order.reference} · Status: {execution?.status??'Unavailable'}</p>
@@ -516,7 +523,10 @@ export default function ExecutionWorkspace({roles=[],catalog=[],onOrders,revisio
       display:'flex',gap:8,marginTop:16
      }}>
 
-      {manager&&execution?.status==='PREPARED'&&
+      {execution?.status==='PREPARED'&&execution?.commercialSnapshot?.purchaseMethod==='NEGOTIATED_V1'&&
+       Number(execution.advancePercentage)>0&&!roles.includes('SUPER_ADMIN')
+       ?<p>Waiting for owner approval of advance terms.</p>
+       :manager&&execution?.status==='PREPARED'&&
        <button style={button} disabled={busy}
         onClick={()=>action(
          'orders/'+selected+'/approve',

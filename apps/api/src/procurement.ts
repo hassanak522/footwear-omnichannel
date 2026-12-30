@@ -821,7 +821,9 @@ export class ProcurementController {
     destinationLocation:{
      select:{code:true,name:true}
     },
-    supplier:{select:{name:true,code:true}},
+    supplier:{select:{name:true,code:true,
+     ...(has(user,PROCUREMENT_ROLES)?{paymentDays:true,advancePercentage:true}:{})
+    }},
     lines:true,
     approvals:true
    },
