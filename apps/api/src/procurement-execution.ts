@@ -211,7 +211,17 @@ export class ProcurementExecutionController{
   id=uuid(id);
 
   const requestId=uuid(body?.requestId);
-  const contractId=uuid(body?.contractId);
+  const negotiated=body?.method==='NEGOTIATED';
+  if(negotiated&&body.contractId!=null)throw new BadRequestException('Choose one purchase method');
+  const contractId=negotiated?null:uuid(body?.contractId);
+  const references:Record<string,string>={};
+  const entries=Object.entries(body?.supplierArticles??{});
+  if(entries.length>500)throw new BadRequestException('Too many supplier references');
+  for(const [key,value] of entries.sort()){
+   if(typeof value!=='string'||!value.trim()||value.length>80)
+    throw new BadRequestException('Invalid supplier article reference');
+   references[uuid(key)]=value.trim();
+  }
   const explanation=reason(body?.reason);
 
   // R12_PROCUREMENT_PACK_EXECUTION
@@ -268,6 +278,7 @@ export class ProcurementExecutionController{
   );
 
   const purchaseConfiguration=JSON.stringify({
+   ...(entries.length?{supplierArticles:references}:{}),
    packs:requestedPacks,
    conversions:requestedConversions
   });
@@ -288,6 +299,12 @@ export class ProcurementExecutionController{
 
    assertLocation(user,req.destinationLocationId);
 
+   if(Object.keys(references).some(key=>!req.lines.some(l=>l.variantId===key)))
+    throw new BadRequestException('Article reference must match a requisition line');
+   if(negotiated&&(!req.supplierId||req.approvalLimitSnapshot===null||
+      !await recordedRetailScope(tx,id)||
+      !await retailPurchaseActor(tx,user,req.destinationLocationId,req.purpose)))
+    throw new ForbiddenException('Negotiated orders require a supplier and an owner or assigned central merchandise requisition');
    const frozenPlan=await readCartonPlan(tx,id);
 
    if(
@@ -362,37 +379,18 @@ export class ProcurementExecutionController{
     );
    }
 
-   const contract=await tx.procurementRateContract.findUnique({
-    where:{id:contractId},
-    include:{supplier:true,lines:true}
-   });
-
+   const contract=contractId?await tx.procurementRateContract.findUnique({
+    where:{id:contractId},include:{supplier:true,lines:true}
+   }):null;
    const now=new Date();
-
-   if(
-    !contract||
-    contract.status!=='ACTIVE'||
-    contract.startsAt>now||
-    contract.endsAt<=now||
-    !contract.supplier.active||
-    contract.supplier.procurementBlocked
-   ){
-    throw new ConflictException(
-     'Active eligible supplier contract required'
-    );
-   }
-
-   if(req.supplierId&&req.supplierId!==contract.supplierId){
-    throw new ConflictException(
-     'Contract supplier differs from approved requisition'
-    );
-   }
-
-   if(contract.currency!=='PKR'){
-    throw new ConflictException(
-     'Unsupported procurement currency'
-    );
-   }
+   if(!negotiated&&(!contract||contract.status!=='ACTIVE'||
+      contract.startsAt>now||contract.endsAt<=now||contract.currency!=='PKR'))
+    throw new ConflictException('An active PKR contract is required');
+   const supplier=contract?.supplier??(negotiated&&req.supplierId?
+    await tx.supplier.findUnique({where:{id:req.supplierId}}):null);
+   if(!supplier?.active||supplier.procurementBlocked||
+      (req.supplierId&&req.supplierId!==supplier.id))
+    throw new ConflictException('An eligible supplier matching the requisition is required');
 
    const variants=await tx.productVariant.findMany({
     where:{id:{in:req.lines.map(l=>l.variantId)}},
@@ -535,7 +533,10 @@ export class ProcurementExecutionController{
      );
     }
 
-    const rate=contract.lines
+    const rate=!contract?{
+     id:null,minimumQuantity:1,orderMultiple:1,leadTimeDays:supplier.leadTimeDays,
+     unitCost:line.estimatedUnitCost
+    }:contract.lines
      .filter(r=>
       r.variantId===line.variantId&&
       r.minimumQuantity<=line.quantity
@@ -559,7 +560,7 @@ export class ProcurementExecutionController{
 
     if(rate.unitCost.lte(0)){
      throw new ConflictException(
-      'Invalid contract unit cost'
+      'Purchase unit cost must be positive'
      );
     }
 
@@ -568,21 +569,22 @@ export class ProcurementExecutionController{
     maximumLeadTime=Math.max(
      maximumLeadTime,
      rate.leadTimeDays,
-     contract.supplier.leadTimeDays
+     supplier.leadTimeDays
     );
 
     return {line,variant,rate};
    });
 
    if(
-    total.lt(contract.minimumOrderValue)||
-    total.lt(contract.supplier.minimumOrderValue)
+    (contract&&total.lt(contract.minimumOrderValue))||
+    total.lt(supplier.minimumOrderValue)
    ){
     throw new ConflictException(
      'Minimum commercial order value not satisfied'
     );
    }
 
+   if(negotiated&&!total.eq(req.estimatedTotal))throw new ConflictException("Negotiated total must equal the approved amount");
    if(total.gt(req.estimatedTotal)){
     throw new ConflictException(
      'Contract value exceeds approved requisition amount'
@@ -664,7 +666,7 @@ export class ProcurementExecutionController{
    await tx.purchaseOrder.create({
     data:{
      id:orderId,
-     supplierId:contract.supplierId,
+     supplierId:supplier.id,
      warehouseId:req.destinationLocationId,
      reference:'PO-'+randomUUID(),
      status:'DRAFT',
@@ -780,19 +782,21 @@ export class ProcurementExecutionController{
      destinationChannel,
      merchandiseTotal:total,
      approvedTotal:req.estimatedTotal,
-     paymentDays:contract.paymentDays,
-     advancePercentage:contract.advancePercentage,
-     rebatePercentage:contract.rebatePercentage,
+     paymentDays:contract?.paymentDays??supplier.paymentDays,
+     advancePercentage:contract?.advancePercentage??supplier.advancePercentage,
+     rebatePercentage:contract?.rebatePercentage??new Prisma.Decimal(0),
      promisedDeliveryAt:new Date(
       now.getTime()+maximumLeadTime*86400000
      ),
      commercialSnapshot:json({
       requisitionId:req.id,
       requisitionVersion:req.version,
-      contractCode:contract.code,
-      contractVersion:contract.version,
-      supplierId:contract.supplierId,
-      supplierName:contract.supplier.name,
+      purchaseMethod:negotiated?'NEGOTIATED_V1':'CONTRACT',
+      supplierArticles:references,
+      contractCode:contract?.code??null,
+      contractVersion:contract?.version??null,
+      supplierId:supplier.id,
+      supplierName:supplier.name,
       createdById:user.id,
       reason:explanation,
       quantityBasis:'BASE_UNIT',
@@ -987,7 +991,17 @@ export class ProcurementExecutionController{
 
    const now=new Date();
 
-   if(
+   const snapshot=execution.commercialSnapshot as Record<string,unknown>;
+   const req=order.procurementRequisition;
+   if(!execution.contractId){
+    if(snapshot.purchaseMethod!=='NEGOTIATED_V1'||!req||req.status!=='CONVERTED'||
+       req.id!==snapshot.requisitionId||req.supplierId!==order.supplierId||
+       req.destinationLocationId!==order.warehouseId||req.purchaseOrderId!==order.id||
+       !execution.merchandiseTotal.eq(req.estimatedTotal)||
+       !await recordedRetailScope(tx,req.id)||
+       !await retailPurchaseActor(tx,user,order.warehouseId,execution.purpose))
+     throw new ConflictException('Negotiated order authorization could not be confirmed');
+   }else if(
     !contract||
     contract.status!=='ACTIVE'||
     contract.startsAt>now||

@@ -182,6 +182,8 @@ export default function ProcurementPage(){
  const [receivingWarehouses,setReceivingWarehouses]=useState<any[]>([]);
  const [catalog,setCatalog]=useState<any[]>([]);
  const [suppliers,setSuppliers]=useState<any[]>([]);
+ const [purchaseHistory,setPurchaseHistory]=useState<any[]>([]);
+ const [purchaseRevision,setPurchaseRevision]=useState(0);
  const [contracts,setContracts]=useState<any[]>([]);
  const [requests,setRequests]=useState<any[]>([]);
  const [scorecards,setScorecards]=useState<any[]>([]);
@@ -509,12 +511,12 @@ export default function ProcurementPage(){
 
     {loadedTab===tab&&tab==='Purchase execution'&&executionAccess&&
      <>
-      <PurchaseConversion
+      <PurchaseConversion history={purchaseHistory} refresh={()=>setPurchaseRevision(n=>n+1)}
        requests={requests}
        contracts={contracts}
        roles={session.roles}
       />
-      <ExecutionWorkspace roles={session.roles} catalog={catalog}/>
+      <ExecutionWorkspace onOrders={setPurchaseHistory} revision={purchaseRevision} roles={session.roles} catalog={catalog}/>
      </>
     }
 
@@ -545,7 +547,7 @@ export default function ProcurementPage(){
         onChange={v=>{if(busy)return;setLoadedTab('');setCatalog([]);setLines([{...blankLine}]);setCartonEditorKey(n=>n+1);setRequest(previous=>({...previous,purpose:v}));}}/>
        {request.purpose==='SERVICES'&&<p className="muted">Service requisitions require non-stock acceptance and cannot be converted into stock purchase orders. For ordinary authorized expenses use <a href="/admin/expenses">Expenses & petty cash</a>.</p>}
 
-       {commercialAccess&&<Select label="Supplier (optional)"
+       {commercialAccess&&<Select label="Supplier (required for negotiated orders)"
         value={request.supplierId}
         options={supplierOptions}
         onChange={v=>setRequest({...request,supplierId:v})}/>}
@@ -622,7 +624,7 @@ export default function ProcurementPage(){
          value={line.quantity}
          onChange={v=>changeLine(index,'quantity',v)}/>
 
-        <Field label="Estimated unit cost (PKR)" type="number"
+        <Field label="Unit cost in PKR (exact for negotiated orders)" type="number"
          value={line.estimatedUnitCost}
          onChange={v=>changeLine(index,'estimatedUnitCost',v)}/>
 

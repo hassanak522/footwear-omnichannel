@@ -113,7 +113,7 @@ function Table({
  </div>;
 }
 
-export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[];catalog?:any[]}){
+export default function ExecutionWorkspace({roles=[],catalog=[],onOrders,revision=0}:{roles?:string[];catalog?:any[];onOrders?:(rows:any[])=>void;revision?:number}){
 
  const [orders,setOrders]=useState<any[]>([]);
  const [selected,setSelected]=useState('');
@@ -164,7 +164,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
 
  async function loadOrders(){
   const data=await readRegisterPages(request,'orders',500);
-  setOrders(data);
+  setOrders(data);onOrders?.(data);
  }
 
  async function loadDetails(id:string){
@@ -237,7 +237,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
    await loadOrders();
 
   },'Execution workspace loaded',false);
- },[]);
+ },[revision]);
 
  useEffect(()=>{
   if(tab==='Barcodes'&&warehouse){
@@ -298,7 +298,43 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
  useEffect(()=>{if(!order)setOrderOpen(false);},[order]);
  const [view,setView]=useState('Order');
  const [orderPage,setOrderPage]=useState(0);
- const page=Math.min(orderPage,Math.max(0,Math.ceil(orders.length/15)-1));
+ const [search,setSearch]=useState('');
+ const [pendingOnly,setPendingOnly]=useState(false);
+ const outstanding=(o:any)=>['ISSUED','PARTIALLY_RECEIVED'].includes(o.procurementExecution?.status)
+  ?o.lines.reduce((sum:number,l:any)=>sum+Math.max(0,l.orderedQty-l.receivedQty),0):0;
+ const filtered=orders.filter(o=>(!pendingOnly||outstanding(o)>0)&&
+  [o.reference,o.supplier?.name,o.supplier?.code,...Object.values(o.procurementExecution?.commercialSnapshot?.supplierArticles??{})]
+   .join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+ const page=Math.min(orderPage,Math.max(0,Math.ceil(filtered.length/15)-1));
+ function printPurchase(o:any){
+  const x=o.procurementExecution;
+  const win=window.open('','_blank');
+  if(!win){setError('Allow pop-ups to print the purchase order.');return;}
+  win.opener=null;
+  const doc=win.document;
+  doc.title=String(o.reference);
+  doc.body.style.cssText='font:14px system-ui;color:#132b39;margin:32px';
+  function add(tag:string,value:string){
+   const el=doc.createElement(tag);el.textContent=value;doc.body.appendChild(el);
+  }
+  add('h1','Walkify · Purchase order');
+  add('h2',o.reference+' / '+x.status);
+  add('p',o.supplier.name+' · '+new Date(o.createdAt).toLocaleDateString('en-PK')+' · '+(o.procurementRequisition?.destinationLocation?.name??''));
+  add('p','Terms: '+x.paymentDays+' days · Advance '+x.advancePercentage+'% · Rebate '+x.rebatePercentage+'%');
+  const table=doc.createElement('table');table.style.width='100%';doc.body.appendChild(table);
+  function row(cells:string[]){
+   const tr=table.insertRow();
+   cells.forEach(value=>{const td=tr.insertCell();td.textContent=value;td.style.cssText='border-bottom:1px solid #ccc;padding:8px';});
+  }
+  row(['SKU','Product / colour / size','Supplier article','Units','PKR/unit']);
+  for(const l of o.lines){
+   const r=l.procurementTerms;
+   row([r?.skuSnapshot??l.variantId,[r?.productSnapshot,r?.colorSnapshot,r?.sizeSnapshot].join(' '),
+    x.commercialSnapshot?.supplierArticles?.[l.variantId]??'',String(l.orderedQty),String(l.unitCost)]);
+  }
+  add('h3','Merchandise total · PKR '+x.merchandiseTotal);
+  win.print();
+ }
  const evidence=<div style={grid}>
     <label>
      Business reason
@@ -418,17 +454,22 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
   {tab==='Purchase orders'&&
    <div style={panel}>
     <h3>Controlled purchase orders</h3>
+    <div style={{display:'flex',gap:16,flexWrap:'wrap',alignItems:'center'}}>
+     <input aria-label="Search purchase orders" placeholder="Supplier, article or PO" style={{padding:10,minWidth:230}}
+      value={search} onChange={e=>{setSearch(e.target.value);setOrderPage(0);}}/>
+     <label><input type="checkbox" checked={pendingOnly} onChange={e=>{setPendingOnly(e.target.checked);setOrderPage(0);}}/> Outstanding deliveries only</label>
+    </div>
 
     <Table
      headers={[
       'Reference','Supplier','Status',
-      'Approved value','Action'
+      'Order value','Units awaiting posting','Action'
      ]}
-     rows={orders.slice(page*15,(page+1)*15).map(row=>[
+     rows={filtered.slice(page*15,(page+1)*15).map(row=>[
       row.reference??row.code??row.id,
       row.supplier?.name,
       row.procurementExecution?.status,
-      money(row.procurementExecution?.approvedTotal),
+      money(row.procurementExecution?.merchandiseTotal),String(outstanding(row)),
       <button key={row.id}
        style={button}
        disabled={busy}
@@ -445,12 +486,14 @@ export default function ExecutionWorkspace({roles=[],catalog=[]}:{roles?:string[
     />
 
 
-    <RegisterPages page={page} count={orders.length} size={15} onPage={setOrderPage}/>
+    <RegisterPages page={page} count={filtered.length} size={15} onPage={setOrderPage}/>
     {orderOpen&&order&&<RecordWorkspace title={String(order.reference??order.code??order.id)}
      subtitle={[order.supplier?.name,execution?.status].filter(Boolean).join(' · ')}
      busy={busy} onBack={()=>setOrderOpen(false)} feedback={feedback}
      sections={['Order','Connected history']} current={view} onSelect={setView}>
      <div style={panel}>
+      <p>{execution?.commercialSnapshot?.purchaseMethod==='NEGOTIATED_V1'?'Negotiated prices':execution?.contractId?'Rate contract':'Purchase order'} · PKR {execution?.merchandiseTotal}</p>
+      {execution&&<button type="button" style={button} onClick={()=>printPurchase(order)}>Print purchase order</button>}
       {view==='Connected history'?<>
       <p>Requisition: {order.procurementRequisition?.reference??'Not linked'} · Order: {order.reference} · Status: {execution?.status??'Unavailable'}</p>
       <p>Ordered units: {(order.lines??[]).reduce((n:number,l:any)=>n+Number(l.orderedQty||0),0)} · Received units: {(order.lines??[]).reduce((n:number,l:any)=>n+Number(l.receivedQty||0),0)} · Not yet received: {(order.lines??[]).reduce((n:number,l:any)=>n+Math.max(0,Number(l.orderedQty||0)-Number(l.receivedQty||0)),0)}</p>

@@ -65,13 +65,14 @@ async function api(path:string,body?:unknown){
 }
 
 type Props={
+ history:any[];refresh:()=>void;
  requests:any[];
  contracts:any[];
  roles:string[];
 };
 
 export default function PurchaseConversion({
- requests,contracts,roles
+ requests,contracts,roles,history,refresh
 }:Props){
 
  const allowed=roles.some(role=>[
@@ -82,6 +83,11 @@ export default function PurchaseConversion({
 
  const [requestId,setRequestId]=useState('');
  const [contractId,setContractId]=useState('');
+ const [method,setMethod]=useState('CONTRACT');
+ const [articles,setArticles]=useState<Record<string,string>>({});
+ const [delivery,setDelivery]=useState('PREPARE');
+ const [documentNo,setDocumentNo]=useState('');
+ const direct=method==='NEGOTIATED';
  const [reason,setReason]=useState('');
 
  const [assortments,setAssortments]=useState<any[]>([]);
@@ -112,6 +118,8 @@ export default function PurchaseConversion({
   row=>row.id===requestId
  );
 
+ const routine=!!requisition?.retailApprovalDelegated&&
+  (roles.includes('SUPER_ADMIN')||roles.includes('RETAIL_CENTRAL_OPERATOR'));
  const lines:any[]=requisition?.lines??[];
 
  const quantities=new Map<string,number>(
@@ -176,6 +184,7 @@ export default function PurchaseConversion({
 
  function selectRequisition(id:string){
 
+  setMethod('CONTRACT');setDelivery('PREPARE');setArticles({});setDocumentNo('');
   setRequestId(id);
   setContractId('');
   setPacks({});
@@ -195,9 +204,9 @@ export default function PurchaseConversion({
 
   try{
 
-   if(!requisition||!contractId){
+   if(!requisition||(direct?(!routine||!requisition.supplierId):!contractId)){
     throw new Error(
-     'Select an approved requisition and active contract.'
+     'Select a supplier-linked merchandise requisition for negotiated pricing or choose an active contract.'
     );
    }
 
@@ -207,7 +216,7 @@ export default function PurchaseConversion({
     );
    }
 
-   if(!eligibleContracts.some(row=>row.id===contractId)){
+   if(!direct&&!eligibleContracts.some(row=>row.id===contractId)){
     throw new Error('Selected contract is not eligible.');
    }
 
@@ -293,8 +302,10 @@ export default function PurchaseConversion({
      };
     });
 
+   if(delivery==='NOW'&&!documentNo.trim())throw new Error('Enter the supplier delivery document.');
    const payload={
-    contractId,
+    method,contractId:direct?null:contractId,
+    supplierArticles:Object.fromEntries(Object.entries(articles).filter(([,v])=>v.trim())),
     reason:reason.trim(),
     packs:selectedPacks.sort(
      (a,b)=>a.assortmentId.localeCompare(b.assortmentId)
@@ -339,7 +350,7 @@ export default function PurchaseConversion({
     }));
    }
 
-   await api('convert/'+requisition.id,{
+   const created=await api('convert/'+requisition.id,{
     ...payload,
     requestId:operationId
    });
@@ -353,9 +364,41 @@ export default function PurchaseConversion({
    setUnitSelections({});
    setUnitQuantities({});
 
-   setNotice(
-    'Purchase order created. Open Purchase execution and refresh to review and approve it.'
-   );
+   setMethod('CONTRACT');setDelivery('PREPARE');setArticles({});setDocumentNo('');
+   let step='review';
+   const path='orders/'+created.orderId;
+   try{
+    const po=await api(path);
+    setNotice('Order '+po.reference+' saved. Open Purchase orders to continue.');
+    if(delivery==='PREPARE'||po.execution.status!=='PREPARED')return;
+    const now=delivery==='NOW';
+    const summary=po.lines.map((l:any)=>l.procurementTerms.skuSnapshot+' x '+l.orderedQty+' @ PKR '+l.unitCost).join('\n');
+    if(!window.confirm([po.reference+' / '+po.supplier.name,summary,
+      'Total PKR '+po.execution.merchandiseTotal+' / payment days '+po.execution.paymentDays+
+      ' / advance '+po.execution.advancePercentage+'% / rebate '+po.execution.rebatePercentage+'%',
+      now?'I physically checked every unit. All are present and undamaged, with no extra landed costs. Issue and post stock against '+documentNo.trim()+'?':'Approve and issue for later or partial delivery?',
+      'Cancel keeps the prepared order.'].join('\n')))return;
+    step='approval';
+    const approvedOrder=await api(path+'/approve',{expectedVersion:po.execution.version,reason:reason.trim()});
+    step='issue';
+    await api(path+'/issue',{expectedVersion:approvedOrder.version,reason:reason.trim()});
+    if(!now){setNotice(po.reference+' issued. Receive each delivery in Purchase execution.');return;}
+    step='receipt';
+    const receipt=await api(path+'/receipts',{requestId:crypto.randomUUID(),supplierDocument:documentNo.trim(),
+     notes:'Complete physical delivery confirmed by operator',lines:po.lines.map((l:any)=>({orderLineId:l.id,deliveredQty:l.orderedQty}))});
+    step='quality inspection';
+    for(const l of receipt.lines){
+     await api('receipts/'+receipt.id+'/quality',{requestId:crypto.randomUUID(),receiptLineId:l.id,
+      acceptedQty:l.deliveredQty,rejectedQty:0,quarantinedQty:0,reason:'Full quantity physically inspected and accepted'});
+    }
+    step='stock posting';
+    await api('receipts/'+receipt.id+'/post',{expectedVersion:receipt.version+receipt.lines.length,
+     reason:'Post complete inspected delivery without extra charges'});
+    setNotice(po.reference+' / '+receipt.receiptNumber+' posted. Register the supplier invoice separately.');
+   }catch(err){
+    setNotice('');
+    throw new Error('Order saved. Check '+step+' in Purchase orders before retrying. Earlier steps may have completed. '+(err instanceof Error?err.message:String(err)));
+   }finally{refresh();}
 
   }catch(e){
 
@@ -379,8 +422,8 @@ export default function PurchaseConversion({
 
 
   <p style={{color:'#64748b'}}>
-   Create a controlled purchase order using approved
-   quantities and an active supplier rate contract.
+   Use approved requisition prices for a negotiated order, or apply an active rate contract.
+   For negotiated orders, select the supplier when creating the warehouse merchandise requisition.
   </p>
 
   {error&&<p role="alert" style={{
@@ -413,11 +456,17 @@ export default function PurchaseConversion({
      </select>
     </label>
 
-    <label>
+    {routine&&<label>Pricing method
+     <select style={field} value={method} onChange={e=>{setMethod(e.target.value);setContractId('');setArticles({});}}>
+      <option value="CONTRACT">Rate contract</option>
+      <option value="NEGOTIATED" disabled={!requisition?.supplierId}>Negotiated · approved unit costs</option>
+     </select>
+    </label>}
+    {!direct&&<label>
      Active supplier contract
      <select style={field}
       value={contractId}
-      onChange={e=>setContractId(e.target.value)}
+      onChange={e=>{setContractId(e.target.value);setArticles({});}}
      >
       <option value="">Select contract</option>
       {eligibleContracts.map(row=>
@@ -427,8 +476,17 @@ export default function PurchaseConversion({
        </option>
       )}
      </select>
-    </label>
-
+    </label>}
+    {routine&&<label>Delivery
+     <select style={field} value={delivery} onChange={e=>setDelivery(e.target.value)}>
+      <option value="PREPARE">Prepare order for review</option>
+      <option value="LATER">Issue · later, partial or extra charges</option>
+      <option value="NOW">Issue and receive · all good, no extra charges</option>
+     </select>
+    </label>}
+    {routine&&delivery==='NOW'&&<label>Supplier delivery document
+     <input style={field} maxLength={160} value={documentNo} onChange={e=>setDocumentNo(e.target.value)}/>
+    </label>}
     <label>
      Business reason
      <input style={field}
@@ -441,6 +499,23 @@ export default function PurchaseConversion({
 
    {requisition&&<>
 
+    <h4>{requisition.supplier?.name??'Supplier from contract'} · PKR {requisition.estimatedTotal} approved</h4>
+    <details open={direct}><summary>Supplier articles and previous order prices</summary>
+     <div style={{overflowX:'auto'}}><table style={{width:'100%',textAlign:'left'}}>
+      <thead><tr><th>SKU</th><th>Units</th><th>Requisition PKR/unit</th><th>Last received PO price</th><th>Supplier article (optional)</th></tr></thead>
+      <tbody>{lines.map(l=>{
+       const sid=requisition.supplierId??eligibleContracts.find(c=>c.id===contractId)?.supplierId;
+       const prior=history.find(o=>o.supplierId===sid&&o.warehouseId===requisition.destinationLocationId&&
+        o.procurementExecution?.status!=='CANCELLED'&&o.lines.some((v:any)=>v.variantId===l.variantId&&v.receivedQty>0));
+       const price=prior?.lines.find((v:any)=>v.variantId===l.variantId)?.unitCost;
+       return <tr key={l.id}><td>{l.skuSnapshot}</td><td>{l.quantity}</td><td>{l.estimatedUnitCost}</td>
+        <td>{price!=null?'PKR '+price+' ('+(Number(l.estimatedUnitCost)-Number(price)).toFixed(2)+' difference)':'—'}</td>
+        <td><input style={field} aria-label={'Supplier article for '+l.skuSnapshot} maxLength={80}
+         placeholder={prior?.procurementExecution?.commercialSnapshot?.supplierArticles?.[l.variantId]??''}
+         value={articles[l.variantId]??''} onChange={e=>setArticles({...articles,[l.variantId]:e.target.value})}/></td></tr>;
+      })}</tbody>
+     </table></div>
+    </details>
     <h4>Approved quantities and purchase units</h4>
 
     {requisition.cartonPlan
@@ -448,8 +523,7 @@ export default function PurchaseConversion({
       <CartonPlanSummary plan={requisition.cartonPlan}/>
       <p style={{color:'#64748b'}}>
        The approved carton composition and quantities
-       are fixed. The supplier contract determines
-       actual purchase prices.
+       are fixed. Pricing follows the selected method.
       </p>
      </>
      :<>
@@ -587,15 +661,15 @@ export default function PurchaseConversion({
     <p style={{color:'#64748b'}}>
      Combined carton quantities cannot exceed approved
      SKU quantities. Remaining quantities use base units.
-     Contract pricing and eligibility remain authoritative.
+     Pricing follows the selected method.
     </p>
 
     </>}
 
     <button style={button}
-     disabled={busy||!contractId}
+     disabled={busy||(direct?!routine||!requisition.supplierId:!contractId)}
      onClick={()=>void convert()}
-    >{busy?'Processing...':'Create purchase order'}</button>
+    >{busy?'Processing...':delivery==='PREPARE'?'Create purchase order':'Create and review before issue'}</button>
 
    </>}
 
