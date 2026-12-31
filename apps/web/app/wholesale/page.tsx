@@ -2338,7 +2338,92 @@ function WholesaleNetCommercialSummary({
 
 }
 
+function BulkPricing({warehouseId,catalog,customers,busy,run,done}:{
+ warehouseId:string;catalog:Row[];customers:Row[];busy:boolean;
+ run:(fn:()=>Promise<void>)=>Promise<void>;done:(message:string,pricing:Row)=>void;
+}){
+ const [article,choose]=useState('');
+ const [variants,load]=useState<Row[]>([]);
+ const [ids,select]=useState<string[]>([]);
+ const [customer,scope]=useState('');
+ const [minimum,quantity]=useState('1');
+ const [price,amount]=useState('');
+ const [preview,review]=useState<Row|null>(null);
+ const products=Array.from(new Map<string,Row>(catalog.map(v=>[v.productId,v] as [string,Row])).values());
+ const customerName=customer?customers.find(c=>c.id===customer)?.businessName:'Standard';
+ const payload={warehouseId,productId:article,variantIds:ids,minimumQty:Number(minimum),unitPrice:price.trim(),
+  ...(customer?{customerId:customer}:{})};
+ const previous=new Map<string,Row>((preview?.rows??[]).map((r:Row)=>[r.variantId,r]));
+ const count=preview?.rows.filter((r:Row)=>r.changed).length??0;
+ function openProduct(id:string){
+  choose(id);review(null);select([]);load([]);amount('');quantity('1');scope('');
+  if(id)void run(async()=>{
+   const rows:Row[]=await api('catalog?'+new URLSearchParams({warehouseId,productId:id}));
+   load(rows);select(rows.map(v=>v.id));
+  });
+ }
+ async function submit(){
+  if(!Number.isInteger(payload.minimumQty)||payload.minimumQty<1||payload.minimumQty>100000||
+   !/^\d{1,10}(?:\.\d{1,2})?$/.test(payload.unitPrice)||Number(price)<=0)
+   throw new Error('Use a whole minimum quantity from 1 to 100000 and a positive PKR price with up to two decimals.');
+  if(!preview){
+   review(await api('prices/bulk',{...payload,mode:'preview'}));return;
+  }
+  if(!window.confirm('Save '+count+' wholesale prices for '+variants[0].product+'?\n'+customerName+
+    ' · PKR '+price+' per unit · minimum '+minimum+' per SKU'))return;
+  try{
+   const result=await api('prices/bulk',{...payload,mode:'apply',expected:preview.expected});
+   done('Saved '+result.saved+' wholesale prices for '+customerName+' at minimum '+minimum+' per SKU.',payload);
+  }finally{review(null);}
+ }
+ return <fieldset disabled={busy} style={{padding:0,border:0,minWidth:0}}>
+  <p>Load the catalog above by article number, product name or SKU. Choosing an article selects all its active sizes and colours.</p>
+  <div style={grid}>
+   <Field label="Product / article"><select style={input} value={article} onChange={e=>openProduct(e.target.value)}>
+    <option value="">Choose an article</option>
+    {products.map(p=><option key={p.productId} value={p.productId}>{p.product} · {p.articleNumber||p.sku}</option>)}
+   </select></Field>
+   <Field label="Customer"><select style={input} value={customer} onChange={e=>{scope(e.target.value);review(null);}}>
+    <option value="">Standard wholesale prices</option>
+    {customers.map(c=><option key={c.id} value={c.id}>{c.businessName}</option>)}
+   </select></Field>
+   <Field label="Minimum per SKU"><input style={input} type="number" min="1" max="100000" value={minimum}
+    onChange={e=>{quantity(e.target.value);review(null);}}/></Field>
+   <Field label="Wholesale unit price (PKR)"><input style={input} type="number" min="0.01" step="0.01" value={price}
+    onChange={e=>{amount(e.target.value);review(null);}}/></Field>
+  </div>
+  {variants.length>0&&<>
+   <p>Prices apply across warehouses. Only the chosen customer scope and minimum quantity will change.</p>
+   <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap'}}>
+    <strong>{ids.length} of {variants.length} selected</strong>
+    <button type="button" onClick={()=>{select(variants.map(v=>v.id));review(null);}}>Select all</button>
+    <button type="button" onClick={()=>{select([]);review(null);}}>Clear selection</button>
+   </div>
+   <div style={{maxHeight:315,overflow:'auto',margin:'12px 0'}}>
+    <table style={{width:'100%',textAlign:'left'}}><thead style={{position:'sticky',top:0,background:'#f1f5f9'}}>
+     <tr><th>Include SKU</th><th>Colour</th><th>Size</th><th>Current tier (PKR)</th><th>New (PKR)</th></tr>
+    </thead><tbody>{variants.map(v=>{
+     const row=previous.get(v.id);
+     return <tr key={v.id}>
+      <td><label><input type="checkbox" checked={ids.includes(v.id)} onChange={e=>{
+       select(e.target.checked?[...ids,v.id]:ids.filter(id=>id!==v.id));review(null);
+      }}/> {v.sku}</label></td><td>{v.color}</td><td>{v.size}</td>
+      <td>{row?(row.previous??'New tier'):'—'}</td><td>{row?(row.changed?price:'Unchanged'):'—'}</td>
+     </tr>;
+    })}</tbody></table>
+   </div>
+   {preview&&<p role="status">{count} changes · {ids.length-count} unchanged · {customerName}</p>}
+   <button type="button" style={button} disabled={!ids.length||!!preview&&!count} onClick={()=>void run(submit)}>
+    {preview?'Save '+count+' changes':'Preview prices'}
+   </button>
+   {preview&&<button type="button" style={{marginLeft:12}} onClick={()=>review(null)}>Reset preview</button>}
+  </>}
+ </fieldset>;
+}
+
 export default function WholesalePage(){
+ const [bulkMode,setBulkMode]=useState(true);
+ const [catalogVersion,bumpCatalog]=useState(0);
 
  const [session,setSession]=useState<Row|null>(null);
  const [warehouses,setWarehouses]=useState<Row[]>([]);
@@ -2496,7 +2581,7 @@ export default function WholesalePage(){
    q:search
   });
 
-  setCatalog(await api('catalog?'+query));
+  setCatalog(await api('catalog?'+query));bumpCatalog(n=>n+1);
 
  }
 
@@ -2762,7 +2847,7 @@ export default function WholesalePage(){
   setError('');setMessage('');setTask(name);
  }
  const catalogSearch=<div style={grid}>
-      <Field label="Search product or SKU">
+      <Field label="Search product, article or SKU">
        <input style={input} value={search}
         onChange={e=>setSearch(e.target.value)}/>
       </Field>
@@ -2969,6 +3054,20 @@ export default function WholesalePage(){
    {tab==='Pricing'&&<section data-wf-u2-panel="true" style={panel}>
     <h2>Wholesale pricing tiers</h2>
     {canManageCommercialTerms?<>
+     <div style={{display:'flex',gap:10,marginBottom:14}}>
+      {[true,false].map(b=><button type="button" key={String(b)} disabled={busy} aria-pressed={bulkMode===b}
+       style={{...button,...(bulkMode===b?{}:{background:'#eef2f7',color:'#14344b'})}}
+       onClick={()=>setBulkMode(b)}>{b?'Bulk by article':'Single SKU'}</button>)}
+     </div>
+     {bulkMode?<BulkPricing key={warehouseId+'-'+catalogVersion} warehouseId={warehouseId} catalog={catalog} customers={customers}
+      busy={busy} run={run} done={(msg,pricing)=>{
+       setMessage(msg);
+       if(!pricing.customerId)setCatalog(current=>current.map(v=>pricing.variantIds.includes(v.id)?{
+        ...v,wholesaleTiers:[...(v.wholesaleTiers??[]).filter((t:Row)=>t.minimumQty!==pricing.minimumQty),
+         {minimumQty:pricing.minimumQty,unitPrice:Number(pricing.unitPrice).toFixed(2)}]
+         .sort((a,b)=>a.minimumQty-b.minimumQty)
+       }:v));
+      }}/>:<>
 
      <div style={grid}>
       <Field label="SKU">{variantSelect}</Field>
@@ -2989,6 +3088,7 @@ export default function WholesalePage(){
       onClick={()=>run(savePrice)}>
       Save price tier
      </button>
+     </>}
 
     </>:<p>{session?.roles?.includes('RETAIL_CENTRAL_OPERATOR')?'Owner authorization required to change price tiers.':'Manager authorization required.'}</p>}
    </section>}

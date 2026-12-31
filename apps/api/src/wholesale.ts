@@ -168,6 +168,18 @@ class CreditDto {
  reason!:string;
 }
 
+class BulkPriceDto {
+ @IsUUID() warehouseId!:string;
+ @IsUUID() productId!:string;
+ @IsOptional() @IsUUID() customerId?:string;
+ @IsInt() @Min(1) @Max(100000) minimumQty!:number;
+ @IsString() unitPrice!:string;
+ @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @IsUUID('all',{each:true})
+ variantIds!:string[];
+ @IsIn(['preview','apply']) mode!:'preview'|'apply';
+ @IsOptional() @IsString() @MaxLength(60000) expected?:string;
+}
+
 class PriceDto {
  @IsUUID()
  variantId!:string;
@@ -455,6 +467,7 @@ export class WholesaleController {
     ...(productId?{productId:uuid(productId)}:{}),
     ...(search&&!productId?{
      OR:[
+      {product:{article:{is:{articleNumber:{contains:search,mode:'insensitive'}}}}},
       {
        sku:{
         contains:search,
@@ -486,7 +499,7 @@ export class WholesaleController {
     color:true,
     price:true,
     product:{
-     select:{id:true,title:true}
+     select:{id:true,title:true,article:{select:{articleNumber:true}}}
     },
     enterpriseChannelStocks:{
      where:{
@@ -539,6 +552,7 @@ export class WholesaleController {
    size:v.size,
    color:v.color,
    productId:v.product.id,
+   articleNumber:v.product.article?.articleNumber,
    product:v.product.title,
    retailPrice:v.price.toFixed(2),
    available:(()=>{
@@ -653,6 +667,62 @@ export class WholesaleController {
    orderBy:{minimumQty:'asc'},
    take:500
   });
+ }
+
+ @Post('prices/bulk')
+ @Roles(...MANAGER_ROLES)
+ async bulkPrices(@Body() dto:BulkPriceDto,@CurrentUser() user:Principal){
+  if(user.roles.includes(RETAIL_CENTRAL_PROFILE)){
+   throw new ForbiddenException('Owner authorization required to change wholesale price tiers');
+  }
+  const price=money(dto.unitPrice);
+  const ids=dto.variantIds.map(id=>uuid(id).toLowerCase()).sort();
+  if(new Set(ids).size!==ids.length)throw new BadRequestException('Duplicate SKU selection');
+  return this.db.$transaction(async tx=>{
+   await this.warehouse(tx,user,dto.warehouseId);
+   const valid=await tx.productVariant.count({where:{
+    id:{in:ids},productId:dto.productId,active:true,
+    product:{active:true,enterpriseItemClass:{in:['FOOTWEAR','ACCESSORY']}}
+   }});
+   if(valid!==ids.length)throw new ConflictException('Article or SKU changed. Reload the catalog.');
+   if(dto.customerId){
+    const customer=await tx.wholesaleCustomer.findUnique({where:{id:dto.customerId}});
+    if(!customer?.active)throw new BadRequestException('Active customer required');
+   }
+   const scope={customerId:dto.customerId??null,minimumQty:dto.minimumQty,active:true};
+   const existing=await tx.wholesalePrice.findMany({
+    where:{...scope,variantId:{in:ids}},select:{id:true,variantId:true,unitPrice:true}
+   });
+   const byId=new Map(existing.map(p=>[p.variantId,p]));
+   if(existing.length!==byId.size)throw new ConflictException('Duplicate active tiers require review');
+   const rows=ids.map(variantId=>{
+    const prior=byId.get(variantId);
+    return {variantId,previous:prior?.unitPrice.toFixed(2)??null,changed:!prior?.unitPrice.eq(price)};
+   });
+   const expected=JSON.stringify([dto.productId,scope,price.toFixed(2),
+    ids.map(id=>[id,byId.get(id)?.id??null,byId.get(id)?.unitPrice.toFixed(2)??null])]);
+   if(dto.mode==='preview')return {rows,expected};
+   if(dto.mode!=='apply'||expected!==dto.expected)
+    throw new ConflictException('Prices changed. Preview again before saving.');
+   const changed=rows.filter(r=>r.changed);
+   if(!changed.length)return {saved:0};
+   const priorIds=changed.flatMap(r=>byId.get(r.variantId)?.id?[byId.get(r.variantId)!.id]:[]);
+   if(priorIds.length){
+    const retired=await tx.wholesalePrice.updateMany({
+     where:{id:{in:priorIds},...scope},data:{active:false}
+    });
+    if(retired.count!==priorIds.length)throw new ConflictException('Reload prices and retry');
+   }
+   const batchId=randomUUID();
+   const inserts=changed.map(r=>({...scope,id:randomUUID(),variantId:r.variantId,unitPrice:price,createdById:user.id}));
+   await tx.wholesalePrice.createMany({data:inserts});
+   await tx.auditLog.createMany({data:inserts.map(r=>({
+    actorId:user.id,entityId:r.id,entityType:'WholesalePrice',action:'WHOLESALE_PRICE_CONFIGURED',
+    after:{batchId,variantId:r.variantId,customerId:r.customerId,minimumQty:r.minimumQty,
+     unitPrice:price.toFixed(2),previousPrice:byId.get(r.variantId)?.unitPrice.toFixed(2)??null}
+   }))});
+   return {saved:inserts.length};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:20000});
  }
 
  @Post('prices')
