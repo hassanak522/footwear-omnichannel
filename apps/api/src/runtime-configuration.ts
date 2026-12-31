@@ -1,3 +1,4 @@
+import {testOpening} from './test-opening';
 import {OFFLINE_FLAG,offlineReleaseReadiness,setOfflineDevicePolicy,validateOfflineFlagEnable} from './offline-release';
 import {operationalReadiness,recordGoLiveReview} from './operational-readiness';
 import {releaseReadiness,validateReleaseChange,validatePayrollMappingExtension} from './financial-release-readiness';
@@ -659,6 +660,17 @@ export class RuntimeConfigurationController{
    const state=row?stateOf(row.value):{values:environmentValues(),pending:null};
    return operationalReadiness(tx,state.values,row?.version??0,Boolean(state.pending),user);
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:60000});
+ }
+
+ @Post('test-opening')
+ async openingRehearsal(@Body() body:any,@CurrentUser() user:Principal){
+  return this.transaction(async tx=>{
+   const row=await tx.enterprisePolicy.findUnique({where:{code:RUNTIME_POLICY_CODE}});
+   if(!row)throw new ConflictException('Import configuration first');
+   const state=stateOf(row.value);
+   if(state.pending)throw new ConflictException('Resolve the pending configuration first');
+   return testOpening(tx,user,state.values,row.version,body);
+  });
  }
 
  @Post('go-live-review')

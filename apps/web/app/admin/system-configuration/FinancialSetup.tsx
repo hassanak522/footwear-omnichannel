@@ -2,6 +2,7 @@
 import {useEffect,useState} from 'react';
 import {propose,header,example,verify,money,credits,roles,chart,pos} from './setupModel';
 import type {Snapshot,Values} from './setupModel';
+import TestOpening from './TestOpening';
 import styles from './financial-setup.module.css';
 
 type Props={
@@ -94,7 +95,7 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
       <option value="test">Testing with sample figures</option><option value="live">Client preparation</option></select></label>
     </div>
     <p>{mode==='Existing business'?'Reconcile existing stock, cash, bank and open invoices at one agreed date.':'Start with verified funding and any opening obligations. Record subsequent purchases through Procurement.'}</p>
-    <p>Worksheet purpose labels the file only. The same database is connected. Approved configuration applies to this ERP. Opening figures stay in this browser until exported and are never posted by this wizard.</p>
+    <p>Worksheet purpose labels the file only. The same database is connected. Approved configuration applies to this ERP. Only the designated test worksheet supports a separate server preview and owner-authorized stock load. Client worksheets remain local.</p>
     <table><thead><tr><th>Active location</th><th>Units</th><th>Cashiers</th><th>Devices</th></tr></thead>
      <tbody>{sites.map(s=><tr key={s.id}><td>{s.name} · {s.code}</td><td>{s.units}</td><td>{s.type==='BRANCH'?s.cashiers:'—'}</td><td>{s.type==='BRANCH'?s.devices:'—'}</td></tr>)}</tbody></table>
     <p>{skus.length} active merchandise SKUs · {data.counts.purchaseOrders} purchase orders · {data.counts.receipts} receipts · {data.counts.journals} journals</p>
@@ -132,7 +133,7 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
     <button disabled={!missing.length||locked||!complete} onClick={()=>stage({[pos]:JSON.stringify({...pairs,...saved})})}>Review correction assignments</button>
    </>}
    {step===3&&<>
-    <p>{mode} · {test?'Testing':'Client preparation'} · Worksheet only. No inventory, payments, invoices or journals are created. Save a CSV before leaving this page. Reopen it to resume.</p>
+    <p>{mode} · {test?'Testing':'Client preparation'} · Selecting a file only prepares a worksheet. The test stock load requires separate authorization. Save a CSV before leaving this page. Reopen it to resume.</p>
     <details><summary>Enter a balance or stock line</summary>
      <div className={styles.group}>
       <label>Location<select value={location||sites[0]?.code||''} onChange={e=>locate(e.target.value)}>{sites.map(l=><option key={l.id}>{l.code}</option>)}</select></label>
@@ -163,12 +164,14 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
      </details>
      {validation&&<p role="alert">{validation}</p>}
      {summary&&<>
-      <h3>{summary.balanced?'Arithmetic balanced · unposted':'Review required'} · {summary.count} valid rows</h3>
+      <h3>{summary.balanced?'Worksheet balanced · check saved stock separately':'Review required'} · {summary.count} valid rows</h3>
       <p>{summary.units} pairs or units · PKR {money(summary.stock)} stock</p>
       <p>Debits {money(summary.debit)} · Credits {money(summary.credit)} · Difference {money(summary.debit-summary.credit)}</p>
       {summary.errors.length>0&&<p role="alert">{summary.errors.length} errors. {summary.errors.slice(0,6).join(' / ')}</p>}
       <div className={styles.scroll}><table><tbody>{Array.from(summary.totals).map(([role,total])=><tr key={role}><td>{role}</td><td>PKR {money(total)}</td></tr>)}</tbody></table></div>
       <p>Check references and amounts against source documents. A balanced worksheet does not establish customer or supplier balances in Walkify.</p>
+      {test&&mode==='Existing business'&&summary.balanced&&!locked&&csv.length<10000&&
+       <TestOpening key={version+':'+csv} csv={csv} version={version}/>}
       <button disabled={!!summary.errors.length} onClick={()=>download((test?'TEST-':'CLIENT-')+'Walkify-opening-unposted.csv',csv)}>Save worksheet CSV</button>
      </>}
     </>}
