@@ -1,5 +1,6 @@
 'use client';
 
+import OpeningLedger from './OpeningLedger';
 import {useEffect,useState} from 'react';
 
 type Row=Record<string,any>;
@@ -100,6 +101,7 @@ export default function FinancialCutover(){
  return <main data-wf-u2-page="admin/financial-cutover" style={{padding:24,color:'#0f172a',background:'#f8fafc',minHeight:'100vh'}}>
   <h1 data-wf-u2-title="true">Financial completion and cutover</h1>
   <p><a href="/admin/accounting-integration">Accounting automation and missing drafts</a>{' · '}<a href="/admin/financial-statements">Statements and historical matching</a>{' · '}<a href="/admin/system-configuration">Configuration</a></p>
+  {data?.canOwnerAuthorize&&<OpeningLedger onSaved={()=>setRefresh(x=>x+1)}/>}
   <section data-wf-u2-panel="true" style={box}>
    <label>Location <select disabled={busy} value={locationId} onChange={e=>selectLocation(e.target.value)}>{locations.map(l=><option key={l.id} value={l.id}>{l.code} — {l.name}</option>)}</select></label>{' '}
    <button disabled={busy||!locationId} onClick={()=>{setError('');setRefresh(n=>n+1);}}>Refresh</button>

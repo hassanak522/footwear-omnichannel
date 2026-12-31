@@ -1,3 +1,4 @@
+import {openingLedger} from './test-opening-ledger';
 import {testOpening} from './test-opening';
 import {OFFLINE_FLAG,offlineReleaseReadiness,setOfflineDevicePolicy,validateOfflineFlagEnable} from './offline-release';
 import {operationalReadiness,recordGoLiveReview} from './operational-readiness';
@@ -660,6 +661,17 @@ export class RuntimeConfigurationController{
    const state=row?stateOf(row.value):{values:environmentValues(),pending:null};
    return operationalReadiness(tx,state.values,row?.version??0,Boolean(state.pending),user);
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:60000});
+ }
+
+ @Post('test-opening-ledger')
+ async testOpeningLedger(@Body() body:any,@CurrentUser() user:Principal):Promise<unknown>{
+  return this.transaction(async tx=>{
+   const row=await tx.enterprisePolicy.findUnique({where:{code:RUNTIME_POLICY_CODE}});
+   if(!row)throw new ConflictException('Missing runtime configuration.');
+   const state=stateOf(row.value);
+   if(state.pending)throw new ConflictException('Resolve the pending configuration first.');
+   return openingLedger(tx,user,state.values,row.version,body);
+  });
  }
 
  @Post('test-opening')

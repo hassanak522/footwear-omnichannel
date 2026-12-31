@@ -1,4 +1,5 @@
 'use client';
+import {OpeningPartyBalance} from '../admin/financial-cutover/OpeningLedger';
 import {RecordWorkspace} from '../admin/RecordWorkspace';
 
 import {readRegisterPages} from '../register-pages';
@@ -3024,6 +3025,7 @@ export default function WholesalePage(){
 
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Customer register</h2>
+      {session?.roles?.includes('SUPER_ADMIN')&&<OpeningPartyBalance role="ACCOUNTS_RECEIVABLE"/>}
      <Table rows={customers} columns={[
       {key:'code',label:'Code'},
       {key:'businessName',label:'Business'},

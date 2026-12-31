@@ -1,4 +1,5 @@
 'use client';
+import {OpeningPartyBalance} from '../admin/financial-cutover/OpeningLedger';
 
 import {readRegisterPages} from '../register-pages';
 import {WorkflowTabs} from '../admin/WorkflowNavigation';
@@ -825,6 +826,7 @@ export default function ProcurementPage(){
 
      <section data-wf-u2-panel="true" style={panel}>
       <h2>Supplier commercial register</h2>
+      {session?.roles?.includes('SUPER_ADMIN')&&<OpeningPartyBalance role="ACCOUNTS_PAYABLE"/>}
       <DataTable headers={[
        'Code','Supplier','Category','Payment days',
        'Lead time','Status','Action'
