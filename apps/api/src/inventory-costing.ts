@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {reauthenticateOwner,recordOwnerDecision,soleOwner} from './owner-authorization';
 import {runtimeSetting} from './runtime-configuration';
 import {
+ HttpException,
  BadRequestException,
  ConflictException,
  Controller,
@@ -846,27 +847,41 @@ export class InventoryCostingController{
  @Roles('SUPER_ADMIN')
  async openingBatch(@Body() body:any,@CurrentUser() user:Principal){
   const approve=body?.action==='APPROVE';
-  if(!approve&&body?.action!=='PREVIEW')throw new BadRequestException('Choose preview or approval.');
-  return this.transact(async tx=>{
-   if(approve){
+  const renew=body?.action==='REPLACE';
+  if(!approve&&!renew&&body?.action!=='PREVIEW')throw new BadRequestException('Choose preview or approval.');
+  let phase='initial checks';
+  try{return await this.transact(async tx=>{
+   if(approve||renew){
     await tx.$executeRaw`SET LOCAL lock_timeout = '4s'`;
-    await tx.$executeRaw`LOCK TABLE "InventoryCostControl","StockBalance","InventoryValuationAuthorization" IN SHARE ROW EXCLUSIVE MODE`;
+    await tx.$executeRaw`LOCK TABLE "InventoryCostControl","StockBalance","StockMovement","InventoryValuationAuthorization" IN SHARE ROW EXCLUSIVE MODE`;
    }
    if(!await soleOwner(tx,user))throw new ConflictException('Only the sole active owner can use this batch.');
    const control=await tx.inventoryCostControl.findUnique({where:{id:'GLOBAL'}});
    if(!control||control.enabled||await tx.inventoryCostEvent.count())throw new ConflictException('Requires inactive costing and no cost events.');
    const rows=await tx.$queryRaw<{
     id:string;locationId:string;variantId:string;location:string;sku:string;quantity:number;
-    value:string;documentReference:string;reason:string;version:number;balanceId:string;valid:boolean
+    value:string;documentReference:string;reason:string;version:number;balanceId:string;valid:boolean;collision:boolean;unsafe:boolean
    }[]>`
     SELECT a.id,a."locationId",a."variantId",l.code AS location,v.sku,a.quantity,
      a."totalValue"::text AS value,a."documentReference",a.reason,b.version,b.id AS "balanceId",
+     EXISTS(SELECT 1 FROM "StockMovement" m WHERE m."locationId"=a."locationId" AND m."variantId"=a."variantId"
+       AND m."quantityDelta"<>0 AND m."createdAt">=a."createdAt") AS collision,
+     EXISTS(SELECT 1 FROM "StockMovement" m WHERE m."locationId"=a."locationId" AND m."variantId"=a."variantId"
+       AND m."quantityDelta"<>0 AND m."createdAt">=a."createdAt"
+       AND (m."createdAt"=a."createdAt" AND m.type::text='OPENING_BALANCE' AND m."referenceType"='WF_TEST_OPEN_02'
+        AND m."actorId"=a."requestedBy" AND m."quantityDelta"=a.quantity
+        AND m."idempotencyKey"=a."documentReference"
+        AND a."documentReference"='WF_TEST_OPEN_02:'||a."locationId"::text||':'||a."variantId"::text
+        AND EXISTS(SELECT 1 FROM "AuditLog" log WHERE log."entityId"=a.id::text
+         AND log.action='INVENTORY_VALUATION_REQUESTED' AND log."actorId"=a."requestedBy"
+         AND log."after"->>'movementId'=m.id::text AND log."after"->>'batch'='WF_TEST_OPEN_02'
+         AND (log."after"->>'totalValue')::numeric=a."totalValue")) IS NOT TRUE) AS unsafe,
      (a."requestedBy"=${user.id}::uuid AND a."approvedBy" IS NULL AND a."consumedAt" IS NULL
       AND a."costEventId" IS NULL AND l.active AND v.active AND b."onHand"=a.quantity
       AND a.quantity>0 AND a."totalValue">0 AND b."reservedOffline"=0
-      AND (a."openingStockBalanceId" IS NULL OR a."openingStockBalanceId"=b.id)
-      AND (a."openingStockVersion" IS NULL OR a."openingStockVersion"=b.version)
-      AND (a."openingStockUpdatedAt" IS NULL OR a."openingStockUpdatedAt"=b."updatedAt")) AS valid
+      AND (a."openingStockBalanceId"=b.id)
+      AND (a."openingStockVersion"=b.version)
+      AND (a."openingStockUpdatedAt"=b."updatedAt")) AS valid
     FROM "InventoryValuationAuthorization" a
     LEFT JOIN "StockBalance" b ON b."locationId"=a."locationId" AND b."variantId"=a."variantId"
     LEFT JOIN "Location" l ON l.id=a."locationId"
@@ -885,20 +900,60 @@ export class InventoryCostingController{
    const digest=createHash('sha256').update(JSON.stringify([user.id,start,rows])).digest('hex');
    const total=rows.reduce((sum,r)=>sum.plus(r.value),new Prisma.Decimal(0)).toFixed();
    const units=rows.reduce((sum,r)=>sum+r.quantity,0);
-   if(!approve)return {rows,digest,total,units};
+   if(rows.some(r=>r.unsafe))throw new ConflictException('Stock moved after a request. Review the affected entries manually. No batch changes made.');
+   const collisions=rows.filter(r=>r.collision).length;
+   if(!approve&&!renew)return {rows,digest,total,units,collisions};
+   if(renew!==(collisions>0))throw new ConflictException('Reload preview to check which action is available.');
    if(body.digest!==digest||body.reviewed!==true)throw new ConflictException('Preview changed. Review again.');
+   phase='owner verification';
    const reason=await reauthenticateOwner(tx,user,body);
+   phase=renew?'request replacement':'owner evidence';
+   if(renew){
+    const stale=rows.filter(r=>r.collision);
+    const oldIds=Prisma.join(stale.map(r=>Prisma.sql`${r.id}::uuid`));
+    const evidence=await tx.$executeRaw`INSERT INTO "R22OwnerAuthorization" ("scope","recordId","actorId","reason")
+     SELECT 'OPENING_REJECTED',id,${user.id}::uuid,${reason} FROM "InventoryValuationAuthorization"
+     WHERE id IN (${oldIds}) AND status='PENDING' AND purpose='OPENING' AND "requestedBy"=${user.id}::uuid`;
+    if(evidence!==stale.length)throw new ConflictException('Incomplete replacement evidence.');
+    const rejected=await tx.$executeRaw`UPDATE "InventoryValuationAuthorization"
+     SET status='REJECTED',"approvedBy"=${user.id}::uuid,"approvedAt"=CURRENT_TIMESTAMP
+     WHERE id IN (${oldIds}) AND status='PENDING' AND purpose='OPENING' AND "requestedBy"=${user.id}::uuid`;
+    if(rejected!==stale.length)throw new ConflictException('Requests changed. Refresh the preview.');
+    const fresh=await tx.$queryRaw<{id:string;locationId:string;variantId:string}[]>`
+     INSERT INTO "InventoryValuationAuthorization"
+      ("requestId","locationId","variantId",purpose,quantity,"totalValue",reason,"documentReference","requestedBy")
+     SELECT gen_random_uuid(),"locationId","variantId",purpose,quantity,"totalValue",reason,"documentReference","requestedBy"
+     FROM "InventoryValuationAuthorization" WHERE id IN (${oldIds}) AND status='REJECTED'
+      AND "createdAt"<CURRENT_TIMESTAMP::timestamp(3)
+     RETURNING id,"locationId","variantId"`;
+    if(fresh.length!==stale.length)throw new ConflictException('Could not replace every request. Nothing saved.');
+    await tx.auditLog.createMany({data:stale.flatMap(r=>{
+     const replacement=fresh.find(f=>f.locationId===r.locationId&&f.variantId===r.variantId);
+     if(!replacement)throw new ConflictException('Replacement mismatch.');
+     const link={reason,digest,previous:r.id,replacement:replacement.id,quantity:r.quantity,value:r.value,reference:r.documentReference};
+     return [
+      {actorId:user.id,entityType:'OWNER_AUTHORIZATION',entityId:r.id,action:'OWNER_DIRECT_OPENING_REJECTED',
+       after:{...link,mode:'OWNER_DIRECT',scope:'OPENING_REJECTED',recordId:r.id}},
+      {actorId:user.id,entityType:'INVENTORY_VALUATION',entityId:r.id,action:'INVENTORY_VALUATION_REJECTED',after:link},
+      {actorId:user.id,entityType:'INVENTORY_VALUATION',entityId:replacement.id,action:'INVENTORY_VALUATION_REQUESTED',after:link}
+     ];
+    })});
+    return {replaced:fresh.length};
+   }
    const ids=Prisma.join(rows.map(r=>Prisma.sql`${r.id}::uuid`));
    const written=await tx.$executeRaw`INSERT INTO "R22OwnerAuthorization" ("scope","recordId","actorId","reason")
     SELECT 'OPENING_APPROVED',id,${user.id}::uuid,${reason} FROM "InventoryValuationAuthorization"
     WHERE id IN (${ids}) AND status='PENDING' AND purpose='OPENING' AND "requestedBy"=${user.id}::uuid`;
    if(written!==rows.length)throw new ConflictException('Owner evidence incomplete.');
+   phase='valuation approval';
    const approved=await tx.$queryRaw<Authorization[]>`UPDATE "InventoryValuationAuthorization"
     SET status='APPROVED',"approvedBy"=${user.id}::uuid,"approvedAt"=CURRENT_TIMESTAMP
     WHERE id IN (${ids}) AND status='PENDING' AND purpose='OPENING' AND "requestedBy"=${user.id}::uuid RETURNING *`;
+   phase='readiness reconciliation';
    const end=await readiness();
    if(approved.length!==rows.length||end.n!==start.n||end.ready!==end.n||end.ambiguous)
     throw new ConflictException('Readiness did not reconcile. Batch rolled back.');
+   phase='approval audit';
    await tx.auditLog.createMany({data:approved.flatMap(r=>[
     {actorId:user.id,entityType:'OWNER_AUTHORIZATION',entityId:r.id,action:'OWNER_DIRECT_OPENING_APPROVED',
      after:{mode:'OWNER_DIRECT',scope:'OPENING_APPROVED',reason,recordId:r.id,digest}},
@@ -906,7 +961,11 @@ export class InventoryCostingController{
      after:JSON.parse(JSON.stringify({...r,digest}))}
    ])});
    return {approved:approved.length,total,units};
-  });
+  });}catch(e){
+   if(e instanceof HttpException)throw e;
+   const code=String((e as any)?.code??'');
+   throw new ConflictException('Batch stopped during '+phase+(/^P[0-9]{4}$/.test(code)?' ('+code+')':'')+'. Reload readiness and preview before retrying.');
+  }
  }
 
  @Get('cutover-readiness')

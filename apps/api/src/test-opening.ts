@@ -92,11 +92,14 @@ export async function testOpening(tx:Prisma.TransactionClient,user:Principal,val
     await tx.stockBalance.update({where:{id:balance.id},data:{onHand:s.qty,version:{increment:1}}});
     const movement=await tx.stockMovement.create({data:{locationId,variantId,type:'OPENING_BALANCE',
      quantityDelta:s.qty,idempotencyKey,referenceType:batch,actorId:user.id,notes:reason}});
+    // Use the database clock after the movement, not the transaction start timestamp.
     const requestId=randomUUID();
     const [request]=await tx.$queryRaw<{id:string}[]>`
-     INSERT INTO "InventoryValuationAuthorization" ("requestId","locationId","variantId","purpose","quantity","totalValue","reason","documentReference","requestedBy")
-     VALUES (${requestId}::uuid,${locationId}::uuid,${variantId}::uuid,'OPENING',${s.qty}::int,${String(s.total)}::numeric,${reason},${idempotencyKey},${user.id}::uuid)
+     INSERT INTO "InventoryValuationAuthorization" ("requestId","locationId","variantId","purpose","quantity","totalValue","reason","documentReference","requestedBy","createdAt")
+     SELECT ${requestId}::uuid,${locationId}::uuid,${variantId}::uuid,'OPENING',${s.qty}::int,${String(s.total)}::numeric,${reason},${idempotencyKey},${user.id}::uuid,clock_timestamp()::timestamp(3) FROM "StockMovement" m
+     WHERE m.id=${movement.id}::uuid AND m."createdAt"<clock_timestamp()::timestamp(3)
      RETURNING id`;
+    requireCheck(request,'Could not verify opening movement time. Stock import rolled back.');
     await tx.auditLog.create({data:{actorId:user.id,action:'INVENTORY_VALUATION_REQUESTED',entityType:'INVENTORY_VALUATION',
       entityId:request.id,after:{batch,locationId,variantId,quantity:s.qty,totalValue:s.total,movementId:movement.id}}});
    }

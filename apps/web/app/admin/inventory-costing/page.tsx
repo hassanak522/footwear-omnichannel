@@ -261,12 +261,14 @@ function OpeningBatch({after}:{after:()=>Promise<void>}){
  const [reviewed,setReviewed]=useState(false);
  async function run(save:boolean){
   if(working)return;
-  if(save&&(!reviewed||!preview||!window.confirm('Approve '+preview.rows.length+' opening valuations for PKR '+preview.total+' across all listed locations?')))return;
+  const renew=Boolean(preview?.collisions);
+  if(save&&(!reviewed||!preview||!window.confirm(renew?'Reject and replace '+preview.collisions+' timestamp-conflicted requests at the same quantities and values? New requests will remain pending.':'Approve '+preview.rows.length+' opening valuations for PKR '+preview.total+' across all listed locations?')))return;
   setWorking(true);setNotice('');setPreview(null);setReviewed(false);setPassword('');setReason('');
   try{
-   const result=await api('opening-batch',save?{action:'APPROVE',digest:preview.digest,reviewed,
+   const result=await api('opening-batch',save?{action:renew?'REPLACE':'APPROVE',digest:preview.digest,reviewed,
     ownerReason:reason,ownerPassword:password,ownerConfirmation:'AUTHORIZE AS OWNER'}:{action:'PREVIEW'});
    if(save){
+    if(renew){setNotice(result.replaced+' requests replaced. Preview again to review the new pending requests.');return}
     setNotice(result.approved+' opening valuations approved. Costing remains inactive.');
     try{await after()}catch{setNotice('Approval saved. Reload global cutover readiness.')}
    }else setPreview(result);
@@ -280,15 +282,16 @@ function OpeningBatch({after}:{after:()=>Promise<void>}){
   {notice&&<p role="status">{notice}</p>}
   {preview&&<>
    <p><strong>{preview.rows.length} requests · {preview.units} units · PKR {preview.total}</strong></p>
+   {preview.collisions>0&&<p role="alert">{preview.collisions} requests have the same timestamp as their opening movements. Replacement rejects the marked requests and creates new pending requests with identical quantities and values. Stock is unchanged. Approval is a separate step.</p>}
    <div style={{maxHeight:340,overflow:'auto'}}><table style={{width:'100%',textAlign:'left'}}>
     <thead><tr><th>Location</th><th>SKU</th><th>Qty</th><th>Total PKR</th><th>Evidence</th></tr></thead>
-    <tbody>{preview.rows.map((r:any)=><tr key={r.id}><td>{r.location}</td><td>{r.sku}</td><td>{r.quantity}</td><td>{r.value}</td>
+    <tbody>{preview.rows.map((r:any)=><tr key={r.id}><td>{r.location}{r.collision?' · Replace':''}</td><td>{r.sku}</td><td>{r.quantity}</td><td>{r.value}</td>
      <td><details><summary>Reference</summary>{r.documentReference} · {r.reason}</details></td></tr>)}</tbody>
    </table></div>
    <label><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/> I verified every location, quantity, value and reference.</label>
    <OwnerCredentials password={password} reason={reason} setPassword={setPassword} setReason={setReason}/>
    <button type="button" style={button} disabled={working||!reviewed||!password||reason.trim().length<10}
-    onClick={()=>run(true)}>Approve {preview.rows.length} opening valuations as owner</button>
+    onClick={()=>run(true)}>{preview.collisions?'Reject and replace '+preview.collisions+' requests':'Approve '+preview.rows.length+' opening valuations as owner'}</button>
   </>}
  </details>
 }
