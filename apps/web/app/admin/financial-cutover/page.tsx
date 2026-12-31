@@ -1,5 +1,6 @@
 'use client';
 
+import {evidenceFormat,schedule,type Schedule} from './testDocuments';
 import OpeningLedger from './OpeningLedger';
 import {useEffect,useState} from 'react';
 
@@ -142,10 +143,11 @@ export default function FinancialCutover(){
    </section>
    <section data-wf-u2-panel="true" style={box}>
     <h2>Opening balance documentation</h2>
+    {data.canOwnerAuthorize&&actorId&&<TestReview actor={actorId} refresh={()=>setRefresh(n=>n+1)}/>}
     <p>Enter the actual documented operational balance for each mapped account as of the approved cutover. A reviewed match is documentary evidence, not automatic source certification.</p>
     <div style={{overflowX:'auto'}}><table style={{width:'100%',textAlign:'left',fontSize:14}}>
      <thead><tr><th>Account role</th><th>Account code</th><th>Ledger PKR</th><th>Document status</th><th>Action</th></tr></thead>
-     <tbody>{(data.accounts??[]).map((a:Row)=><tr key={a.role}><td>{a.role.replaceAll('_',' ')}</td><td>{a.code??'Missing'}</td><td>{money(a.ledgerBalance)}</td><td>{a.status.replaceAll('_',' ')}</td><td><button disabled={busy||!a.code} onClick={()=>{setDocRole(a.role);setDocRef('');setDocAmount('');setDocNote('');setDocReason('');setDocPassword('');}}>Open</button></td></tr>)}</tbody>
+     <tbody>{(data.accounts??[]).map((a:Row)=><tr key={a.role}><td>{a.role.replaceAll('_',' ')}</td><td>{a.code??'Missing'}</td><td>{money(a.ledgerBalance)}</td><td>{a.status.replaceAll('_',' ')}</td><td><button disabled={busy||!a.code} onClick={()=>{setDocRole(a.role);setDocType(evidenceFormat(a.role));setDocRef('');setDocAmount('');setDocNote('');setDocReason('');setDocPassword('');}}>Open</button></td></tr>)}</tbody>
     </table></div>
     {account&&<div style={{marginTop:16}}>
      <h3>{account.role.replaceAll('_',' ')} — {account.code}</h3>
@@ -175,4 +177,92 @@ export default function FinancialCutover(){
    </section>
   </>}
  </main>;
+}
+
+async function loadSchedule(actor:string){
+ const result=await fetch('/api/v1/enterprise-configuration/runtime-settings/test-opening-ledger',{
+  method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({action:'LOAD'})});
+ const snapshot=await result.json();
+ if(!result.ok||!snapshot?.posted||snapshot.cutover!=='2026-12-31T14:31:46.253Z'||
+    snapshot.entries?.map((e:Row)=>e.location).sort().join('|')!=='BR-01-BATA-MALIR|BR-01-SERVIS-MALIR|WH-GR-R50')
+  throw Error('Only the posted December Walkify test opening is supported.');
+ const rows:Schedule=[];
+ for(const entry of snapshot.entries){
+  const data=await api('accounting/financial-readiness/'+entry.locationId);
+  rows.push(...await schedule(entry,data,actor,snapshot.cutover));
+ }
+ if(rows.length!==33||rows.filter(r=>r.amount!==0).length!==6)throw Error('Unexpected test register.');
+ return rows.sort((a,b)=>a.ref.localeCompare(b.ref));
+}
+
+function TestReview({actor,refresh}:{actor:string;refresh:()=>void}){
+ const [rows,show]=useState<Schedule>([]);
+ const [busy,wait]=useState(false),[confirmed,check]=useState(false);
+ const [reason,explain]=useState(''),[password,enter]=useState(''),[message,tell]=useState('');
+ const blocked=rows.some(r=>!['New','Pending','Reviewed'].includes(r.state));
+ const stage=rows.some(r=>r.state==='New')?'New':'Pending';
+ const targets=rows.filter(r=>r.state===stage);
+ const review=stage==='Pending';
+ async function run(write:boolean){
+  if(busy||write&&(!confirmed||blocked||!targets.length||review&&(!password||reason.trim().length<10)))return;
+  if(write&&!window.confirm((review?'Authorize review of ':'Record ')+targets.length+' test documents across the three sites? Each successful action is saved separately.'))return;
+  wait(true);tell('Checking the test register and all three locations…');check(false);enter('');
+  let done=0;
+  try{
+   const current=await loadSchedule(actor);
+   show(current);
+   if(!write){tell('Preview loaded. No changes made.');return;}
+   if(JSON.stringify(current)!==JSON.stringify(rows))throw Error('The preview changed.');
+   for(const r of targets){
+    tell((review?'Reviewing ':'Recording ')+r.site+' / '+r.role+' ('+(done+1)+' of '+targets.length+')');
+    const path='accounting/reconciliation/evidence';
+    const note='Walkify rehearsal only. '+r.source+' / '+r.site+' / '+r.role+'. Owner confirmed the test schedule. No operational source certification.';
+    const response=review?await api(path+'/'+r.id+'/review',{decision:'REVIEWED',documentReference:r.ref,note,
+     ownerConfirmation:'AUTHORIZE AS OWNER',ownerReason:reason.trim(),ownerPassword:password}):
+     await api(path,{requestId:r.id,locationId:r.locationId,accountRole:r.role,evidenceType:'OTHER_DOCUMENT',
+      evidenceReference:r.ref,operationalBalance:String(r.amount),note});
+    if(review?response?.evidenceId!==r.id||response?.documentReviewStatus!=='REVIEWED':
+       response?.id!==r.id||response?.documentReviewStatus!=='PENDING')throw Error('Unexpected response.');
+    done++;
+   }
+   const saved=await loadSchedule(actor);
+   show(saved);
+   if(targets.some(t=>!saved.some(s=>s.id===t.id&&s.state===(review?'Reviewed':'Pending'))))throw Error('Check saved statuses.');
+   tell(review?'Reviews saved. Close and refresh readiness.':'Documents saved. Check the pending rows before authorizing review.');
+  }catch(e){
+   show([]);tell((e instanceof Error?e.message:'Request failed.')+' Confirmed actions this run: '+done+'. Preview again to check saved progress.');
+  }finally{wait(false);}
+ }
+ return <div style={{marginBottom:12}}>
+  <button type="button" onClick={e=>{
+   const dialog=e.currentTarget.nextElementSibling as HTMLDialogElement;
+   show([]);tell('');check(false);explain('');enter('');dialog.showModal();
+  }}>Review test documents · all locations</button>
+  <dialog aria-label="Opening test documentation" style={{...box,width:'min(1100px,95vw)',maxHeight:'88vh',margin:'auto',overflow:'auto'}}
+   onCancel={e=>{if(busy)e.preventDefault();}} onClose={()=>{enter('');refresh();}}>
+   <button style={{float:'right'}} disabled={busy} onClick={e=>e.currentTarget.closest('dialog')?.close()}>Close</button>
+   <h3>December test opening · 3 locations</h3>
+   <p>Compare the posted test schedule with the cutover ledger. Missing worksheet roles are proposed zeros. This records test evidence only. No posting or financial release.</p>
+   <button disabled={busy} onClick={()=>void run(false)}>Preview 33 roles</button>
+   <p role="status">{message}</p>
+   {!!rows.length&&<>
+    <div style={{maxHeight:'38vh',overflow:'auto'}}><table style={{width:'100%',textAlign:'left',fontSize:13}}>
+     <thead style={{position:'sticky',top:0,background:'#edf6f5'}}><tr>{['Site','Role','Account','Test reference','Test PKR','Ledger PKR','Status'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+     <tbody>{rows.map(r=><tr key={r.id}><td>{r.site}</td><td>{r.role.replaceAll('_',' ')}</td><td>{r.code}</td><td>{r.source}</td><td>{money(r.amount)}</td><td>{money(r.ledger)}</td><td>{r.state}</td></tr>)}</tbody>
+    </table></div>
+    {blocked?<p role="alert">Resolve mismatches or unrelated evidence in the individual register first.</p>:!targets.length?<p>33 of 33 reviewed.</p>:
+     <fieldset disabled={busy} style={{border:0,padding:8}}>
+      <label><input type="checkbox" checked={confirmed} onChange={e=>check(e.target.checked)}/> I checked all six test balances and confirm the 27 omitted roles had zero opening balances in this rehearsal.</label>
+      {review&&<div style={grid}>
+       <label>Owner reason (10–500 characters)<input style={field} maxLength={500} value={reason} onChange={e=>explain(e.target.value)}/></label>
+       <label>Owner password<input type="password" style={field} autoComplete="off" value={password} onChange={e=>enter(e.target.value)}/></label>
+      </div>}
+      <button disabled={!confirmed||review&&(!password||reason.trim().length<10)} onClick={()=>void run(true)}>
+       {review?'Authorize as owner and review':'Record test documents'} ({targets.length})
+      </button>
+     </fieldset>}
+   </>}
+  </dialog>
+ </div>;
 }
