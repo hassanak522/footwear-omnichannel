@@ -868,13 +868,17 @@ export class InventoryCostingController{
        AND m."quantityDelta"<>0 AND m."createdAt">=a."createdAt") AS collision,
      EXISTS(SELECT 1 FROM "StockMovement" m WHERE m."locationId"=a."locationId" AND m."variantId"=a."variantId"
        AND m."quantityDelta"<>0 AND m."createdAt">=a."createdAt"
-       AND (m."createdAt"=a."createdAt" AND m.type::text='OPENING_BALANCE' AND m."referenceType"='WF_TEST_OPEN_02'
+       AND (m.xmin=a.xmin AND a.xmin::text NOT IN ('0','1','2')
+        AND m.type::text='OPENING_BALANCE' AND m."referenceType"='WF_TEST_OPEN_02'
         AND m."actorId"=a."requestedBy" AND m."quantityDelta"=a.quantity
         AND m."idempotencyKey"=a."documentReference"
         AND a."documentReference"='WF_TEST_OPEN_02:'||a."locationId"::text||':'||a."variantId"::text
         AND EXISTS(SELECT 1 FROM "AuditLog" log WHERE log."entityId"=a.id::text
+         AND log."entityType"='INVENTORY_VALUATION'
          AND log.action='INVENTORY_VALUATION_REQUESTED' AND log."actorId"=a."requestedBy"
          AND log."after"->>'movementId'=m.id::text AND log."after"->>'batch'='WF_TEST_OPEN_02'
+         AND log."after"->>'locationId'=a."locationId"::text AND log."after"->>'variantId'=a."variantId"::text
+         AND log."after"->>'quantity'=a.quantity::text
          AND (log."after"->>'totalValue')::numeric=a."totalValue")) IS NOT TRUE) AS unsafe,
      (a."requestedBy"=${user.id}::uuid AND a."approvedBy" IS NULL AND a."consumedAt" IS NULL
       AND a."costEventId" IS NULL AND l.active AND v.active AND b."onHand"=a.quantity
@@ -897,10 +901,11 @@ export class InventoryCostingController{
      count(*) FILTER(WHERE "currentAuthorizations">1)::int AS ambiguous FROM "InventoryOpeningValuationReadiness"`)[0];
    const start=await readiness();
    if(start.ambiguous||start.n!==start.ready+rows.length)throw new ConflictException('Pending requests do not cover all outstanding balances. Check Cutover.');
-   const digest=createHash('sha256').update(JSON.stringify([user.id,start,rows])).digest('hex');
+   const digest=createHash('sha256').update(JSON.stringify(['03C',user.id,start,rows])).digest('hex');
    const total=rows.reduce((sum,r)=>sum.plus(r.value),new Prisma.Decimal(0)).toFixed();
    const units=rows.reduce((sum,r)=>sum+r.quantity,0);
-   if(rows.some(r=>r.unsafe))throw new ConflictException('Stock moved after a request. Review the affected entries manually. No batch changes made.');
+   const unsafe=rows.filter(r=>r.unsafe);
+   if(unsafe.length)throw new ConflictException('Could not verify the original import transaction or evidence for '+unsafe.length+' entries, including '+unsafe[0].location+' / '+unsafe[0].sku+'. No changes made.');
    const collisions=rows.filter(r=>r.collision).length;
    if(!approve&&!renew)return {rows,digest,total,units,collisions};
    if(renew!==(collisions>0))throw new ConflictException('Reload preview to check which action is available.');
@@ -923,7 +928,9 @@ export class InventoryCostingController{
      INSERT INTO "InventoryValuationAuthorization"
       ("requestId","locationId","variantId",purpose,quantity,"totalValue",reason,"documentReference","requestedBy")
      SELECT gen_random_uuid(),"locationId","variantId",purpose,quantity,"totalValue",reason,"documentReference","requestedBy"
-     FROM "InventoryValuationAuthorization" WHERE id IN (${oldIds}) AND status='REJECTED'
+     FROM "InventoryValuationAuthorization" old_request WHERE id IN (${oldIds}) AND status='REJECTED'
+      AND NOT EXISTS (SELECT 1 FROM "StockMovement" m WHERE m."locationId"=old_request."locationId"
+       AND m."variantId"=old_request."variantId" AND m."quantityDelta"<>0 AND m."createdAt">=CURRENT_TIMESTAMP::timestamp(3))
       AND "createdAt"<CURRENT_TIMESTAMP::timestamp(3)
      RETURNING id,"locationId","variantId"`;
     if(fresh.length!==stale.length)throw new ConflictException('Could not replace every request. Nothing saved.');

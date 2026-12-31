@@ -282,7 +282,7 @@ function OpeningBatch({after}:{after:()=>Promise<void>}){
   {notice&&<p role="status">{notice}</p>}
   {preview&&<>
    <p><strong>{preview.rows.length} requests · {preview.units} units · PKR {preview.total}</strong></p>
-   {preview.collisions>0&&<p role="alert">{preview.collisions} requests have the same timestamp as their opening movements. Replacement rejects the marked requests and creates new pending requests with identical quantities and values. Stock is unchanged. Approval is a separate step.</p>}
+   {preview.collisions>0&&<p role="alert">{preview.collisions} requests were recorded at or before their matching stock movements in the same verified opening import transaction. Replacement rejects the marked requests and creates new pending requests with identical quantities and values. Stock is unchanged. Approval is a separate step.</p>}
    <div style={{maxHeight:340,overflow:'auto'}}><table style={{width:'100%',textAlign:'left'}}>
     <thead><tr><th>Location</th><th>SKU</th><th>Qty</th><th>Total PKR</th><th>Evidence</th></tr></thead>
     <tbody>{preview.rows.map((r:any)=><tr key={r.id}><td>{r.location}{r.collision?' · Replace':''}</td><td>{r.sku}</td><td>{r.quantity}</td><td>{r.value}</td>
