@@ -1,4 +1,5 @@
-import {recordOwnerDecision,soleOwner} from './owner-authorization';
+import {createHash} from 'node:crypto';
+import {reauthenticateOwner,recordOwnerDecision,soleOwner} from './owner-authorization';
 import {runtimeSetting} from './runtime-configuration';
 import {
  BadRequestException,
@@ -839,6 +840,73 @@ export class InventoryCostingController{
    LIMIT 1000
   `;
 
+ }
+
+ @Post('opening-batch')
+ @Roles('SUPER_ADMIN')
+ async openingBatch(@Body() body:any,@CurrentUser() user:Principal){
+  const approve=body?.action==='APPROVE';
+  if(!approve&&body?.action!=='PREVIEW')throw new BadRequestException('Choose preview or approval.');
+  return this.transact(async tx=>{
+   if(approve){
+    await tx.$executeRaw`SET LOCAL lock_timeout = '4s'`;
+    await tx.$executeRaw`LOCK TABLE "InventoryCostControl","StockBalance","InventoryValuationAuthorization" IN SHARE ROW EXCLUSIVE MODE`;
+   }
+   if(!await soleOwner(tx,user))throw new ConflictException('Only the sole active owner can use this batch.');
+   const control=await tx.inventoryCostControl.findUnique({where:{id:'GLOBAL'}});
+   if(!control||control.enabled||await tx.inventoryCostEvent.count())throw new ConflictException('Requires inactive costing and no cost events.');
+   const rows=await tx.$queryRaw<{
+    id:string;locationId:string;variantId:string;location:string;sku:string;quantity:number;
+    value:string;documentReference:string;reason:string;version:number;balanceId:string;valid:boolean
+   }[]>`
+    SELECT a.id,a."locationId",a."variantId",l.code AS location,v.sku,a.quantity,
+     a."totalValue"::text AS value,a."documentReference",a.reason,b.version,b.id AS "balanceId",
+     (a."requestedBy"=${user.id}::uuid AND a."approvedBy" IS NULL AND a."consumedAt" IS NULL
+      AND a."costEventId" IS NULL AND l.active AND v.active AND b."onHand"=a.quantity
+      AND a.quantity>0 AND a."totalValue">0 AND b."reservedOffline"=0
+      AND (a."openingStockBalanceId" IS NULL OR a."openingStockBalanceId"=b.id)
+      AND (a."openingStockVersion" IS NULL OR a."openingStockVersion"=b.version)
+      AND (a."openingStockUpdatedAt" IS NULL OR a."openingStockUpdatedAt"=b."updatedAt")) AS valid
+    FROM "InventoryValuationAuthorization" a
+    LEFT JOIN "StockBalance" b ON b."locationId"=a."locationId" AND b."variantId"=a."variantId"
+    LEFT JOIN "Location" l ON l.id=a."locationId"
+    LEFT JOIN "ProductVariant" v ON v.id=a."variantId"
+    WHERE a.purpose='OPENING' AND a.status='PENDING'
+    ORDER BY l.code,v.sku,a.id LIMIT 501`;
+   if(!rows.length||rows.length>500)throw new ConflictException('Batch review needs 1–500 pending opening requests. See Approvals.');
+   for(const row of rows)assertLocation(user,row.locationId);
+   if(rows.some(r=>!r.valid)||new Set(rows.map(r=>r.balanceId)).size!==rows.length)
+    throw new ConflictException('Duplicate, changed, inactive or other-user requests found. Review Approvals by location.');
+   const readiness=async()=> (await tx.$queryRaw<{n:number;ready:number;ambiguous:number}[]>`
+    SELECT count(*)::int AS n,count(*) FILTER(WHERE "currentAuthorizations"=1)::int AS ready,
+     count(*) FILTER(WHERE "currentAuthorizations">1)::int AS ambiguous FROM "InventoryOpeningValuationReadiness"`)[0];
+   const start=await readiness();
+   if(start.ambiguous||start.n!==start.ready+rows.length)throw new ConflictException('Pending requests do not cover all outstanding balances. Check Cutover.');
+   const digest=createHash('sha256').update(JSON.stringify([user.id,start,rows])).digest('hex');
+   const total=rows.reduce((sum,r)=>sum.plus(r.value),new Prisma.Decimal(0)).toFixed();
+   const units=rows.reduce((sum,r)=>sum+r.quantity,0);
+   if(!approve)return {rows,digest,total,units};
+   if(body.digest!==digest||body.reviewed!==true)throw new ConflictException('Preview changed. Review again.');
+   const reason=await reauthenticateOwner(tx,user,body);
+   const ids=Prisma.join(rows.map(r=>Prisma.sql`${r.id}::uuid`));
+   const written=await tx.$executeRaw`INSERT INTO "R22OwnerAuthorization" ("scope","recordId","actorId","reason")
+    SELECT 'OPENING_APPROVED',id,${user.id}::uuid,${reason} FROM "InventoryValuationAuthorization"
+    WHERE id IN (${ids}) AND status='PENDING' AND purpose='OPENING' AND "requestedBy"=${user.id}::uuid`;
+   if(written!==rows.length)throw new ConflictException('Owner evidence incomplete.');
+   const approved=await tx.$queryRaw<Authorization[]>`UPDATE "InventoryValuationAuthorization"
+    SET status='APPROVED',"approvedBy"=${user.id}::uuid,"approvedAt"=CURRENT_TIMESTAMP
+    WHERE id IN (${ids}) AND status='PENDING' AND purpose='OPENING' AND "requestedBy"=${user.id}::uuid RETURNING *`;
+   const end=await readiness();
+   if(approved.length!==rows.length||end.n!==start.n||end.ready!==end.n||end.ambiguous)
+    throw new ConflictException('Readiness did not reconcile. Batch rolled back.');
+   await tx.auditLog.createMany({data:approved.flatMap(r=>[
+    {actorId:user.id,entityType:'OWNER_AUTHORIZATION',entityId:r.id,action:'OWNER_DIRECT_OPENING_APPROVED',
+     after:{mode:'OWNER_DIRECT',scope:'OPENING_APPROVED',reason,recordId:r.id,digest}},
+    {actorId:user.id,entityType:'INVENTORY_VALUATION',entityId:r.id,action:'INVENTORY_VALUATION_APPROVED',
+     after:JSON.parse(JSON.stringify({...r,digest}))}
+   ])});
+   return {approved:approved.length,total,units};
+  });
  }
 
  @Get('cutover-readiness')

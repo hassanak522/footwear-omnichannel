@@ -252,6 +252,47 @@ function OwnerCredentials({password,reason,setPassword,setReason}:{
  </div>;
 }
 
+function OpeningBatch({after}:{after:()=>Promise<void>}){
+ const [preview,setPreview]=useState<any>(null);
+ const [working,setWorking]=useState(false);
+ const [notice,setNotice]=useState('');
+ const [reason,setReason]=useState('');
+ const [password,setPassword]=useState('');
+ const [reviewed,setReviewed]=useState(false);
+ async function run(save:boolean){
+  if(working)return;
+  if(save&&(!reviewed||!preview||!window.confirm('Approve '+preview.rows.length+' opening valuations for PKR '+preview.total+' across all listed locations?')))return;
+  setWorking(true);setNotice('');setPreview(null);setReviewed(false);setPassword('');setReason('');
+  try{
+   const result=await api('opening-batch',save?{action:'APPROVE',digest:preview.digest,reviewed,
+    ownerReason:reason,ownerPassword:password,ownerConfirmation:'AUTHORIZE AS OWNER'}:{action:'PREVIEW'});
+   if(save){
+    setNotice(result.approved+' opening valuations approved. Costing remains inactive.');
+    try{await after()}catch{setNotice('Approval saved. Reload global cutover readiness.')}
+   }else setPreview(result);
+  }catch(e){setNotice((e instanceof Error?e.message:'Request failed.')+(save?' Reload readiness before retrying.':''))}
+  finally{setWorking(false)}
+ }
+ return <details style={{...panel,marginTop:16}}>
+  <summary style={{cursor:'pointer',fontWeight:600}}>Bulk opening approval · all locations</summary>
+  <p>Review all outstanding opening valuations requested by the sole owner. Approval does not activate costing or post journals.</p>
+  <button type="button" style={secondary} disabled={working} onClick={()=>run(false)}>{working?'Working…':'Preview pending valuations'}</button>
+  {notice&&<p role="status">{notice}</p>}
+  {preview&&<>
+   <p><strong>{preview.rows.length} requests · {preview.units} units · PKR {preview.total}</strong></p>
+   <div style={{maxHeight:340,overflow:'auto'}}><table style={{width:'100%',textAlign:'left'}}>
+    <thead><tr><th>Location</th><th>SKU</th><th>Qty</th><th>Total PKR</th><th>Evidence</th></tr></thead>
+    <tbody>{preview.rows.map((r:any)=><tr key={r.id}><td>{r.location}</td><td>{r.sku}</td><td>{r.quantity}</td><td>{r.value}</td>
+     <td><details><summary>Reference</summary>{r.documentReference} · {r.reason}</details></td></tr>)}</tbody>
+   </table></div>
+   <label><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/> I verified every location, quantity, value and reference.</label>
+   <OwnerCredentials password={password} reason={reason} setPassword={setPassword} setReason={setReason}/>
+   <button type="button" style={button} disabled={working||!reviewed||!password||reason.trim().length<10}
+    onClick={()=>run(true)}>Approve {preview.rows.length} opening valuations as owner</button>
+  </>}
+ </details>
+}
+
 function CutoverWorkspace(){
 
  const [ownerPassword,setOwnerPassword]=useState('');
@@ -410,6 +451,7 @@ function CutoverWorkspace(){
   >
    Load global cutover readiness
   </button>
+  <OpeningBatch after={refresh}/>
 
   {error&&<p role="alert" style={{color:'#b91c1c'}}>
    {error}
