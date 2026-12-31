@@ -6,6 +6,7 @@ import {useEffect,useState} from 'react';
 import type {CSSProperties} from 'react';
 import FinancialReleaseControls from '../FinancialReleaseControls';
 import OfflineReleaseControls from '../OfflineReleaseControls';
+import FinancialSetup from './FinancialSetup';
 import OperationalReadiness from '../OperationalReadiness';
 
 type Values=Record<string,string|null>;
@@ -419,6 +420,7 @@ export default function SystemConfiguration(){
   </div>}
   <nav style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>
    {[
+    ['setup','Financial setup wizard'],
     ['features','Business features'],
     ['financial','Financial controls'],
     ['release','Financial release'],
@@ -435,6 +437,13 @@ export default function SystemConfiguration(){
     >{label}</button>
    )}
   </nav>
+
+  {section==='setup'&&<FinancialSetup values={values} version={model.version}
+   editable={editable} dirty={changed.length>0} core={model.coreRoles} corrections={model.correctionTypes}
+   go={setSection} stage={patch=>{
+    if(!editable||changed.length)return;
+    setValues(current=>({...current,...patch}));setError('');setReason('');setReview('changes');
+   }}/>}
 
   {section==='go-live'&&<OperationalReadiness dirty={changed.length>0}/>}
 

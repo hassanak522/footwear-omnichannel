@@ -1,0 +1,188 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {propose,header,example,verify,money,credits,roles,chart,pos} from './setupModel';
+import type {Snapshot,Values} from './setupModel';
+import styles from './financial-setup.module.css';
+
+type Props={
+ values:Values;version:number;core:Record<string,string>;editable:boolean;dirty:boolean;
+ corrections:string[];stage:(patch:Values)=>void;go:(key:string)=>void;
+};
+function download(name:string,data:string){
+ const url=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'}));
+ const link=document.createElement('a');link.href=url;link.download=name;link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function message(e:unknown){return e instanceof Error?e.message:'Check the selected file or reload the page.'}
+async function read(url:string){
+ const r=await fetch('/api/v1/'+url,{cache:'no-store',credentials:'same-origin'});
+ if(!r.ok)throw Error('Could not read '+url+'. Refresh the session and retry.');
+ return r.json();
+}
+export default function FinancialSetup({values,version,core,editable,dirty,corrections,stage,go}:Props){
+ const [data,setData]=useState<Snapshot|null>(null);
+ const [skus,setSkus]=useState<string[]>([]);
+ const [step,next]=useState(0);
+ const [mode,setMode]=useState('Existing business');
+ const [test,setTest]=useState(true);
+ const [payroll,setPayroll]=useState(true);
+ const [location,locate]=useState('');
+ const [role,setRole]=useState('STOCK');
+ const [ref,setRef]=useState('');
+ const [qty,setQty]=useState('');
+ const [value,setValue]=useState('');
+ const [csv,setCsv]=useState('');
+ const [error,fail]=useState('');
+ const [loading,wait]=useState(false);
+ const [revision,reload]=useState(0);
+ const [choice,pick]=useState('');
+ const [pairs,assign]=useState<Record<string,Record<string,string>>>({});
+ useEffect(()=>{
+  let live=true;wait(true);fail('');setData(null);
+  Promise.all([read('enterprise-configuration/runtime-settings/operational-readiness'),read('catalog/products')])
+   .then(([snapshot,products])=>{
+    if(!live)return;
+    const ids:string[]=products.filter((p:any)=>p.active&&['FOOTWEAR','ACCESSORY'].includes(p.enterpriseItemClass))
+     .flatMap((p:any)=>p.variants.filter((v:any)=>v.active).map((v:any)=>v.sku));
+    setSkus(ids.sort());setData(snapshot);
+   }).catch(e=>{if(live)fail(message(e))}).finally(()=>{if(live)wait(false)});
+  return ()=>{live=false};
+ },[revision,version]);
+ const sites=data?.sites??[];
+ const target=sites.find(s=>s.id===choice)??sites[0];
+ let plan:ReturnType<typeof propose>|undefined;
+ let summary:ReturnType<typeof verify>|undefined;
+ let planning='',validation='';
+ try{if(data)plan=propose(values,sites,core,payroll)}catch(e){planning=message(e)}
+ try{if(csv&&data)summary=verify(csv,sites,skus)}catch(e){validation=message(e)}
+ const locked=!editable||dirty||!data||version!==data.version||data.pending||loading;
+ const template=()=>download('Walkify-opening.csv',header+'\r\n');
+ function append(){
+  try{
+   const account=location||sites[0]?.code;
+   if(!account||!ref.trim()||!value.trim()||/[,"\r\n]/.test(ref+account+value+qty))throw Error('Fill in the location, reference and amount. Use plain text without commas or quotes.');
+   const row=[account,role,ref.trim(),role==='STOCK'?qty:'',role==='STOCK'?value:'',
+    role!=='STOCK'&&!credits.has(role)?value:'',credits.has(role)?value:''].join(',');
+   const updated=(csv.trim()||header)+'\r\n'+row;
+   const checked=verify(updated,sites,skus);
+   if(checked.errors.length)throw Error(checked.errors[0]);
+   setCsv(updated);setRef('');setValue('');setQty('');fail('');
+  }catch(e){fail(message(e))}
+ }
+ const add=()=>{
+  if(!plan||locked)return;
+  stage(plan.result);
+ };
+ const saved=JSON.parse(values[pos]||'{}')??{};
+ const codes=Object.keys(JSON.parse(values[chart]||'{}')).sort();
+ const missing=corrections.filter(k=>!saved[k]);
+ const complete=missing.every(k=>pairs[k]?.debitAccountCode&&pairs[k]?.creditAccountCode&&pairs[k].debitAccountCode!==pairs[k].creditAccountCode);
+ const sections=['Business','Accounts','POS corrections','Opening balances','Readiness'];
+ return <section className={styles.wizard}>
+  <header><div><small>FINANCE · STEP {step+1} OF 5</small><h2>{sections[step]}</h2></div>
+   <button disabled={loading} onClick={()=>reload(r=>r+1)}>Refresh checks</button></header>
+  <nav>{sections.map((s,i)=><button key={s} aria-pressed={step===i} onClick={()=>next(i)}>{i+1}. {s}</button>)}</nav>
+  {error&&<p role="alert">{error}</p>}
+  {loading&&<p>Reading the current catalog and readiness checks…</p>}
+  {data&&<>
+   {data.version!==version&&<p role="alert">Configuration changed. Save your worksheet locally and refresh System configuration.</p>}
+   {step===0&&<>
+    <div className={styles.group}>
+     <label>Business type<select value={mode} onChange={e=>setMode(e.target.value)} disabled={!!csv}>
+      <option>Existing business</option><option>New business</option></select></label>
+     <label>Worksheet purpose<select disabled={!!csv} value={test?'test':'live'} onChange={e=>setTest(e.target.value==='test')}>
+      <option value="test">Testing with sample figures</option><option value="live">Client preparation</option></select></label>
+    </div>
+    <p>{mode==='Existing business'?'Reconcile existing stock, cash, bank and open invoices at one agreed date.':'Start with verified funding and any opening obligations. Record subsequent purchases through Procurement.'}</p>
+    <p>Worksheet purpose labels the file only. The same database is connected. Approved configuration applies to this ERP. Opening figures stay in this browser until exported and are never posted by this wizard.</p>
+    <table><thead><tr><th>Active location</th><th>Units</th><th>Cashiers</th><th>Devices</th></tr></thead>
+     <tbody>{sites.map(s=><tr key={s.id}><td>{s.name} · {s.code}</td><td>{s.units}</td><td>{s.type==='BRANCH'?s.cashiers:'—'}</td><td>{s.type==='BRANCH'?s.devices:'—'}</td></tr>)}</tbody></table>
+    <p>{skus.length} active merchandise SKUs · {data.counts.purchaseOrders} purchase orders · {data.counts.receipts} receipts · {data.counts.journals} journals</p>
+   </>}
+   {step===1&&<>
+    <p>Propose shared account codes with a separate mapping for every active location. Existing assignments stay in place. Review classifications before authorization.</p>
+    <label><input type="checkbox" checked={payroll} onChange={e=>setPayroll(e.target.checked)}/> Include payroll mappings without enabling payroll</label>
+    {planning&&<p role="alert">{planning}</p>}
+    {plan&&<>
+     <h3>{Object.keys(plan.classes).length} account codes after review · {plan.additions.length} new mappings</h3>
+     <select aria-label="Preview location" value={target?.id??''} onChange={e=>pick(e.target.value)}>
+      {sites.map(s=><option value={s.id} key={s.id}>{s.code} · {plan?.additions.filter(r=>r.site===s.code).length} additions</option>)}
+     </select>
+     <div className={styles.scroll}><table><thead><tr><th>New role</th><th>Code</th><th>Classification</th></tr></thead><tbody>
+      {plan.additions.filter(r=>r.site===target?.code).map(r=><tr key={r.role}><td>{r.role.replaceAll('_',' ')}</td><td>{r.code}</td><td>{r.kind}</td></tr>)}
+     </tbody></table></div>
+     <p>Special clearing accounts, discounts, external cash and expense cards require separate review. No posting or release switch will change.</p>
+     <button onClick={()=>download('Walkify-proposed-accounts.csv',['location,role,code,classification',...(plan?.additions??[]).map(r=>[r.site,r.role,r.code,r.kind].map(cell=>'"'+cell.replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(','))].join('\r\n'))}>Export proposed mappings</button>
+     {(data.counts.journals>0||values.R12_ACCOUNTING_POSTING_ENABLED==='true')&&<p role="alert">Posting or journals already exist. Use the controlled account extension process.</p>}
+     {locked&&<p>Resolve pending or unsaved changes before preparing another proposal.</p>}
+     <button disabled={locked||!plan.additions.length||values.R12_ACCOUNTING_POSTING_ENABLED==='true'||data.counts.journals>0}
+      onClick={add}>Review proposed accounts for all locations</button>
+     <button onClick={()=>go('locations')}>Inspect location mappings</button>
+    </>}
+   </>}
+   {step===2&&<>
+    <p>Use confirmed debit and credit accounts for each correction. No correction or payment is executed here. Existing pairs are preserved. Skip this step if your accountant has not reviewed them.</p>
+    {corrections.map(k=><div key={k}><h3>{k.replaceAll('_',' ')}</h3>
+     <div className={styles.group}>{['debitAccountCode','creditAccountCode'].map(side=><label key={side}>{side==='debitAccountCode'?'Debit':'Credit'}
+      <select disabled={!!saved[k]||locked} value={saved[k]?.[side]??pairs[k]?.[side]??''}
+       onChange={e=>assign({...pairs,[k]:{...pairs[k],[side]:e.target.value}})}>
+       <option value="">Choose a classified account</option>
+       {codes.map(code=><option key={code}>{code}</option>)}
+      </select></label>)}</div></div>)}
+    <button disabled={!missing.length||locked||!complete} onClick={()=>stage({[pos]:JSON.stringify({...pairs,...saved})})}>Review correction assignments</button>
+   </>}
+   {step===3&&<>
+    <p>{mode} · {test?'Testing':'Client preparation'} · Worksheet only. No inventory, payments, invoices or journals are created. Save a CSV before leaving this page. Reopen it to resume.</p>
+    <details><summary>Enter a balance or stock line</summary>
+     <div className={styles.group}>
+      <label>Location<select value={location||sites[0]?.code||''} onChange={e=>locate(e.target.value)}>{sites.map(l=><option key={l.id}>{l.code}</option>)}</select></label>
+      <label>Balance type<select value={role} onChange={e=>{setRole(e.target.value);setRef('');setQty('');setValue('')}}>{roles.map(r=><option value={r} key={r}>{r.replaceAll('_',' ')}</option>)}</select></label>
+      {role==='STOCK'?<>
+       <label>SKU<select value={ref} onChange={e=>setRef(e.target.value)}><option value="">Choose SKU</option>{skus.map(k=><option key={k}>{k}</option>)}</select></label>
+       <label>Units<input type="number" min="1" value={qty} onChange={e=>setQty(e.target.value)}/></label>
+      </>:<label>Account or party + invoice reference<input value={ref} maxLength={160} onChange={e=>setRef(e.target.value)}/></label>}
+      <label>{role==='STOCK'?'Unit cost':credits.has(role)?'Credit':'Debit'} (PKR)<input type="number" min="0.01" step="0.01" value={value} onChange={e=>setValue(e.target.value)}/></label>
+     </div>
+     <button onClick={append}>Add to worksheet</button>
+    </details>
+    <button onClick={template}>Download blank CSV</button>
+    {test&&mode==='Existing business'&&<button disabled={!!csv} onClick={()=>{try{fail('');setCsv(example(sites,skus))}catch(e){fail(message(e))}}}>Build test example</button>}
+    <label>Import worksheet <input type="file" accept=".csv" disabled={!!csv} onChange={async e=>{
+     const file=e.target.files?.[0];e.target.value='';if(!file)return;
+     try{fail('');if(file.size>1000000)throw Error('File exceeds 1 MB');setCsv(await file.text())}catch(err){fail(message(err))}
+    }}/></label>
+    <details><summary>CSV fields and supported roles</summary>
+     <p>Use active location codes. STOCK uses the exact SKU as reference, quantity and unit cost only. Other rows use an account or invoice reference and one positive amount. Leave unused cells blank. Keep customer and supplier invoices separate.</p>
+     <p>Debit · {roles.filter(k=>k!=='STOCK'&&!credits.has(k)).join(', ')}</p>
+     <p>Credit · {Array.from(credits).join(', ')}</p>
+    </details>
+    {csv&&<>
+     <button onClick={()=>{if(window.confirm('Clear this worksheet from the browser?')){setCsv('');fail('')}}}>Clear worksheet</button>
+     <details><summary>Review or edit CSV rows</summary>
+      <textarea aria-label="Opening worksheet" rows={10} style={{width:'100%',fontFamily:'monospace'}} maxLength={1000000} value={csv} onChange={e=>setCsv(e.target.value)}/>
+     </details>
+     {validation&&<p role="alert">{validation}</p>}
+     {summary&&<>
+      <h3>{summary.balanced?'Arithmetic balanced · unposted':'Review required'} · {summary.count} valid rows</h3>
+      <p>{summary.units} pairs or units · PKR {money(summary.stock)} stock</p>
+      <p>Debits {money(summary.debit)} · Credits {money(summary.credit)} · Difference {money(summary.debit-summary.credit)}</p>
+      {summary.errors.length>0&&<p role="alert">{summary.errors.length} errors. {summary.errors.slice(0,6).join(' / ')}</p>}
+      <div className={styles.scroll}><table><tbody>{Array.from(summary.totals).map(([role,total])=><tr key={role}><td>{role}</td><td>PKR {money(total)}</td></tr>)}</tbody></table></div>
+      <p>Check references and amounts against source documents. A balanced worksheet does not establish customer or supplier balances in Walkify.</p>
+      <button disabled={!!summary.errors.length} onClick={()=>download((test?'TEST-':'CLIENT-')+'Walkify-opening-unposted.csv',csv)}>Save worksheet CSV</button>
+     </>}
+    </>}
+   </>}
+   {step===4&&<>
+    <p>Last checked {new Date(data.checkedAt).toLocaleString()} · Saved database state only. The worksheet is excluded.</p>
+    {data.checks.filter(c=>!c.ready).map(c=><p key={c.key}><b>{c.key}</b> · {c.detail}</p>)}
+    {data.financialLocations.map(l=><p key={l.code}>{l.code} · {l.reviewed}/{l.required} documentary roles reviewed</p>)}
+    <p>Verify physical counts, opening liabilities, backup and independent evidence before authorizing cutover. These links open the existing controlled workflows.</p>
+    <button onClick={()=>go('financial')}>Financial controls</button><button onClick={()=>go('release')}>Financial release</button>
+    <p><a href="/admin/inventory-costing" target="_blank" rel="noreferrer">Costing readiness</a> · <a href="/admin/financial-cutover" target="_blank" rel="noreferrer">Opening documentation</a></p>
+   </>}
+   <footer><button disabled={!step} onClick={()=>next(step-1)}>Back</button>
+    {step<4&&<button onClick={()=>next(step+1)}>Next · {sections[step+1]}</button>}</footer>
+  </>}
+ </section>
+}
