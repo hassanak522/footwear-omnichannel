@@ -57,6 +57,14 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
  try{if(data)plan=propose(values,sites,core,payroll)}catch(e){planning=message(e)}
  try{if(csv&&data)summary=verify(csv,sites,skus)}catch(e){validation=message(e)}
  const locked=!editable||dirty||!data||version!==data.version||data.pending||loading;
+ const previewReason=
+  loading||!data?'Waiting for the saved configuration and catalog.':
+  version!==data.version?'Settings changed. Save the CSV, use Refresh at the top of System configuration, then reopen the file.':
+  data.pending?'A proposal is pending. Open Review proposal at the top of System configuration. After a decision, refresh the checks.':
+  dirty?'Open Review unsaved changes at the top of System configuration. Resolve the edits before previewing.':
+  !editable?(version===0?'Import the current configuration first.':'Settings are temporarily locked. Check for a pending proposal at the top of the page or wait for saving to finish.'):
+  csv.length>=10000?'Use the original Walkify test CSV under 10,000 characters.':
+  !summary?.balanced?'Correct the worksheet errors and balance the totals first.':'';
  const template=()=>download('Walkify-opening.csv',header+'\r\n');
  function append(){
   try{
@@ -168,10 +176,14 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
       <p>{summary.units} pairs or units · PKR {money(summary.stock)} stock</p>
       <p>Debits {money(summary.debit)} · Credits {money(summary.credit)} · Difference {money(summary.debit-summary.credit)}</p>
       {summary.errors.length>0&&<p role="alert">{summary.errors.length} errors. {summary.errors.slice(0,6).join(' / ')}</p>}
+      {test&&mode==='Existing business'&&(
+       previewReason||locked?<div>
+        <button type="button" disabled aria-describedby="stock-preview-reason">Preview test stock</button>
+        <p id="stock-preview-reason" role="alert">{previewReason||'Refresh checks to update the configuration status.'}</p>
+       </div>:<TestOpening key={version+':'+csv} csv={csv} version={version}/>
+      )}
       <div className={styles.scroll}><table><tbody>{Array.from(summary.totals).map(([role,total])=><tr key={role}><td>{role}</td><td>PKR {money(total)}</td></tr>)}</tbody></table></div>
       <p>Check references and amounts against source documents. A balanced worksheet does not establish customer or supplier balances in Walkify.</p>
-      {test&&mode==='Existing business'&&summary.balanced&&!locked&&csv.length<10000&&
-       <TestOpening key={version+':'+csv} csv={csv} version={version}/>}
       <button disabled={!!summary.errors.length} onClick={()=>download((test?'TEST-':'CLIENT-')+'Walkify-opening-unposted.csv',csv)}>Save worksheet CSV</button>
      </>}
     </>}
