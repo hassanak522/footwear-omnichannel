@@ -55,7 +55,7 @@ export default function SimpleFinance({today,applyPeriod,periodError,revision,pe
  const sample=checks.some(r=>Number(r.sample)!==0);
  return <div className={s.wrap}>
   <div className={s.head}><div><small>OWNER · PKR</small><h2>Simple Finance</h2></div>
-   <div className={s.tools}><a href="/admin/system-configuration">Financial setup</a><a href="/admin/accounting-integration">Advanced Accounting ↗</a>
+   <div className={s.tools}><a href="/admin/system-configuration?section=setup">Client setup</a><a href="/admin/accounting-integration">Advanced Accounting ↗</a>
    <button type="button" disabled={loading} onClick={reload}>{loading?'Refreshing…':'Refresh'}</button></div>
   </div>
   <div className={s.tools}>{['Summary','Reports','Customer Khata','Supplier Khata','Expenses','Cash & bank','Branches & stock','Balance checks','Automation'].map(tab=>

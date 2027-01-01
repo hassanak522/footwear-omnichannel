@@ -2,6 +2,7 @@
 import {useEffect,useState} from 'react';
 import {propose,header,clientHeader,isInvoice,example,verify,money,credits,roles,chart,pos} from './setupModel';
 import type {Snapshot,Values} from './setupModel';
+import ClientOpening,{names,type Parties} from './ClientOpening';
 import TestOpening from './TestOpening';
 import styles from './financial-setup.module.css';
 
@@ -29,11 +30,13 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
  const [party,setParty]=useState(''),[issued,setIssued]=useState(''),[due,setDue]=useState('');
  const [payroll,setPayroll]=useState(true);
  const [location,locate]=useState('');
- const [role,setRole]=useState('STOCK');
+ const [role,setRole]=useState('RETAIL_CASH');
  const invoice=!test&&isInvoice(role);
  const [ref,setRef]=useState('');
  const [qty,setQty]=useState('');
  const [value,setValue]=useState('');
+ const [day,date]=useState('');
+ const [parties,setParties]=useState<Parties|null>(null);
  const [csv,setCsv]=useState('');
  const [error,fail]=useState('');
  const [loading,wait]=useState(false);
@@ -51,6 +54,15 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
    }).catch(e=>{if(live)fail(message(e))}).finally(()=>{if(live)wait(false)});
   return ()=>{live=false};
  },[revision,version]);
+ useEffect(()=>{
+  let active=true;setParties(null);
+  if(!test&&step===3&&data&&editable){
+   read('expenses/client-opening-parties').then(p=>{
+    if(active&&Array.isArray(p.customers)&&Array.isArray(p.suppliers))setParties(p);
+   }).catch(()=>{if(active)setParties(null)});
+  }
+  return ()=>{active=false};
+ },[test,step,data,editable]);
  const sites=data?.sites??[];
  const target=sites.find(s=>s.id===choice)??sites[0];
  let plan:ReturnType<typeof propose>|undefined;
@@ -77,7 +89,10 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
    const legacy=!test&&csv.trim().split(/\r?\n/)[0]===header;
    if(legacy&&invoice)throw Error('Use the client template to add invoice details.');
    if(invoice&&/[,\r\n"]/.test(party))throw Error('Use a plain party code.');
+   if(invoice&&(!day||issued>day||!(role==='ACCOUNTS_RECEIVABLE'?parties?.customers:parties?.suppliers)?.some(p=>p.code===party)))
+    throw Error('Select an active party and check the invoice against the opening date.');
    const extra=test||legacy?'':invoice?','+[party.trim(),issued,due].join(','):',,,';
+   if(!test&&csv.trim().split(/\r?\n/).length>5000)throw Error('Use up to 5,000 lines.');
    const updated=(csv.trim()||(test?header:clientHeader))+'\r\n'+row+extra;
    const checked=verify(updated,sites,skus,!test);
    if(checked.errors.length)throw Error(checked.errors[0]);
@@ -105,11 +120,12 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
     <div className={styles.group}>
      <label>Business type<select value={mode} onChange={e=>setMode(e.target.value)} disabled={!!csv}>
       <option>Existing business</option><option>New business</option></select></label>
-     <label>Worksheet purpose<select disabled={!!csv} value={test?'test':'live'} onChange={e=>setTest(e.target.value==='test')}>
+     <label>Worksheet purpose<select disabled={!!csv} value={test?'test':'live'} onChange={e=>(setTest(e.target.value==='test'),setRole(e.target.value==='test'?'STOCK':'RETAIL_CASH'),setParty(''),setRef(''),setQty(''),setValue(''),setIssued(''),setDue(''))}>
       <option value="test">Testing with sample figures</option><option value="live">Client preparation</option></select></label>
     </div>
+    {!test&&<button type="button" onClick={()=>next(3)}>Prepare opening balances →</button>}
     <p>{mode==='Existing business'?'Reconcile existing stock, cash, bank and open invoices at one agreed date.':'Start with verified funding and any opening obligations. Record subsequent purchases through Procurement.'}</p>
-    <p>Client preparation validates your file locally. Testing uses the original sample format. The same database is connected. Approved configuration applies to this ERP. Only the designated test worksheet supports a separate server preview and owner-authorized stock load. Client worksheets remain local.</p>
+    <p>Client preparation checks your worksheet locally against saved lists. Save the dated draft before leaving. Testing uses the original sample format. The same database is connected. Approved configuration applies to this ERP. Only the designated test worksheet supports a separate server preview and owner-authorized stock load. Client worksheets remain local.</p>
     <table><thead><tr><th>Active location</th><th>Units</th><th>Cashiers</th><th>Devices</th></tr></thead>
      <tbody>{sites.map(s=><tr key={s.id}><td>{s.name} · {s.code}</td><td>{s.units}</td><td>{s.type==='BRANCH'?s.cashiers:'—'}</td><td>{s.type==='BRANCH'?s.devices:'—'}</td></tr>)}</tbody></table>
     <p>{skus.length} active merchandise SKUs · {data.counts.purchaseOrders} purchase orders · {data.counts.receipts} receipts · {data.counts.journals} journals</p>
@@ -147,22 +163,26 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
     <button disabled={!missing.length||locked||!complete} onClick={()=>stage({[pos]:JSON.stringify({...pairs,...saved})})}>Review correction assignments</button>
    </>}
    {step===3&&<>
-    <p>{mode} · {test?'Testing':'Client preparation'} · Selecting a file only prepares a worksheet. The test stock load requires separate authorization. Save a CSV before leaving this page. Reopen it to resume.</p>
-    {!test&&<p>Client preparation · Nothing is posted. For each unpaid invoice, enter the remaining amount, party code, invoice reference and dates. Check these codes against your customer and supplier lists. Missing rows are unconfirmed, never assumed zero.</p>}
-    <details><summary>Enter a balance or stock line</summary>
+    {test?<p>{mode} · Testing · The test stock load requires separate authorization. Save a CSV before leaving this page.</p>:<small>{mode} · Client preparation</small>}
+    {!test&&<ClientOpening data={data} csv={csv} setCsv={setCsv} skus={skus} summary={summary}
+     day={day} date={date} parties={parties} mode={mode} setMode={setMode} locked={locked}/>}
+    <details><summary>{test?'Enter a balance or stock line':'Add cash, a bank balance, an invoice or another item'}</summary>
      <div className={styles.group}>
       <label>Location<select value={location||sites[0]?.code||''} onChange={e=>locate(e.target.value)}>{sites.map(l=><option key={l.id}>{l.code}</option>)}</select></label>
-      <label>Balance type<select value={role} onChange={e=>{setParty('');setIssued('');setDue('');setRole(e.target.value);setRef('');setQty('');setValue('')}}>{roles.map(r=><option value={r} key={r}>{r.replaceAll('_',' ')}</option>)}</select></label>
+      <label>Balance type<select value={role} onChange={e=>{setParty('');setIssued('');setDue('');setRole(e.target.value);setRef('');setQty('');setValue('')}}>{roles.map(r=><option value={r} key={r}>{test?r.replaceAll('_',' '):names[r]??r.replaceAll('_',' ').toLowerCase()}</option>)}</select></label>
       {role==='STOCK'?<>
        <label>SKU<select value={ref} onChange={e=>setRef(e.target.value)}><option value="">Choose SKU</option>{skus.map(k=><option key={k}>{k}</option>)}</select></label>
        <label>Units<input type="number" min="1" value={qty} onChange={e=>setQty(e.target.value)}/></label>
       </>:<label>{invoice?'Invoice reference':'Account or document reference'}<input value={ref} maxLength={160} onChange={e=>setRef(e.target.value)}/></label>}
       {invoice&&<>
-       <label>{role==='ACCOUNTS_RECEIVABLE'?'Customer':'Supplier'} code<input value={party} onChange={e=>setParty(e.target.value)}/></label>
-       <label>Invoice date<input type="date" value={issued} onChange={e=>setIssued(e.target.value)}/></label>
+       <label>{role==='ACCOUNTS_RECEIVABLE'?'Customer':'Supplier'} <select value={party} onChange={e=>setParty(e.target.value)}>
+        <option value="">Select party</option>
+        {(role==='ACCOUNTS_RECEIVABLE'?parties?.customers:parties?.suppliers)?.map(p=><option key={p.code} value={p.code}>{p.name} · {p.code}</option>)}
+       </select></label>
+       <label>Invoice date<input type="date" max={day} value={issued} onChange={e=>setIssued(e.target.value)}/></label>
        <label>Due date<input type="date" min={issued} value={due} onChange={e=>setDue(e.target.value)}/></label>
       </>}
-      <label>{invoice?'Outstanding':role==='STOCK'?'Unit cost':credits.has(role)?'Credit':'Debit'} (PKR)<input type="number" min="0.01" step="0.01" value={value} onChange={e=>setValue(e.target.value)}/></label>
+      <label>{invoice?'Outstanding':role==='STOCK'?'Unit cost':!test?'Amount':credits.has(role)?'Credit':'Debit'} (PKR)<input type="number" min="0.01" step="0.01" value={value} onChange={e=>setValue(e.target.value)}/></label>
      </div>
      <button onClick={append}>Add to worksheet</button>
     </details>
@@ -178,13 +198,13 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
      <p>Credit · {Array.from(credits).join(', ')}</p>
     </details>
     {csv&&<>
-     <button onClick={()=>{if(window.confirm('Clear this worksheet from the browser?')){setCsv('');fail('')}}}>Clear worksheet</button>
+     <button onClick={()=>{if(window.confirm('Clear this worksheet from the browser?')){setCsv('');date('');fail('')}}}>Clear worksheet</button>
      <details><summary>Review or edit CSV rows</summary>
       <textarea aria-label="Opening worksheet" rows={10} style={{width:'100%',fontFamily:'monospace'}} maxLength={1000000} value={csv} onChange={e=>setCsv(e.target.value)}/>
      </details>
      {validation&&<p role="alert">{validation}</p>}
      {summary&&<>
-      <h3>{summary.balanced?'Worksheet balanced · check saved stock separately':'Review required'} · {summary.count} valid rows</h3>
+      <h3>{summary.balanced?'Debits equal credits · review checks separately':'Review required'} · {summary.count} valid rows</h3>
       <p>{summary.units} pairs or units · PKR {money(summary.stock)} stock</p>
       <p>Debits {money(summary.debit)} · Credits {money(summary.credit)} · Difference {money(summary.debit-summary.credit)}</p>
       {summary.errors.length>0&&<p role="alert">{summary.errors.length} errors. {summary.errors.slice(0,6).join(' / ')}</p>}

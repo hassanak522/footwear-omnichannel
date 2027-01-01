@@ -172,7 +172,7 @@ export default function SystemConfiguration(){
  const [model,setModel]=useState<Model|null>(null);
  const [values,setValues]=useState<Values>({});
  const [section,setSection]=useState('features');
- useEffect(()=>{const target=new URLSearchParams(window.location.search).get('section');if(target==='release'||target==='go-live')setSection(target);},[]);
+ useEffect(()=>{const target=new URLSearchParams(window.location.search).get('section');if(target==='setup'||target==='release'||target==='go-live')setSection(target);},[]);
  const [locationId,setLocationId]=useState('');
  const [copyFrom,setCopyFrom]=useState('');
  const [newRole,setNewRole]=useState('');

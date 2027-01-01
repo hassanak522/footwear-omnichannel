@@ -797,6 +797,18 @@ export class ExpenseManagementController{
 
  }
 
+ @Get('client-opening-parties')
+ @Header('Cache-Control','private, no-store')
+ @Roles('SUPER_ADMIN')
+ async clientOpeningParties(@CurrentUser() user:Principal){
+  if(!user.roles.includes('SUPER_ADMIN'))throw new ForbiddenException('Owner access required');
+  const [customers,suppliers]=await Promise.all([
+   this.db.wholesaleCustomer.findMany({where:{active:true},select:{code:true,businessName:true},orderBy:{code:'asc'}}),
+   this.db.supplier.findMany({where:{active:true,procurementBlocked:false},select:{code:true,name:true},orderBy:{code:'asc'}})
+  ]);
+  return {customers:customers.map(c=>({code:c.code,name:c.businessName})),suppliers};
+ }
+
  @Get('simple-finance')
  @Header('Cache-Control','private, no-store')
  @Roles('SUPER_ADMIN')
