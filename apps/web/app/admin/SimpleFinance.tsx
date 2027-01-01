@@ -2,6 +2,7 @@
 import {useEffect,useState} from 'react';
 import AccountingAutomation from './accounting-integration/AccountingAutomation';
 import {lazy,Suspense} from 'react';
+import ProfitReport from './ProfitReport';
 import Khata from './Khata';
 import s from './simple-finance.module.css';
 
@@ -9,6 +10,7 @@ const Expenses=lazy(()=>import('./expenses/ExpenseWorkspace'));
 
 type Row=Record<string,any>;
 type Props={
+ today:string;periodError:string;applyPeriod:(period:{from:string;through:string})=>void;
  revision:number;period:{from:string;through:string};loading:boolean;finance:Row|null;error:string;
  sources:Record<string,Row|null>;reload:()=>void;preset:(days:number)=>void;
  month:()=>void;branches:()=>void;reports:()=>void;
@@ -22,7 +24,7 @@ const time=(v:string)=>new Date(v).toLocaleString('en-PK',{timeZone:'Asia/Karach
 function Metric({label,value,detail,href}:{label:string;value:unknown;detail:string;href:string}){
  return <a href={href} className={s.tile}><span>{label}</span><strong>{amount(value)}</strong><small>{detail}</small></a>;
 }
-export default function SimpleFinance({revision,period,loading,finance,error,sources,reload,preset,month,branches,reports}:Props){
+export default function SimpleFinance({today,applyPeriod,periodError,revision,period,loading,finance,error,sources,reload,preset,month,branches,reports}:Props){
  const [snapshot,set]=useState<Snapshot|null>(null);
  const [problem,fail]=useState('');
  const [panel,select]=useState('Summary');
@@ -56,7 +58,7 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
    <div className={s.tools}><a href="/admin/system-configuration">Financial setup</a><a href="/admin/accounting-integration">Advanced Accounting ↗</a>
    <button type="button" disabled={loading} onClick={reload}>{loading?'Refreshing…':'Refresh'}</button></div>
   </div>
-  <div className={s.tools}>{['Summary','Customer Khata','Supplier Khata','Expenses','Cash & bank','Branches & stock','Balance checks','Automation'].map(tab=>
+  <div className={s.tools}>{['Summary','Reports','Customer Khata','Supplier Khata','Expenses','Cash & bank','Branches & stock','Balance checks','Automation'].map(tab=>
    <button type="button" key={tab} aria-pressed={panel===tab} onClick={()=>select(tab)}>{tab}</button>)}</div>
   {problem&&<p role="alert" className={s.warn}>{problem}</p>}
   {snapshot?.errors.map(msg=><p className={s.warn} key={msg}>{msg}</p>)}
@@ -65,6 +67,7 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
    {explained.length===differences.length?'All '+differences.length+' differences equal separate test openings.':differences.length+' balances need review.'} <button type="button" onClick={()=>select('Balance checks')}>Review differences →</button>
   </div>}
   {(panel==='Customer Khata'||panel==='Supplier Khata')&&<Khata reload={reload} key={panel} buyer={panel==='Customer Khata'} revision={revision}/>}
+  {panel==='Reports'&&<ProfitReport period={period} today={today} apply={applyPeriod} loading={loading} error={periodError} finance={finance} preset={preset} month={month}/>}
   {panel==='Expenses'&&<Suspense fallback={<p>Loading expenses…</p>}><Expenses simple onChange={reload}/></Suspense>}
   {panel==='Automation'&&<>
    <h3>How should Walkify handle routine accounting?</h3>
@@ -95,7 +98,7 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
     <Metric label="Retail sales" value={retail?.gross} detail="Gross · Pakistan time" href="/admin/business-intelligence"/>
     <Metric label="Wholesale invoices" value={wholesale?.gross} detail="Gross · Pakistan time" href="/wholesale"/>
     <Metric label="Operating expenses" value={pnl?.operatingExpenses} detail="Posted · UTC" href={statements}/>
-    <Metric label="Net profit" value={pnl?.netProfit} detail="Provisional · UTC" href={statements}/>
+    <button className={s.tile} type="button" onClick={()=>select('Reports')}><span>Net profit</span><strong>{amount(pnl?.netProfit)}</strong><small>Provisional · UTC · View report →</small></button>
    </div>
    <small>Sales and posted results use different day boundaries. {blockers.length>0&&<a href={statements}>{blockers.length} period {blockers.length===1?'check':'checks'} outstanding.</a>}</small>
    <h3>Current position</h3>

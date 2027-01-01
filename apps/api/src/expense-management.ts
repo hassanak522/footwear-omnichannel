@@ -4952,6 +4952,11 @@ export class ExpenseManagementController{
     );
 
     locationResults.push({
+     profitAndLoss:enterprise && classificationValid &&
+      balanceSheet?.equationDifference?.eq(0) &&
+      !localUnclassified.length && locationMap.has(id)
+      ?r12StatementTotals(accounts,'periodNetDebit')
+      :null,
 
      locationId:id,
 

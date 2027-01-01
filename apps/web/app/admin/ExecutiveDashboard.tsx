@@ -677,7 +677,7 @@ export default function ExecutiveDashboard({
 
   {owner&&view==='Simple Finance'&&!!main.error&&<Status>{main.error}</Status>}
   {owner&&view==='Simple Finance'&&<SimpleFinance revision={revision}
-   period={range} loading={busy} finance={finance.value} error={finance.error}
+   period={range} applyPeriod={apply} periodError={error} today={businessToday()} loading={busy} finance={finance.value} error={finance.error}
    sources={{retail,wholesale,cash,aging,valuation,operations,receivables,procurement}}
    reload={()=>setRevision(v=>v+1)} preset={preset}
    month={()=>apply({from:businessToday().slice(0,7)+'-01',through:businessToday()})}
