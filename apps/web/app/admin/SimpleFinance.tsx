@@ -44,10 +44,11 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
  const largest=Math.max(1,...sales.map(r=>Number(r.gross)||0));
  const statements='/admin/financial-statements';
  const stock='/admin/inventory-costing';
+ const explained=differences.filter(c=>ok(c.gap)&&ok(c.sample)&&Number(c.gap)===Number(c.sample));
  const sample=checks.some(r=>Number(r.sample)!==0);
  return <div className={s.wrap}>
   <div className={s.head}><div><small>OWNER · PKR</small><h2>Simple Finance</h2></div>
-   <div className={s.tools}><a href="/admin/accounting-integration">Advanced Accounting ↗</a>
+   <div className={s.tools}><a href="/admin/system-configuration">Financial setup</a><a href="/admin/accounting-integration">Advanced Accounting ↗</a>
    <button type="button" disabled={loading} onClick={reload}>{loading?'Refreshing…':'Refresh'}</button></div>
   </div>
   <div className={s.tools}>{['Summary','Balance checks','Branches & stock'].map(tab=>
@@ -56,7 +57,7 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
   {snapshot?.errors.map(msg=><p className={s.warn} key={msg}>{msg}</p>)}
   {error&&<p role="alert" className={s.warn}>Statements unavailable. {error}</p>}
   {!!differences.length&&panel!=='Balance checks'&&<div className={s.warn}>
-   {differences.length} balances need comparison. <button type="button" onClick={()=>select('Balance checks')}>Review differences →</button>
+   {explained.length===differences.length?'All '+differences.length+' differences equal separate test openings.':differences.length+' balances need review.'} <button type="button" onClick={()=>select('Balance checks')}>Review differences →</button>
   </div>}
   {panel==='Summary'&&<>
    <div className={s.tools}>
@@ -73,7 +74,7 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
     <Metric label="Operating expenses" value={pnl?.operatingExpenses} detail="Posted · UTC" href={statements}/>
     <Metric label="Net profit" value={pnl?.netProfit} detail="Provisional · UTC" href={statements}/>
    </div>
-   <small>Sales and posted results use different day boundaries. {blockers.length>0&&<a href={statements}>{blockers.length} period checks outstanding.</a>}</small>
+   <small>Sales and posted results use different day boundaries. {blockers.length>0&&<a href={statements}>{blockers.length} period {blockers.length===1?'check':'checks'} outstanding.</a>}</small>
    <h3>Current position</h3>
    <div className={s.grid}>
     <Metric label="Retail & petty cash" value={cash?.available?cash.cash:null} detail="Book balance · all locations" href="/admin/expenses"/>
@@ -91,10 +92,10 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
   {panel==='Balance checks'&&<>
    <h3>Ledger and operating records</h3>
    <small>Difference = ledger less register. Pending activity or separate opening items can explain differences. Check source records before entering any payment.</small>
-   {!!checks.length&&<div className={s.scroll}><table><thead><tr><th>Balance</th><th>Ledger</th><th>Register</th>{sample&&<th>Test portion of ledger</th>}<th>Difference</th></tr></thead>
+   {!!checks.length&&<div className={s.scroll}><table><thead><tr><th>Balance</th><th>Ledger</th><th>Register</th>{sample&&<th>Test portion of ledger</th>}<th>Difference</th><th>Comparison</th></tr></thead>
     <tbody>{checks.map(c=><tr key={c.name}><th>{c.name}</th><td>{amount(c.ledger)}</td><td>{amount(c.register)}</td>{sample&&<td>{amount(c.sample)}</td>}
-     <td className={c.gap===null||Number(c.gap)!==0?s.flag:undefined}>{amount(c.gap)}</td></tr>)}</tbody></table></div>}
-   {sample&&<a href="/admin/financial-cutover">Inspect test openings already included in the ledger ↗</a>}
+     <td className={c.gap===null||Number(c.gap)!==0?s.flag:undefined}>{amount(c.gap)}</td><td>{c.gap==null?'Register unavailable':Number(c.gap)===0?'Equal totals':explained.includes(c)?'Equals test opening':'Review difference'}</td></tr>)}</tbody></table></div>}
+   {sample&&<OpeningDetails key={snapshot?.generatedAt} checks={checks}/>}
    <h3>Cash by location</h3>
    <small>Retail cash is the posted amount. Funded petty cash is the operating register before pending commitments. Verify actual counts separately.</small>
    {!!snapshot?.locations.length&&<div className={s.scroll}><table><thead><tr><th>Location</th><th>Retail cash</th><th>Bank</th><th>Petty cash</th><th>Funded petty cash</th></tr></thead>
@@ -114,5 +115,41 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
    </div>
   </>}
   <small role="status">{snapshot?'Balance comparison · '+time(snapshot.generatedAt)+' PKT':problem?'Comparison offline':'Loading balance comparison…'}</small>
+ </div>;
+}
+
+function OpeningDetails({checks}:{checks:Check[]}){
+ const [items,show]=useState<Row[]>([]);
+ const [loading,wait]=useState(false);
+ const [error,fail]=useState('');
+ async function inspect(){
+  wait(true);fail('');show([]);
+  try{
+   const r=await fetch('/api/v1/enterprise-configuration/runtime-settings/test-opening-ledger',{
+    method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'LOAD'})});
+   if(!r.ok)throw Error();
+   const x=await r.json();
+   if(!x?.posted||!Array.isArray(x.register)||x.register.length!==2)throw Error();
+   const entries=['ACCOUNTS_RECEIVABLE','ACCOUNTS_PAYABLE'].map((role,i)=>{
+    const item=x.register.find((v:Row)=>v.role===role);
+    if(!item||!ok(item.outstanding)||!ok(item.amount)||!ok(item.paid)||!ok(checks[i]?.sample)||
+       Number(item.outstanding)!==Number(checks[i].sample))throw Error();
+    return item;
+   });
+   show(entries);
+  }catch{fail('The test register could not be matched to this snapshot. Refresh or review Financial Cutover.');}
+  finally{wait(false);}
+ }
+ return <div className={s.explain}>
+  <b>Opening items already in the ledger</b>
+  <span>Customer and supplier test invoices are tracked separately. Avoid entering them again as sales or purchases.</span>
+  {Number(checks[2]?.sample)>0&&<span>Opening petty cash is a book entry. Confirm the physical cash and funding history before spending or adding funds.</span>}
+  <div className={s.tools}><button type="button" disabled={loading} onClick={()=>void inspect()}>{loading?'Checking…':'View test invoices'}</button>
+   <a href="/admin/financial-cutover">Financial Cutover ↗</a></div>
+  {error&&<p role="alert">{error}</p>}
+  {items.length>0&&<div className={s.scroll}><table><thead><tr><th>Party</th><th>Invoice</th><th>Original</th><th>Paid</th><th>Open PKR</th></tr></thead>
+   <tbody>{items.map(r=><tr key={r.role}><th>{r.party}</th><td>{r.reference}</td><td>{amount(r.amount)}</td><td>{amount(r.paid)}</td><td>{amount(r.outstanding)}</td></tr>)}</tbody>
+  </table></div>}
  </div>;
 }

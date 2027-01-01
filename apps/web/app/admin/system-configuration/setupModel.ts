@@ -107,6 +107,13 @@ export function propose(values:Values,sites:Site[],core:Dict,includePayroll:bool
  return {result,additions,classes:classes as Dict};
 }
 export const header='location,role,reference,quantity,unit_cost_pkr,debit_pkr,credit_pkr';
+export const clientHeader=header+',party_code,invoice_date,due_date';
+export const isInvoice=(role:string)=>role==='ACCOUNTS_RECEIVABLE'||role==='ACCOUNTS_PAYABLE';
+function validDay(v:string){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;
+ const d=new Date(v+'T00:00:00Z');
+ return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v;
+}
 export const roles=['STOCK','RETAIL_CASH','PETTY_CASH','RETAIL_SETTLEMENT_BANK','ACCOUNTS_RECEIVABLE','ACCOUNTS_PAYABLE','OTHER_LIABILITY','OPENING_EQUITY','FIXED_ASSET','EMPLOYEE_ADVANCE','LOAN_PAYABLE','ACCUMULATED_DEPRECIATION','RETAIL_CARD_CLEARING','RETAIL_OTHER_CLEARING','GOODS_RECEIVED_NOT_INVOICED','CUSTOMER_CREDIT_LIABILITY','RETAIL_REFUND_LIABILITY','LANDED_COST_PAYABLE'];
 export const credits=new Set(['ACCOUNTS_PAYABLE','OTHER_LIABILITY','OPENING_EQUITY','LOAN_PAYABLE','ACCUMULATED_DEPRECIATION','GOODS_RECEIVED_NOT_INVOICED','CUSTOMER_CREDIT_LIABILITY','RETAIL_REFUND_LIABILITY','LANDED_COST_PAYABLE']);
 export function money(cents:number){return (cents/100).toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2})}
@@ -124,9 +131,12 @@ function parseLine(text:string){
  if(quoted)throw Error('Unclosed quotation mark');
  return [...cells,field.trim()];
 }
-export function verify(csv:string,sites:Site[],skus:string[]){
+export function verify(csv:string,sites:Site[],skus:string[],client=false){
  const lines=csv.replace(/^\uFEFF/,'').split(/\r?\n/);
- if(parseLine(lines[0]).join(',')!==header)throw Error('Use the original seven CSV headers.');
+ const fields=parseLine(lines[0]);
+ const extended=client&&fields.length===10&&fields.join(',')===clientHeader;
+ if(!extended&&(fields.length!==7||fields.join(',')!==header))throw Error('Use the template for the selected worksheet purpose.');
+ const invoices:{location:string;role:string;ref:string;party:string;issued:string;due:string;amount:number}[]=[];
  if(lines.length>5002||csv.length>1000000)throw Error('Use up to 5,000 lines and 1 MB.');
  const seen=new Set<string>(),allowed=new Set(skus);
  const errors:string[]=[];
@@ -141,10 +151,15 @@ export function verify(csv:string,sites:Site[],skus:string[]){
   if(!index||!line.trim())return;
   try{
    const cells=parseLine(line);
-   const [location,role,ref,q,cost,d,c]=cells;
-   if(cells.length!==7||!sites.some(s=>s.code===location)||!roles.includes(role))throw Error('Check columns, location and role.');
+   const [location,role,ref,q,cost,d,c,party='',issued='',due='']=cells;
+   if(cells.length!==fields.length||!sites.some(s=>s.code===location)||!roles.includes(role))throw Error('Check columns, location and role.');
    if(!ref||ref.length>160||/^[=+@-]/.test(ref))throw Error('Enter a safe SKU or reference.');
-   const key=JSON.stringify([location,role,ref.toUpperCase()]);
+   if(client&&isInvoice(role)){
+    if(!extended)throw Error('Use the client template with party_code, invoice_date and due_date for open invoices.');
+    if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(party))throw Error('Enter a customer or supplier code.');
+    if(!validDay(issued)||!validDay(due)||issued>due)throw Error('Check invoice and due dates (YYYY-MM-DD).');
+   }else if(party||issued||due)throw Error('Only customer and supplier invoices use party and date fields.');
+   const key=JSON.stringify([location,role,party.toUpperCase(),ref.toUpperCase()]);
    if(seen.has(key))throw Error('Duplicate location, role and reference.');
    let amount=0;
    if(role==='STOCK'){
@@ -156,6 +171,7 @@ export function verify(csv:string,sites:Site[],skus:string[]){
     amount=cents(credits.has(role)?c:d);
    }
    if(amount<=0||!Number.isSafeInteger(debit+credit+amount)||debit+credit+amount>999999999999999)throw Error('Amount is zero or exceeds the worksheet limit.');
+   if(client&&isInvoice(role))invoices.push({location,role,ref,party,issued,due,amount});
    seen.add(key);count++;
    if(role==='STOCK'){stock+=amount;units+=Number(q);}
    if(credits.has(role))credit+=amount;else debit+=amount;
@@ -163,7 +179,7 @@ export function verify(csv:string,sites:Site[],skus:string[]){
    totals.set(summary,(totals.get(summary)??0)+amount);
   }catch(e){errors.push('Row '+(index+1)+' · '+(e instanceof Error?e.message:'Invalid row'))}
  });
- return {errors,debit,credit,stock,units,count,totals,balanced:count>0&&!errors.length&&debit===credit};
+ return {errors,debit,credit,stock,units,count,totals,invoices,balanced:count>0&&!errors.length&&debit===credit};
 }
 export function example(sites:Site[],skus:string[]){
  const wh=sites.find(s=>s.type==='WAREHOUSE'),branches=sites.filter(s=>s.type==='BRANCH');

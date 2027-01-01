@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {propose,header,example,verify,money,credits,roles,chart,pos} from './setupModel';
+import {propose,header,clientHeader,isInvoice,example,verify,money,credits,roles,chart,pos} from './setupModel';
 import type {Snapshot,Values} from './setupModel';
 import TestOpening from './TestOpening';
 import styles from './financial-setup.module.css';
@@ -25,10 +25,12 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
  const [skus,setSkus]=useState<string[]>([]);
  const [step,next]=useState(0);
  const [mode,setMode]=useState('Existing business');
- const [test,setTest]=useState(true);
+ const [test,setTest]=useState(false);
+ const [party,setParty]=useState(''),[issued,setIssued]=useState(''),[due,setDue]=useState('');
  const [payroll,setPayroll]=useState(true);
  const [location,locate]=useState('');
  const [role,setRole]=useState('STOCK');
+ const invoice=!test&&isInvoice(role);
  const [ref,setRef]=useState('');
  const [qty,setQty]=useState('');
  const [value,setValue]=useState('');
@@ -55,7 +57,7 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
  let summary:ReturnType<typeof verify>|undefined;
  let planning='',validation='';
  try{if(data)plan=propose(values,sites,core,payroll)}catch(e){planning=message(e)}
- try{if(csv&&data)summary=verify(csv,sites,skus)}catch(e){validation=message(e)}
+ try{if(csv&&data)summary=verify(csv,sites,skus,!test)}catch(e){validation=message(e)}
  const locked=!editable||dirty||!data||version!==data.version||data.pending||loading;
  const previewReason=
   loading||!data?'Waiting for the saved configuration and catalog.':
@@ -65,17 +67,21 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
   !editable?(version===0?'Import the current configuration first.':'Settings are temporarily locked. Check for a pending proposal at the top of the page or wait for saving to finish.'):
   csv.length>=10000?'Use the original Walkify test CSV under 10,000 characters.':
   !summary?.balanced?'Correct the worksheet errors and balance the totals first.':'';
- const template=()=>download('Walkify-opening.csv',header+'\r\n');
+ const template=()=>download(test?'Walkify-opening.csv':'Walkify-client-opening.csv',(test?header:clientHeader)+'\r\n');
  function append(){
   try{
    const account=location||sites[0]?.code;
    if(!account||!ref.trim()||!value.trim()||/[,"\r\n]/.test(ref+account+value+qty))throw Error('Fill in the location, reference and amount. Use plain text without commas or quotes.');
    const row=[account,role,ref.trim(),role==='STOCK'?qty:'',role==='STOCK'?value:'',
     role!=='STOCK'&&!credits.has(role)?value:'',credits.has(role)?value:''].join(',');
-   const updated=(csv.trim()||header)+'\r\n'+row;
-   const checked=verify(updated,sites,skus);
+   const legacy=!test&&csv.trim().split(/\r?\n/)[0]===header;
+   if(legacy&&invoice)throw Error('Use the client template to add invoice details.');
+   if(invoice&&/[,\r\n"]/.test(party))throw Error('Use a plain party code.');
+   const extra=test||legacy?'':invoice?','+[party.trim(),issued,due].join(','):',,,';
+   const updated=(csv.trim()||(test?header:clientHeader))+'\r\n'+row+extra;
+   const checked=verify(updated,sites,skus,!test);
    if(checked.errors.length)throw Error(checked.errors[0]);
-   setCsv(updated);setRef('');setValue('');setQty('');fail('');
+   setParty('');setIssued('');setDue('');setCsv(updated);setRef('');setValue('');setQty('');fail('');
   }catch(e){fail(message(e))}
  }
  const add=()=>{
@@ -103,7 +109,7 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
       <option value="test">Testing with sample figures</option><option value="live">Client preparation</option></select></label>
     </div>
     <p>{mode==='Existing business'?'Reconcile existing stock, cash, bank and open invoices at one agreed date.':'Start with verified funding and any opening obligations. Record subsequent purchases through Procurement.'}</p>
-    <p>Worksheet purpose labels the file only. The same database is connected. Approved configuration applies to this ERP. Only the designated test worksheet supports a separate server preview and owner-authorized stock load. Client worksheets remain local.</p>
+    <p>Client preparation validates your file locally. Testing uses the original sample format. The same database is connected. Approved configuration applies to this ERP. Only the designated test worksheet supports a separate server preview and owner-authorized stock load. Client worksheets remain local.</p>
     <table><thead><tr><th>Active location</th><th>Units</th><th>Cashiers</th><th>Devices</th></tr></thead>
      <tbody>{sites.map(s=><tr key={s.id}><td>{s.name} · {s.code}</td><td>{s.units}</td><td>{s.type==='BRANCH'?s.cashiers:'—'}</td><td>{s.type==='BRANCH'?s.devices:'—'}</td></tr>)}</tbody></table>
     <p>{skus.length} active merchandise SKUs · {data.counts.purchaseOrders} purchase orders · {data.counts.receipts} receipts · {data.counts.journals} journals</p>
@@ -142,15 +148,21 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
    </>}
    {step===3&&<>
     <p>{mode} · {test?'Testing':'Client preparation'} · Selecting a file only prepares a worksheet. The test stock load requires separate authorization. Save a CSV before leaving this page. Reopen it to resume.</p>
+    {!test&&<p>Client preparation · Nothing is posted. For each unpaid invoice, enter the remaining amount, party code, invoice reference and dates. Check these codes against your customer and supplier lists. Missing rows are unconfirmed, never assumed zero.</p>}
     <details><summary>Enter a balance or stock line</summary>
      <div className={styles.group}>
       <label>Location<select value={location||sites[0]?.code||''} onChange={e=>locate(e.target.value)}>{sites.map(l=><option key={l.id}>{l.code}</option>)}</select></label>
-      <label>Balance type<select value={role} onChange={e=>{setRole(e.target.value);setRef('');setQty('');setValue('')}}>{roles.map(r=><option value={r} key={r}>{r.replaceAll('_',' ')}</option>)}</select></label>
+      <label>Balance type<select value={role} onChange={e=>{setParty('');setIssued('');setDue('');setRole(e.target.value);setRef('');setQty('');setValue('')}}>{roles.map(r=><option value={r} key={r}>{r.replaceAll('_',' ')}</option>)}</select></label>
       {role==='STOCK'?<>
        <label>SKU<select value={ref} onChange={e=>setRef(e.target.value)}><option value="">Choose SKU</option>{skus.map(k=><option key={k}>{k}</option>)}</select></label>
        <label>Units<input type="number" min="1" value={qty} onChange={e=>setQty(e.target.value)}/></label>
-      </>:<label>Account or party + invoice reference<input value={ref} maxLength={160} onChange={e=>setRef(e.target.value)}/></label>}
-      <label>{role==='STOCK'?'Unit cost':credits.has(role)?'Credit':'Debit'} (PKR)<input type="number" min="0.01" step="0.01" value={value} onChange={e=>setValue(e.target.value)}/></label>
+      </>:<label>{invoice?'Invoice reference':'Account or document reference'}<input value={ref} maxLength={160} onChange={e=>setRef(e.target.value)}/></label>}
+      {invoice&&<>
+       <label>{role==='ACCOUNTS_RECEIVABLE'?'Customer':'Supplier'} code<input value={party} onChange={e=>setParty(e.target.value)}/></label>
+       <label>Invoice date<input type="date" value={issued} onChange={e=>setIssued(e.target.value)}/></label>
+       <label>Due date<input type="date" min={issued} value={due} onChange={e=>setDue(e.target.value)}/></label>
+      </>}
+      <label>{invoice?'Outstanding':role==='STOCK'?'Unit cost':credits.has(role)?'Credit':'Debit'} (PKR)<input type="number" min="0.01" step="0.01" value={value} onChange={e=>setValue(e.target.value)}/></label>
      </div>
      <button onClick={append}>Add to worksheet</button>
     </details>
@@ -183,6 +195,10 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
        </div>:<TestOpening key={version+':'+csv} csv={csv} version={version}/>
       )}
       <div className={styles.scroll}><table><tbody>{Array.from(summary.totals).map(([role,total])=><tr key={role}><td>{role}</td><td>PKR {money(total)}</td></tr>)}</tbody></table></div>
+      {!test&&summary.invoices.length>0&&<details><summary>Open invoices · {summary.invoices.length} valid rows</summary>
+       <div className={styles.scroll}><table><thead><tr>{['Location','Type','Party code','Invoice','Issued','Due','Outstanding PKR'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+       <tbody>{summary.invoices.map((r,i)=><tr key={i}><td>{r.location}</td><td>{r.role==='ACCOUNTS_RECEIVABLE'?'Customer':'Supplier'}</td><td>{r.party}</td><td>{r.ref}</td><td>{r.issued}</td><td>{r.due}</td><td>{money(r.amount)}</td></tr>)}</tbody></table></div>
+      </details>}
       <p>Check references and amounts against source documents. A balanced worksheet does not establish customer or supplier balances in Walkify.</p>
       <button disabled={!!summary.errors.length} onClick={()=>download((test?'TEST-':'CLIENT-')+'Walkify-opening-unposted.csv',csv)}>Save worksheet CSV</button>
      </>}

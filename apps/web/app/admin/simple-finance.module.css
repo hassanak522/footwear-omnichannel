@@ -27,3 +27,8 @@
 .bar meter{width:100%;height:17px;accent-color:#09766a}
 .bar strong{text-align:right}
 @media(max-width:600px){.bar{grid-template-columns:1fr auto}.bar meter{grid-row:2;grid-column:1/-1}.wrap button{font-size:13px}.tools{gap:6px}.wrap{gap:12px}}
+.explain{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;padding:14px;background:#f2f8f7;border:1px solid #c5dfd9;border-radius:10px;line-height:1.5}
+.wrap .tools button[type=button],.wrap .warn button[type=button]{background:#fff!important;color:#164653!important;border:1px solid #bcd1d4!important;box-shadow:none!important}
+.wrap .tools button[type=button]:hover,.wrap .warn button[type=button]:hover{background:#e5f5f2!important}
+.wrap .tools button[type=button][aria-pressed=true]{background:#087668!important;color:#fff!important;border-color:#087668!important}
+.wrap .tools button:disabled{opacity:.65}
