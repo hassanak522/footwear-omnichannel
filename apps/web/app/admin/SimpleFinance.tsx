@@ -1,8 +1,11 @@
 'use client';
 import {useEffect,useState} from 'react';
 import AccountingAutomation from './accounting-integration/AccountingAutomation';
+import {lazy,Suspense} from 'react';
 import Khata from './Khata';
 import s from './simple-finance.module.css';
+
+const Expenses=lazy(()=>import('./expenses/ExpenseWorkspace'));
 
 type Row=Record<string,any>;
 type Props={
@@ -53,7 +56,7 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
    <div className={s.tools}><a href="/admin/system-configuration">Financial setup</a><a href="/admin/accounting-integration">Advanced Accounting ↗</a>
    <button type="button" disabled={loading} onClick={reload}>{loading?'Refreshing…':'Refresh'}</button></div>
   </div>
-  <div className={s.tools}>{['Summary','Customer Khata','Supplier Khata','Cash & bank','Branches & stock','Balance checks','Automation'].map(tab=>
+  <div className={s.tools}>{['Summary','Customer Khata','Supplier Khata','Expenses','Cash & bank','Branches & stock','Balance checks','Automation'].map(tab=>
    <button type="button" key={tab} aria-pressed={panel===tab} onClick={()=>select(tab)}>{tab}</button>)}</div>
   {problem&&<p role="alert" className={s.warn}>{problem}</p>}
   {snapshot?.errors.map(msg=><p className={s.warn} key={msg}>{msg}</p>)}
@@ -62,6 +65,7 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
    {explained.length===differences.length?'All '+differences.length+' differences equal separate test openings.':differences.length+' balances need review.'} <button type="button" onClick={()=>select('Balance checks')}>Review differences →</button>
   </div>}
   {(panel==='Customer Khata'||panel==='Supplier Khata')&&<Khata reload={reload} key={panel} buyer={panel==='Customer Khata'} revision={revision}/>}
+  {panel==='Expenses'&&<Suspense fallback={<p>Loading expenses…</p>}><Expenses simple onChange={reload}/></Suspense>}
   {panel==='Automation'&&<>
    <h3>How should Walkify handle routine accounting?</h3>
    <div className={s.grid}>
@@ -76,7 +80,7 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
    <div className={s.tools}>
     <button type="button" onClick={()=>select('Customer Khata')}>Receive money →</button>
     <button type="button" onClick={()=>select('Supplier Khata')}>Pay supplier →</button>
-    <a href="/admin/expenses">Expenses ↗</a><a href="/admin/finance-command-center">Approvals &amp; finance ↗</a>
+    <button type="button" onClick={()=>select('Expenses')}>Expenses & petty cash →</button><a href="/admin/finance-command-center">Approvals &amp; finance ↗</a>
     <a href={statements}>Profit &amp; loss ↗</a>
    </div>
    <div className={s.tools}>
@@ -102,7 +106,7 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
     <button type="button" className={s.tile} onClick={()=>select('Supplier Khata')}><span>Supplier balances</span><strong>{amount(checks[1]?.ledger)}</strong><small>Book balance · Supplier Khata →</small></button>
    </div>
    <div className={s.tools}>
-    <a href="/admin/expenses">Expenses awaiting action · {operations?.pendingExpenses??'Unavailable'}</a>
+    <button type="button" onClick={()=>select('Expenses')}>Expenses awaiting action · {operations?.pendingExpenses??'Unavailable'}</button>
     <a href="/wholesale">Overdue wholesale · {amount(receivables?.reconciled?receivables.overdue:null)}</a>
     <a href="/procurement">Overdue orders · {procurement?.overdueOrders??'Unavailable'}</a>
    </div>
@@ -118,7 +122,11 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
    <div className={s.tools}><button type="button" onClick={()=>select('Cash & bank')}>Cash by location →</button></div>
   </>}
   {panel==='Cash & bank'&&<>
-   <h3>Cash by location</h3>
+   <div className={s.head}><h3>Cash by location</h3><div className={s.tools}>
+    <button type="button" onClick={()=>select('Expenses')}>Expenses & cash counts</button>
+    <a href="/admin/payment-reconciliation">Payment reconciliation ↗</a>
+   </div></div>
+   {snapshot&&snapshot.locations.length>0&&<BankCheck key={snapshot.generatedAt} sites={snapshot.locations}/>}
    <div className={s.grid}>
     <Metric label="Cash on the books" value={cash?.available?cash.cash:null} detail="Retail and petty cash" href={statements}/>
     <Metric label="Bank on the books" value={cash?.available?cash.bank:null} detail="Settlement accounts" href="/admin/accounting-integration"/>
@@ -128,7 +136,7 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
    <small>Retail cash is the posted amount. Funded petty cash is the operating register before pending commitments. Verify actual counts separately.</small>
    {!!snapshot?.locations.length&&<div className={s.scroll}><table><thead><tr><th>Location</th><th>Retail cash</th><th>Bank</th><th>Petty cash</th><th>Funded petty cash</th></tr></thead>
     <tbody>{snapshot.locations.map(l=><tr key={l.site}><th>{l.site}</th><td>{amount(l.drawer)}</td><td>{amount(l.bank)}</td><td>{amount(l.petty)}</td><td>{amount(l.funded)}</td></tr>)}</tbody></table></div>}
-   <div className={s.tools}><a href={statements}>Trial balance</a><a href="/admin/retail-finance">Branch registers</a><a href="/admin/expenses">Petty cash</a></div>
+   <div className={s.tools}><a href={statements}>Trial balance</a><a href="/admin/retail-finance">Branch registers</a><button type="button" onClick={()=>select('Expenses')}>Manage petty cash</button></div>
   </>}
   {panel==='Branches & stock'&&<>
    <h3>Branch gross sales · {period.from} – {period.through} PKT</h3>
@@ -180,4 +188,30 @@ function OpeningDetails({checks}:{checks:Check[]}){
    <tbody>{items.map(r=><tr key={r.role}><th>{r.party}</th><td>{r.reference}</td><td>{amount(r.amount)}</td><td>{amount(r.paid)}</td><td>{amount(r.outstanding)}</td></tr>)}</tbody>
   </table></div>}
  </div>;
+}
+
+function cents(raw:string){
+ if(!/^-?\d{1,12}(\.\d{1,2}0*)?$/.test(raw))return NaN;
+ const [units,fraction='']=raw.replace('-','').split('.');
+ return (raw.startsWith('-')?-1:1)*Number(units+fraction.padEnd(2,'0').slice(0,2));
+}
+
+function BankCheck({sites}:{sites:Site[]}){
+ const [site,choose]=useState('');
+ const [actual,enter]=useState('');
+ const row=sites.find(x=>x.site===site);
+ const balance=cents(row?.bank??'');
+ const delta=cents(actual.trim())-balance;
+ return <section className={s.money}>
+  <h3>Compare a bank balance</h3>
+  <small>Use a statement for the same location and time as the posted balance. If several shops share a bank account, compare only the matching portion. This check is temporary and makes no entries.</small>
+  <fieldset>
+   <label>Location<select value={site} onChange={e=>{choose(e.target.value);enter('')}}>
+    <option value="">Choose location</option>
+    {sites.map(x=><option key={x.site} value={x.site}>{x.site}</option>)}
+   </select></label>
+   <label>Statement balance (PKR)<input disabled={!row} inputMode="decimal" placeholder="0.00" value={actual} onChange={e=>enter(e.target.value)}/></label>
+  </fieldset>
+  {row&&<div role="status">Posted PKR {amount(row.bank)} · {!Number.isFinite(balance)?'Balance unavailable':!actual?'Enter the statement balance':!Number.isFinite(delta)?'Use a plain number with up to two decimal places':delta===0?'Amounts match':'Statement is PKR '+amount(Math.abs(delta)/100)+(delta>0?' higher':' lower')+'. Review deposits, pending payments and timing before making changes.'}</div>}
+ </section>;
 }
