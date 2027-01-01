@@ -800,9 +800,10 @@ export class ExpenseManagementController{
  @Get('simple-finance')
  @Header('Cache-Control','private, no-store')
  @Roles('SUPER_ADMIN')
- async simpleFinance(@CurrentUser() user:Principal){
+ async simpleFinance(@CurrentUser() user:Principal,@Query('items') items?:string){
   if(!user.roles.includes('SUPER_ADMIN'))throw new ForbiddenException('Owner access required');
-  return simpleFinanceSnapshot(this.db);
+  if(items!==undefined&&items!=='customers'&&items!=='suppliers')throw new BadRequestException('Unknown register');
+  return simpleFinanceSnapshot(this.db,items);
  }
 
  @Get('session')

@@ -32,3 +32,7 @@
 .wrap .tools button[type=button]:hover,.wrap .warn button[type=button]:hover{background:#e5f5f2!important}
 .wrap .tools button[type=button][aria-pressed=true]{background:#087668!important;color:#fff!important;border-color:#087668!important}
 .wrap .tools button:disabled{opacity:.65}
+.wrap .find{flex:1 1 210px;min-width:0;width:auto;max-width:380px;border:1px solid #b7cbd4;border-radius:8px;font:inherit;padding:10px 12px;color:#173648;background:white}
+.wrap button.tile[type=button]{height:auto!important;background:#f6faf9!important;color:#164653!important;text-align:left!important;padding:15px!important;align-items:flex-start!important;white-space:normal!important;display:flex!important;border:1px solid #cee3df!important}
+.wrap button.tile[type=button]:hover{background:#e7f6f2!important}
+.wrap .scroll tbody th{white-space:normal;min-width:155px;max-width:300px;overflow-wrap:anywhere}

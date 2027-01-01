@@ -1,3 +1,4 @@
+import {financeItems} from './finance-items';
 import {compareBooks} from './simple-finance';
 import {runtimeSetting} from './runtime-configuration';
 import {Logger} from '@nestjs/common';
@@ -916,7 +917,7 @@ export async function businessOverview(
 }
 
 // Per-request owner snapshot. The three comparisons must see the same committed state.
-export function simpleFinanceSnapshot(db:Db){
+export function simpleFinanceSnapshot(db:Db,side?:'customers'|'suppliers'){
  return snapshot(db,async tx=>{
   const config=runtimeSetting('R12_ACCOUNTING_ACCOUNT_MAP');
   const classes=runtimeSetting('R12_STATEMENT_ACCOUNT_CLASS_MAP');
@@ -940,6 +941,8 @@ export function simpleFinanceSnapshot(db:Db){
   const ap:Row=await payables(tx);
   const comparison=compareBooks(sites,rows,funds,JSON.parse(config||'{}'),JSON.parse(classes||'{}'),
    ar.reconciled?ar.outstanding:null,ap.outstanding,integrity.bad);
-  return {...comparison,generatedAt:new Date().toISOString()};
+  const detail=side&&comparison.checks.length===3
+   ?await financeItems(tx,side,comparison.checks[side==='customers'?0:1].register):null;
+  return {...comparison,detail,generatedAt:new Date().toISOString()};
  });
 }
