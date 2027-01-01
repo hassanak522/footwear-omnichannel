@@ -1,3 +1,4 @@
+import {compareBooks} from './simple-finance';
 import {runtimeSetting} from './runtime-configuration';
 import {Logger} from '@nestjs/common';
 import {Prisma} from '@prisma/client';
@@ -912,4 +913,33 @@ export async function businessOverview(
    operations:operationsResult
   }
  };
+}
+
+// Per-request owner snapshot. The three comparisons must see the same committed state.
+export function simpleFinanceSnapshot(db:Db){
+ return snapshot(db,async tx=>{
+  const config=runtimeSetting('R12_ACCOUNTING_ACCOUNT_MAP');
+  const classes=runtimeSetting('R12_STATEMENT_ACCOUNT_CLASS_MAP');
+  const sites=await tx.location.findMany({select:{id:true,code:true,active:true},orderBy:{code:'asc'}});
+  const rows=await tx.$queryRaw<{site:string;code:string;balance:string;sample:string}[]>`
+   SELECT j."locationId"::text AS site,l."accountCode" AS code,
+    SUM(l.debit-l.credit)::text AS balance,
+    SUM(CASE WHEN j."sourceType" IN ('WF_TEST_GL_04','WF_TEST_GL_04_ACCOUNTS_RECEIVABLE','WF_TEST_GL_04_ACCOUNTS_PAYABLE')
+     THEN l.debit-l.credit ELSE 0 END)::text AS sample
+   FROM "FinanceJournal" j JOIN "FinanceJournalLine" l ON l."journalId"=j.id
+   WHERE j.status='POSTED' GROUP BY j."locationId",l."accountCode"
+  `;
+  const funds=await tx.$queryRaw<{site:string;amount:string}[]>`
+   SELECT id::text AS site,r12_petty_cash_balance(id)::text AS amount FROM "Location"
+  `;
+  const [integrity]=await tx.$queryRaw<{bad:number}[]>`
+   SELECT COUNT(*)::int AS bad FROM "R12FinancialJournalIntegrity"
+   WHERE status='POSTED' AND "integrityStatus" IS DISTINCT FROM 'BALANCED'
+  `;
+  const ar:Row=await receivables(tx);
+  const ap:Row=await payables(tx);
+  const comparison=compareBooks(sites,rows,funds,JSON.parse(config||'{}'),JSON.parse(classes||'{}'),
+   ar.reconciled?ar.outstanding:null,ap.outstanding,integrity.bad);
+  return {...comparison,generatedAt:new Date().toISOString()};
+ });
 }

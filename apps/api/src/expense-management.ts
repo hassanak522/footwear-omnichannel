@@ -1,3 +1,5 @@
+import {simpleFinanceSnapshot} from './business-overview';
+import {Header} from '@nestjs/common';
 import {runtimeSetting} from './runtime-configuration';
 import {financialReadiness,financialCutover,recordFinancialOwnerDecision,requireReference,assertHistoricalCaseEligible} from './financial-completion-release';
 import {reauthenticateOwner,soleOwner} from './owner-authorization';
@@ -793,6 +795,14 @@ export class ExpenseManagementController{
 
   throw new ConflictException('Transaction unavailable');
 
+ }
+
+ @Get('simple-finance')
+ @Header('Cache-Control','private, no-store')
+ @Roles('SUPER_ADMIN')
+ async simpleFinance(@CurrentUser() user:Principal){
+  if(!user.roles.includes('SUPER_ADMIN'))throw new ForbiddenException('Owner access required');
+  return simpleFinanceSnapshot(this.db);
  }
 
  @Get('session')

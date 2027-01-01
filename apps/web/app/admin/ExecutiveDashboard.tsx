@@ -1,5 +1,6 @@
 'use client';
 
+import SimpleFinance from './SimpleFinance';
 import SectionButtons from './FinanceSections';
 import {useEffect,useMemo,useState} from 'react';
 import type {ReactNode} from 'react';
@@ -400,16 +401,17 @@ function SalesTrend({
 }
 
 export default function ExecutiveDashboard({
- onNavigate
+ owner=false,onNavigate
 }:{
+ owner?:boolean;
  onNavigate?:(tab:string)=>void;
 }){
 
- const [view,setView]=useState('Overview');
+ const [view,setView]=useState(owner?'Simple Finance':'Overview');
  const reportNames=['Commercial performance', 'Financial performance', 'Collections, obligations and liquidity', 'Inventory and stock health', 'Stock aging and replenishment', 'Procurement performance', 'Wholesale performance', 'Human resources and payroll', 'Operational control detail', 'Governance and access integrity'];
  const [reportIndex,setReportIndex]=useState(0);
- const [range,setRange]=useState(initialRange);
- const [draft,setDraft]=useState(initialRange);
+ const [range,setRange]=useState(()=>owner?{from:businessToday(),through:businessToday()}:initialRange());
+ const [draft,setDraft]=useState(range);
  const [revision,setRevision]=useState(0);
  const [main,setMain]=useState<Result>(pending);
  const [finance,setFinance]=useState<Result>(pending);
@@ -502,6 +504,7 @@ export default function ExecutiveDashboard({
    return;
   }
 
+  setMain(pending());setFinance(pending());
   setDraft(next);
   setRange(next);
  }
@@ -576,7 +579,9 @@ export default function ExecutiveDashboard({
 
  return <div style={{minWidth:0}}>
 
-  <Section
+  <SectionButtons label="Dashboard view" options={[...(owner?['Simple Finance']:[]),'Overview','Sales and branches','Detailed reports']}
+   value={view} onChange={setView}/>
+  {view!=='Simple Finance'&&<Section
    title="Reporting period"
    actions={<button type="button" className="secondary"
     disabled={busy}
@@ -667,11 +672,16 @@ export default function ExecutiveDashboard({
     Unavailable values are not treated as zero.
    </Status>}
 
-  </Section>
+  </Section>}
 
 
-  <SectionButtons label="Dashboard view" options={['Overview','Sales and branches','Detailed reports']}
-   value={view} onChange={setView}/>
+  {owner&&view==='Simple Finance'&&!!main.error&&<Status>{main.error}</Status>}
+  {owner&&view==='Simple Finance'&&<SimpleFinance revision={revision}
+   period={range} loading={busy} finance={finance.value} error={finance.error}
+   sources={{retail,wholesale,cash,aging,valuation,operations,receivables,procurement}}
+   reload={()=>setRevision(v=>v+1)} preset={preset}
+   month={()=>apply({from:businessToday().slice(0,7)+'-01',through:businessToday()})}
+   branches={()=>setView('Sales and branches')} reports={()=>setView('Detailed reports')}/>}
   {view==='Overview'&&<>
   <Section title="Business at a glance">
    <div className="wf30b-section-heading">

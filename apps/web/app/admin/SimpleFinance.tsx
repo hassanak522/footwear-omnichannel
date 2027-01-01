@@ -1,0 +1,118 @@
+'use client';
+import {useEffect,useState} from 'react';
+import s from './simple-finance.module.css';
+
+type Row=Record<string,any>;
+type Props={
+ revision:number;period:{from:string;through:string};loading:boolean;finance:Row|null;error:string;
+ sources:Record<string,Row|null>;reload:()=>void;preset:(days:number)=>void;
+ month:()=>void;branches:()=>void;reports:()=>void;
+};
+type Check={name:string;ledger:string;register:string|null;sample:string;gap:string|null};
+type Site={site:string;drawer:string;bank:string;petty:string;funded:string};
+type Snapshot={checks:Check[];locations:Site[];errors:string[];generatedAt:string};
+const ok=(n:unknown)=>n!=null&&String(n).trim()!==''&&Number.isFinite(Number(n));
+const amount=(v:unknown)=>ok(v)?Number(v).toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2}):'Unavailable';
+const time=(v:string)=>new Date(v).toLocaleString('en-PK',{timeZone:'Asia/Karachi'});
+function Metric({label,value,detail,href}:{label:string;value:unknown;detail:string;href:string}){
+ return <a href={href} className={s.tile}><span>{label}</span><strong>{amount(value)}</strong><small>{detail}</small></a>;
+}
+export default function SimpleFinance({revision,period,loading,finance,error,sources,reload,preset,month,branches,reports}:Props){
+ const [snapshot,set]=useState<Snapshot|null>(null);
+ const [problem,fail]=useState('');
+ const [panel,select]=useState('Summary');
+ useEffect(()=>{
+  fail('');set(null);
+  const control=new AbortController();
+  fetch('/api/v1/expenses/simple-finance',{credentials:'same-origin',cache:'no-store',signal:control.signal})
+   .then(async r=>{
+    if(!r.ok)throw Error();
+    const x=await r.json();
+    if(!Array.isArray(x?.checks)||!Array.isArray(x.locations)||!Array.isArray(x.errors))throw Error();
+    if(!control.signal.aborted)set(x);
+   }).catch(()=>{if(!control.signal.aborted)fail('Balance comparison unavailable. Refresh or open Advanced Accounting.');});
+  return ()=>control.abort();
+ },[revision]);
+ const {retail,wholesale,cash,aging,valuation,operations,receivables,procurement}=sources;
+ const sheet=finance?.balanceSheet;
+ const valid=ok(sheet?.equationDifference)&&Number(sheet.equationDifference)===0;
+ const pnl=valid?finance?.profitAndLoss:null;
+ const checks=snapshot?.checks??[];
+ const differences=checks.filter(c=>c.gap===null||Number(c.gap)!==0);
+ const blockers:string[]=finance?.closingReadiness?.blockers??[];
+ const sales:Row[]=retail?.branches??[];
+ const largest=Math.max(1,...sales.map(r=>Number(r.gross)||0));
+ const statements='/admin/financial-statements';
+ const stock='/admin/inventory-costing';
+ const sample=checks.some(r=>Number(r.sample)!==0);
+ return <div className={s.wrap}>
+  <div className={s.head}><div><small>OWNER · PKR</small><h2>Simple Finance</h2></div>
+   <div className={s.tools}><a href="/admin/accounting-integration">Advanced Accounting ↗</a>
+   <button type="button" disabled={loading} onClick={reload}>{loading?'Refreshing…':'Refresh'}</button></div>
+  </div>
+  <div className={s.tools}>{['Summary','Balance checks','Branches & stock'].map(tab=>
+   <button type="button" key={tab} aria-pressed={panel===tab} onClick={()=>select(tab)}>{tab}</button>)}</div>
+  {problem&&<p role="alert" className={s.warn}>{problem}</p>}
+  {snapshot?.errors.map(msg=><p className={s.warn} key={msg}>{msg}</p>)}
+  {error&&<p role="alert" className={s.warn}>Statements unavailable. {error}</p>}
+  {!!differences.length&&panel!=='Balance checks'&&<div className={s.warn}>
+   {differences.length} balances need comparison. <button type="button" onClick={()=>select('Balance checks')}>Review differences →</button>
+  </div>}
+  {panel==='Summary'&&<>
+   <div className={s.tools}>
+    <b>{period.from}{period.through!==period.from?' – '+period.through:''}</b>
+    <button type="button" onClick={()=>preset(1)}>Today</button>
+    <button type="button" onClick={()=>preset(7)}>7 days</button>
+    <button type="button" onClick={month}>This month</button>
+    <button type="button" onClick={()=>preset(30)}>30 days</button>
+    <button type="button" onClick={reports}>Detailed reports ↗</button>
+   </div>
+   <div className={s.grid}>
+    <Metric label="Retail sales" value={retail?.gross} detail="Gross · Pakistan time" href="/admin/business-intelligence"/>
+    <Metric label="Wholesale invoices" value={wholesale?.gross} detail="Gross · Pakistan time" href="/wholesale"/>
+    <Metric label="Operating expenses" value={pnl?.operatingExpenses} detail="Posted · UTC" href={statements}/>
+    <Metric label="Net profit" value={pnl?.netProfit} detail="Provisional · UTC" href={statements}/>
+   </div>
+   <small>Sales and posted results use different day boundaries. {blockers.length>0&&<a href={statements}>{blockers.length} period checks outstanding.</a>}</small>
+   <h3>Current position</h3>
+   <div className={s.grid}>
+    <Metric label="Retail & petty cash" value={cash?.available?cash.cash:null} detail="Book balance · all locations" href="/admin/expenses"/>
+    <Metric label="Settlement bank" value={cash?.available?cash.bank:null} detail="Posted balance" href="/admin/accounting-integration"/>
+    <Metric label="Customer balances" value={checks[0]?.ledger} detail="Receivables · ledger" href="/admin/customer-finance"/>
+    <Metric label="Supplier balances" value={checks[1]?.ledger} detail="Includes landed costs · ledger" href="/admin/commercial-settlements"/>
+   </div>
+   <div className={s.tools}>
+    <a href="/admin/expenses">Expenses awaiting action · {operations?.pendingExpenses??'Unavailable'}</a>
+    <a href="/wholesale">Overdue wholesale · {amount(receivables?.reconciled?receivables.overdue:null)}</a>
+    <a href="/procurement">Overdue orders · {procurement?.overdueOrders??'Unavailable'}</a>
+   </div>
+   <small>Book net assets at period end (UTC) · {amount(valid?sheet.totalEquity:null)} PKR. Figures are provisional.</small>
+  </>}
+  {panel==='Balance checks'&&<>
+   <h3>Ledger and operating records</h3>
+   <small>Difference = ledger less register. Pending activity or separate opening items can explain differences. Check source records before entering any payment.</small>
+   {!!checks.length&&<div className={s.scroll}><table><thead><tr><th>Balance</th><th>Ledger</th><th>Register</th>{sample&&<th>Test portion of ledger</th>}<th>Difference</th></tr></thead>
+    <tbody>{checks.map(c=><tr key={c.name}><th>{c.name}</th><td>{amount(c.ledger)}</td><td>{amount(c.register)}</td>{sample&&<td>{amount(c.sample)}</td>}
+     <td className={c.gap===null||Number(c.gap)!==0?s.flag:undefined}>{amount(c.gap)}</td></tr>)}</tbody></table></div>}
+   {sample&&<a href="/admin/financial-cutover">Inspect test openings already included in the ledger ↗</a>}
+   <h3>Cash by location</h3>
+   <small>Retail cash is the posted amount. Funded petty cash is the operating register before pending commitments. Verify actual counts separately.</small>
+   {!!snapshot?.locations.length&&<div className={s.scroll}><table><thead><tr><th>Location</th><th>Retail cash</th><th>Bank</th><th>Petty cash</th><th>Funded petty cash</th></tr></thead>
+    <tbody>{snapshot.locations.map(l=><tr key={l.site}><th>{l.site}</th><td>{amount(l.drawer)}</td><td>{amount(l.bank)}</td><td>{amount(l.petty)}</td><td>{amount(l.funded)}</td></tr>)}</tbody></table></div>}
+   <div className={s.tools}><a href={statements}>Trial balance</a><a href="/admin/retail-finance">Branch registers</a><a href="/admin/expenses">Petty cash</a></div>
+  </>}
+  {panel==='Branches & stock'&&<>
+   <h3>Branch gross sales · {period.from} – {period.through} PKT</h3>
+   {!sales.length&&<p>{retail?'No branch rows.':'Branch figures unavailable.'}</p>}
+   {sales.map(r=><div key={r.locationId} className={s.bar}><span>{r.name} · {r.transactions} sales</span>
+    <meter aria-label={r.code} min={0} max={largest} value={Number(r.gross)}/><strong>{amount(r.gross)}</strong></div>)}
+   <div className={s.tools}><button type="button" onClick={branches}>Sales trends →</button><a href="/admin/business-intelligence">Branch profitability ↗</a></div>
+   <h3>Current inventory</h3>
+   <div className={s.grid}>
+    <Metric label="Stock value" value={valuation?.enabled&&Number(valuation.unreconciledRows)===0?valuation.recordedValue:null} detail="Reconciled weighted average" href={stock}/>
+    <Metric label="Slow stock estimate" value={aging&&Number(aging.unknownCostRows)===0?aging.estimatedCost:null} detail="Branch candidates · 90 days" href="/admin/business-intelligence"/>
+   </div>
+  </>}
+  <small role="status">{snapshot?'Balance comparison · '+time(snapshot.generatedAt)+' PKT':problem?'Comparison offline':'Loading balance comparison…'}</small>
+ </div>;
+}
