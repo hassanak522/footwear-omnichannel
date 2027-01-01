@@ -1,3 +1,5 @@
+import {financeItems} from './finance-items';
+import {compareBooks} from './simple-finance';
 import {simpleFinanceSnapshot} from './business-overview';
 import {Header} from '@nestjs/common';
 import {runtimeSetting} from './runtime-configuration';
@@ -807,6 +809,42 @@ export class ExpenseManagementController{
    this.db.supplier.findMany({where:{active:true,procurementBlocked:false},select:{code:true,name:true},orderBy:{code:'asc'}})
   ]);
   return {customers:customers.map(c=>({code:c.code,name:c.businessName})),suppliers};
+ }
+
+ @Get('central-finance')
+ @Header('Cache-Control','private, no-store')
+ @Roles('RETAIL_CENTRAL_OPERATOR')
+ async centralFinance(@CurrentUser() user:Principal,@Query('items') items?:string){
+  if(items!==undefined&&items!=='customers'&&items!=='suppliers')throw new BadRequestException('Unknown register');
+  if(!centralExpenseRole(user))throw new ForbiddenException('Central operations account required');
+  const id=user.locations[0];
+  if(!id)throw new ForbiddenException('Warehouse assignment required');
+  return this.transact(async tx=>{
+   if(!await centralExpenseAt(tx,user,id))throw new ForbiddenException('Check the active central warehouse assignment');
+   const site=await tx.location.findUniqueOrThrow({where:{id},select:{id:true,code:true,active:true}});
+   const [ar]=await tx.$queryRaw<{v:string}[]>`
+    SELECT COALESCE(SUM(s.outstanding),0)::text AS v FROM "WholesaleInvoice" i
+    JOIN "WholesaleOrder" o ON o.id=i."orderId"
+    JOIN "WholesaleInvoiceSettlementSummary" s ON s."invoiceId"=i.id
+    WHERE o."warehouseId"=${id}::uuid AND s.outstanding>0`;
+   const [ap]=await tx.$queryRaw<{v:string}[]>`
+    SELECT COALESCE(SUM("outstandingPayable"),0)::text AS v FROM "R12F5DPayableRegister"
+    WHERE "locationId"=${id}::uuid AND "outstandingPayable">0`;
+   const detail=items?await financeItems(tx,items,items==='customers'?ar.v:ap.v,id):null;
+   const rows=await tx.$queryRaw<{site:string;code:string;balance:string;sample:string}[]>`
+    SELECT j."locationId"::text AS site,l."accountCode" AS code,SUM(l.debit-l.credit)::text AS balance,'0'::text AS sample
+    FROM "FinanceJournal" j JOIN "FinanceJournalLine" l ON l."journalId"=j.id
+    WHERE j.status='POSTED' AND j."locationId"=${id}::uuid GROUP BY j."locationId",l."accountCode"`;
+   const funds=await tx.$queryRaw<{site:string;amount:string}[]>`
+    SELECT id::text AS site,r12_petty_cash_balance(id)::text AS amount FROM "Location" WHERE id=${id}::uuid`;
+   const [integrity]=await tx.$queryRaw<{bad:number}[]>`
+    SELECT COUNT(*)::int AS bad FROM "FinanceJournal" j WHERE j."locationId"=${id}::uuid AND j.status='POSTED'
+    AND (SELECT SUM(l.debit-l.credit) FROM "FinanceJournalLine" l WHERE l."journalId"=j.id) IS DISTINCT FROM 0`;
+   const result=compareBooks([site],rows,funds,JSON.parse(runtimeSetting('R12_ACCOUNTING_ACCOUNT_MAP')||'{}'),
+    JSON.parse(runtimeSetting('R12_STATEMENT_ACCOUNT_CLASS_MAP')||'{}'),ar.v,ap.v,integrity.bad);
+   return {site:site.code,customers:ar.v,suppliers:ap.v,detail,locations:result.locations,errors:result.errors,
+    checks:result.checks.map(({name,ledger,register,gap})=>({name,ledger,register,gap}))};
+  });
  }
 
  @Get('simple-finance')

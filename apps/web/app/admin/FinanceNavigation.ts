@@ -11,3 +11,10 @@ export const dailyFinance=[
 ];
 export const financePanel=(tab:string)=>dailyFinance.find(r=>r[0]===tab)?.[1];
 export const financeTab=(panel:string)=>dailyFinance.find(r=>r[1]===panel)?.[0];
+
+export const centralFinanceTabs=dailyFinance.filter(([tab])=>
+ ['Finance home','Customer Khata','Supplier Khata','Daily expenses','Cash and bank','Check balances'].includes(tab));
+export function centralFinanceRole(roles:string[]){
+ const required=['RETAIL_CENTRAL_OPERATOR','WAREHOUSE_MANAGER','PROCUREMENT_MANAGER','WHOLESALE_MANAGER','FINANCE_OFFICER','EXPENSE_OFFICER'];
+ return roles.length===required.length&&required.every(r=>roles.includes(r));
+}

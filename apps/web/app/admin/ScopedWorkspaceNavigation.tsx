@@ -1,6 +1,7 @@
 'use client';
 
 import {useCallback,useEffect,useMemo,useState} from 'react';
+import {centralFinanceRole,centralFinanceTabs} from './FinanceNavigation';
 import PortalMenu from './PortalMenu';
 import {GROUPS,Icon} from './EnterpriseNavigationModel';
 
@@ -66,7 +67,7 @@ const roleLabel=(role:string)=>
 export function scopedTabsFor(roles:string[]){
 
  if(roles.includes('WAREHOUSE_MANAGER')){
-  return roles.includes('RETAIL_CENTRAL_OPERATOR')?['Catalog',...WAREHOUSE_TABS]:WAREHOUSE_TABS;
+  return roles.includes('RETAIL_CENTRAL_OPERATOR')?['Catalog',...WAREHOUSE_TABS,...(centralFinanceRole(roles)?centralFinanceTabs.map(r=>r[0]):[])]:WAREHOUSE_TABS;
  }
 
  if(roles.includes('BRANCH_MANAGER')){
@@ -435,7 +436,7 @@ export function useScopedNavigation(
      link('Finance workspace','/admin/finance-workspace'),
      ...(roles.includes('RETAIL_CENTRAL_OPERATOR')?[link('Enterprise accounting','/admin/accounting-integration')]:[])
     ]:[]),
-    ...(caps.expenses?[
+    ...(caps.expenses&&!centralFinanceRole(roles)?[
      link('Expenses & petty cash','/admin/expenses')
     ]:[])
    ]);

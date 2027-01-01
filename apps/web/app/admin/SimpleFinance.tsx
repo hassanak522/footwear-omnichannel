@@ -211,7 +211,7 @@ function cents(raw:string){
  return (raw.startsWith('-')?-1:1)*Number(units+fraction.padEnd(2,'0').slice(0,2));
 }
 
-function BankCheck({sites}:{sites:Site[]}){
+export function BankCheck({sites}:{sites:Site[]}){
  const [site,choose]=useState('');
  const [actual,enter]=useState('');
  const row=sites.find(x=>x.site===site);
