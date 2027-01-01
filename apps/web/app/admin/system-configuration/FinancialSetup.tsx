@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 import {propose,header,clientHeader,isInvoice,example,verify,money,credits,roles,chart,pos} from './setupModel';
 import type {Snapshot,Values} from './setupModel';
 import ClientOpening,{names,type Parties} from './ClientOpening';
+import ClientPosting from './ClientPosting';
 import TestOpening from './TestOpening';
 import styles from './financial-setup.module.css';
 
@@ -125,7 +126,7 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
     </div>
     {!test&&<button type="button" onClick={()=>next(3)}>Prepare opening balances →</button>}
     <p>{mode==='Existing business'?'Reconcile existing stock, cash, bank and open invoices at one agreed date.':'Start with verified funding and any opening obligations. Record subsequent purchases through Procurement.'}</p>
-    <p>Client preparation checks your worksheet locally against saved lists. Save the dated draft before leaving. Testing uses the original sample format. The same database is connected. Approved configuration applies to this ERP. Only the designated test worksheet supports a separate server preview and owner-authorized stock load. Client worksheets remain local.</p>
+    <p>Client preparation checks your worksheet locally against saved lists. Save the dated draft before leaving. Testing uses the original sample format. The same database is connected. Approved configuration applies to this ERP. Client preview sends the worksheet to the connected ERP. Only a separate owner authorization saves records.</p>
     <table><thead><tr><th>Active location</th><th>Units</th><th>Cashiers</th><th>Devices</th></tr></thead>
      <tbody>{sites.map(s=><tr key={s.id}><td>{s.name} · {s.code}</td><td>{s.units}</td><td>{s.type==='BRANCH'?s.cashiers:'—'}</td><td>{s.type==='BRANCH'?s.devices:'—'}</td></tr>)}</tbody></table>
     <p>{skus.length} active merchandise SKUs · {data.counts.purchaseOrders} purchase orders · {data.counts.receipts} receipts · {data.counts.journals} journals</p>
@@ -166,6 +167,8 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
     {test?<p>{mode} · Testing · The test stock load requires separate authorization. Save a CSV before leaving this page.</p>:<small>{mode} · Client preparation</small>}
     {!test&&<ClientOpening data={data} csv={csv} setCsv={setCsv} skus={skus} summary={summary}
      day={day} date={date} parties={parties} mode={mode} setMode={setMode} locked={locked}/>}
+    {!test&&<ClientPosting key={JSON.stringify([csv,day,version])} csv={csv} day={day} version={version} locked={locked}
+     balanced={!!summary?.balanced} restore={(contents,d)=>{setCsv(contents);date(d);fail('')}}/>}
     <details><summary>{test?'Enter a balance or stock line':'Add cash, a bank balance, an invoice or another item'}</summary>
      <div className={styles.group}>
       <label>Location<select value={location||sites[0]?.code||''} onChange={e=>locate(e.target.value)}>{sites.map(l=><option key={l.id}>{l.code}</option>)}</select></label>
