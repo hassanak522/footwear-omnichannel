@@ -1,22 +1,25 @@
 'use client';
 import {useState,useEffect} from 'react';
+import Money from './Money';
 import s from './simple-finance.module.css';
 
-type Item={id:string;party:string;reference:string;site:string;original:string;open:string;pending:string|null;due:string|null;kind:string};
+export type Item={parentId?:string;parentJournalId?:string;locationId?:string;available?:string;key?:string;id:string;party:string;reference:string;site:string;original:string;open:string;pending:string|null;due:string|null;kind:string};
 type Check={ledger:string;sample:string;gap:string|null;register:string|null};
 type Data={checks:Check[];detail?:{items?:Item[];error?:string};generatedAt:string};
 const money=(x:string|null)=>x==null?'Unavailable':Number(x).toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});
 const link=(buyer:boolean)=>buyer?'/wholesale':'/admin/commercial-settlements';
 
-export default function Khata({buyer,revision}:{buyer:boolean;revision:number}){
+export default function Khata({buyer,revision,reload}:{reload:()=>void;buyer:boolean;revision:number}){
  const [state,set]=useState<{data:Data;rows:Item[];warning:string}|null>(null);
  const [error,fail]=useState('');
+ const [selected,pick]=useState<Item|null>(null);
  const [search,find]=useState('');
  const [page,go]=useState(0);
  const [kind,filter]=useState('All');
  const side=buyer?'customers':'suppliers';
  const index=buyer?0:1;
  useEffect(()=>{
+  set(null);fail('');
   const req=new AbortController();
   async function load(){
    const options={signal:req.signal,cache:'no-store' as const,credentials:'same-origin' as const};
@@ -40,7 +43,7 @@ export default function Khata({buyer,revision}:{buyer:boolean;revision:number}){
       item.outstanding!==check.sample||!item.party||!item.reference)throw Error();
      const site=result.entries.find((e:{locationId:string})=>e.locationId===item.locationId)?.location;
      if(!site||rows.some(v=>v.reference===item.reference))throw Error();
-     rows.unshift({id:'opening',party:item.party,reference:item.reference,site,original:String(item.amount),
+     rows.unshift({id:'opening',key:result.key,party:item.party,reference:item.reference,site,original:String(item.amount),
       open:item.outstanding,pending:null,due:null,kind:'Test opening'});
     }catch{warning='Test opening excluded from this list. Verify it in Financial Cutover before recording a payment.';}
    }
@@ -56,6 +59,7 @@ export default function Khata({buyer,revision}:{buyer:boolean;revision:number}){
  const last=Math.max(0,Math.ceil(filtered.length/20)-1);
  const current=Math.min(last,page);
  const check=state?.data.checks[index];
+ if(selected)return <Money row={selected} buyer={buyer} close={()=>{pick(null);set(null);reload()}}/>;
  return <>
   <div className={s.head}><h3>{buyer?'Money customers owe':'Money owed to suppliers'}</h3>
    <div className={s.tools}>
@@ -83,7 +87,7 @@ export default function Khata({buyer,revision}:{buyer:boolean;revision:number}){
      <th>{r.party}<br/><small>{r.site} · {r.kind}</small></th>
      <td>{r.reference}{r.due&&<><br/><small>Due {r.due} UTC</small></>}</td>
      <td>{money(r.original)}</td>{buyer&&<td>{r.pending===null?'—':money(r.pending)}</td>}<td><b>{money(r.open)}</b></td>
-     <td><a href={r.id==='opening'?'/admin/financial-cutover':link(buyer)}>{r.id==='opening'?'Opening register':buyer?'Collections':'Settlements'} ↗</a></td>
+     <td><button type="button" onClick={()=>pick(r)}>{r.id==='opening'?'Test settlement':buyer?'Record receipt':'Record payment'}</button></td>
     </tr>)}</tbody></table>
    </div>}
    {last>0&&<div className={s.tools}><button type="button" disabled={!current} onClick={()=>go(current-1)}>Previous</button>

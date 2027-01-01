@@ -1,6 +1,6 @@
 import {Prisma} from '@prisma/client';
 
-type Item={id:string;party:string;site:string;reference:string;kind:string;due:string|null;original:string;open:string;pending:string|null};
+type Item={parentId?:string;parentJournalId?:string;locationId?:string;available?:string;id:string;party:string;site:string;reference:string;kind:string;due:string|null;original:string;open:string;pending:string|null};
 export async function financeItems(tx:Prisma.TransactionClient,side:'customers'|'suppliers',expected:string|null){
  if(expected==null)return {error:'Register totals need review before listing invoices.'};
  const items=side==='customers'?await tx.$queryRaw<Item[]>`
@@ -17,6 +17,8 @@ export async function financeItems(tx:Prisma.TransactionClient,side:'customers'|
  `:await tx.$queryRaw<Item[]>`
   SELECT p."parentType"||':'||p."parentId"::text AS id,p.beneficiary AS party,
    l.code AS site,p.reference AS reference,
+   p."parentId"::text AS "parentId",p."parentJournalId"::text AS "parentJournalId",
+   p."locationId"::text AS "locationId",p."availablePayable"::text AS available,
    CASE WHEN p."parentType"='LANDED_COST' THEN 'Landed cost' ELSE 'Supplier' END AS kind,
    NULL::text AS due,p."recognizedAmount"::text AS original,
    p."outstandingPayable"::text AS "open",NULL::text AS pending

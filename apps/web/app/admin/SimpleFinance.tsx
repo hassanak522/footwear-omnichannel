@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
+import AccountingAutomation from './accounting-integration/AccountingAutomation';
 import Khata from './Khata';
 import s from './simple-finance.module.css';
 
@@ -52,7 +53,7 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
    <div className={s.tools}><a href="/admin/system-configuration">Financial setup</a><a href="/admin/accounting-integration">Advanced Accounting ↗</a>
    <button type="button" disabled={loading} onClick={reload}>{loading?'Refreshing…':'Refresh'}</button></div>
   </div>
-  <div className={s.tools}>{['Summary','Customer Khata','Supplier Khata','Cash & bank','Branches & stock','Balance checks'].map(tab=>
+  <div className={s.tools}>{['Summary','Customer Khata','Supplier Khata','Cash & bank','Branches & stock','Balance checks','Automation'].map(tab=>
    <button type="button" key={tab} aria-pressed={panel===tab} onClick={()=>select(tab)}>{tab}</button>)}</div>
   {problem&&<p role="alert" className={s.warn}>{problem}</p>}
   {snapshot?.errors.map(msg=><p className={s.warn} key={msg}>{msg}</p>)}
@@ -60,7 +61,17 @@ export default function SimpleFinance({revision,period,loading,finance,error,sou
   {!!differences.length&&panel!=='Balance checks'&&<div className={s.warn}>
    {explained.length===differences.length?'All '+differences.length+' differences equal separate test openings.':differences.length+' balances need review.'} <button type="button" onClick={()=>select('Balance checks')}>Review differences →</button>
   </div>}
-  {(panel==='Customer Khata'||panel==='Supplier Khata')&&<Khata key={panel} buyer={panel==='Customer Khata'} revision={revision}/>}
+  {(panel==='Customer Khata'||panel==='Supplier Khata')&&<Khata reload={reload} key={panel} buyer={panel==='Customer Khata'} revision={revision}/>}
+  {panel==='Automation'&&<>
+   <h3>How should Walkify handle routine accounting?</h3>
+   <div className={s.grid}>
+    <div className={s.tile}><b>Off</b><small>Review and prepare journals manually.</small></div>
+    <div className={s.tile}><b>Drafts</b><small>Prepare eligible entries for review. You decide what gets posted.</small></div>
+    <div className={s.tile}><b>Routine posting</b><small>Automatically post eligible entries within your limit. Payments and owner transactions still need review.</small></div>
+   </div>
+   <AccountingAutomation locationId="" from="" until="" loaded={null} onRefresh={async()=>{reload()}}/>
+   <a href="/admin/accounting-integration">Review journals and historical entries ↗</a>
+  </>}
   {panel==='Summary'&&<>
    <div className={s.tools}>
     <button type="button" onClick={()=>select('Customer Khata')}>Receive money →</button>
