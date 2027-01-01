@@ -164,7 +164,14 @@ export default function CompactWorkspaceNavigation({
  staff?:boolean;
  flat?:boolean;
 }){
- const clusters=compactClusters(group);
+ const ownerFinance=group.id==='finance'&&group.entries.some(e=>e.tab==='Finance home');
+ const quick=group.entries.filter(e=>['Finance home','Customer Khata','Supplier Khata','Daily expenses','Cash and bank','Profit report'].includes(e.tab||''));
+ const setup=group.entries.filter(e=>['Finance stock','Check balances','Finance automation'].includes(e.tab||'')||e.href==='/admin/system-configuration?section=setup');
+ const clusters=ownerFinance?[
+  ...quick.map(e=>({label:e.label,entries:[e]})),
+  {label:'Review & setup',entries:setup},
+  {label:'Advanced accounting',entries:group.entries.filter(e=>!quick.includes(e)&&!setup.includes(e))}
+ ].filter(c=>c.entries.length):compactClusters(group);
  const current=clusters.find(cluster=>
   cluster.entries.some(entry=>key(entry)===activeKey)
  );

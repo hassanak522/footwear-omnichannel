@@ -43,3 +43,8 @@
 .money fieldset :is(input,select,textarea){font:inherit;padding:10px;border:1px solid #bacbd4;border-radius:7px;width:100%;min-width:0;box-sizing:border-box}
 .money button[type=submit]{background:#087668;color:#fff}
 .money button:disabled{opacity:.55;cursor:wait}
+
+.more summary{cursor:pointer;color:#086b61;font-weight:600;padding:9px}
+.more>div{display:grid;gap:5px;background:#f4f9f8;border:1px solid #cfe5df;padding:10px;border-radius:10px}
+.wrap .tools button[aria-pressed=true]{background:#087668!important;color:white!important;border-color:#087668!important}
+.wrap .tools button[aria-pressed=false]{background:#fff!important;color:#174054!important;border-color:#cbd9df!important}

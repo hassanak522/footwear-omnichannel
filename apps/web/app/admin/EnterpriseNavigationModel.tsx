@@ -1,3 +1,4 @@
+import {dailyFinance} from './FinanceNavigation';
 import type {ReactNode} from 'react';
 
 // R15U1_SHARED_NAVIGATION_MODEL
@@ -18,7 +19,7 @@ export type Group={
 };
 
 export const HQ_TABS=[
-   'Overview','Stock','Stock movements','Warehouse inventory',
+   'Overview',...dailyFinance.map(r=>r[0]),'Stock','Stock movements','Warehouse inventory',
    'Catalog','Purchasing','Transfers','Stock requests','Replenishment planner',
    'Replenishment approvals','Dispatch & receiving',
    'Transfer exceptions','Stock adjustment','Stock counts',
@@ -130,6 +131,8 @@ export const GROUPS:Group[]=[
   title:'Finance',
   icon:'finance',
   entries:[
+   ...dailyFinance.map(([tab,,label,keywords])=>tabEntry(tab,label,keywords)),
+   linkEntry('Client setup','/admin/system-configuration?section=setup','HQ','onboarding opening balances'),
    linkEntry('Finance workspace','/admin/finance-workspace'),
    linkEntry('Enterprise accounting','/admin/accounting-integration'),
    linkEntry('Finance command center','/admin/finance-command-center'),

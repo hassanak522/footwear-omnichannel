@@ -172,7 +172,19 @@ export default function SystemConfiguration(){
  const [model,setModel]=useState<Model|null>(null);
  const [values,setValues]=useState<Values>({});
  const [section,setSection]=useState('features');
- useEffect(()=>{const target=new URLSearchParams(window.location.search).get('section');if(target==='setup'||target==='release'||target==='go-live')setSection(target);},[]);
+ const [openedSetup,rememberSetup]=useState(false);
+ const [advanced,expand]=useState(false);
+ const primary=[['features','Business features'],['setup','Client setup'],['go-live','Readiness'],['history','Change history']];
+ const controls=[['financial','Financial controls'],['release','Financial release'],['accounts','Chart of accounts'],['locations','Location mappings'],['corrections','POS corrections']];
+ function chooseSection(key:string){
+  if(key==='setup')rememberSetup(true);
+  if(controls.some(([k])=>k===key))expand(true);
+  setSection(key);
+ }
+ useEffect(()=>{
+  const target=new URLSearchParams(window.location.search).get('section');
+  if(target&&[...primary,...controls].some(([k])=>k===target))chooseSection(target);
+ },[]);
  const [locationId,setLocationId]=useState('');
  const [copyFrom,setCopyFrom]=useState('');
  const [newRole,setNewRole]=useState('');
@@ -319,6 +331,7 @@ export default function SystemConfiguration(){
   fontFamily:'Inter,Segoe UI,Arial,sans-serif'
  }}>
   <a href="/admin" style={{color:'#0f766e'}}>Back to HQ</a>
+  {' · '}<a href="/admin?workspaceTab=Finance%20home" style={{color:'#0f766e'}}>Simple Finance</a>
 
   <h1 style={{marginBottom:8}}>System configuration</h1>
 
@@ -418,32 +431,29 @@ export default function SystemConfiguration(){
     Review unsaved changes ({changed.length})
    </button>
   </div>}
-  <nav style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}>
-   {[
-    ['setup','Financial setup wizard'],
-    ['features','Business features'],
-    ['financial','Financial controls'],
-    ['release','Financial release'],
-    ['go-live','Go-live readiness'],
-    ['accounts','Chart of accounts'],
-    ['locations','Location mappings'],
-    ['corrections','POS corrections'],
-    ['history','Change history']
-   ].map(([key,label])=>
-    <button
-     key={key}
-     aria-pressed={section===key} style={section===key?button:field}
-     onClick={()=>setSection(key)}
-    >{label}</button>
-   )}
+  <nav aria-label="Configuration tasks" style={{...panel,padding:16}}>
+   <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+    {primary.map(([key,label])=><button type="button" key={key} aria-pressed={section===key}
+     style={section===key?button:field} onClick={()=>chooseSection(key)}>{label}</button>)}
+    <button type="button" style={field} aria-expanded={advanced} aria-controls="finance-controls-menu"
+     onClick={()=>expand(!advanced)}>{advanced?'Hide':'Show'} advanced controls</button>
+   </div>
+   <div id="finance-controls-menu" hidden={!advanced}>
+    <p>Manage account assignments, posting rules and release permissions. Changes still require review.</p>
+    {controls.map(([key,label])=><button type="button" key={key} aria-pressed={section===key}
+     style={{...(section===key?button:field),margin:4}} onClick={()=>chooseSection(key)}>{label}</button>)}
+   </div>
+   {section==='features'&&<p>Setting up a new client? Open Client setup to review locations, accounts and opening balances.</p>}
+   {section==='go-live'&&<p>These checks use saved records. A local draft does not count toward readiness.</p>}
+   {openedSetup&&section!=='setup'&&<p>Client setup stays open while you switch sections here. Save your draft before leaving this page.</p>}
   </nav>
 
-  {section==='setup'&&<FinancialSetup values={values} version={model.version}
+  {openedSetup&&<div hidden={section!=='setup'}><FinancialSetup values={values} version={model.version}
    editable={editable} dirty={changed.length>0} core={model.coreRoles} corrections={model.correctionTypes}
-   go={setSection} stage={patch=>{
+   go={chooseSection} stage={patch=>{
     if(!editable||changed.length)return;
     setValues(current=>({...current,...patch}));setError('');setReason('');setReview('changes');
-   }}/>}
+   }}/></div>}
 
   {section==='go-live'&&<OperationalReadiness dirty={changed.length>0}/>}
 

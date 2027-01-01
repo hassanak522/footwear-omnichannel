@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
+import {financeTab,dailyFinance} from './FinanceNavigation';
 import AccountingAutomation from './accounting-integration/AccountingAutomation';
 import {lazy,Suspense} from 'react';
 import ProfitReport from './ProfitReport';
@@ -10,6 +11,7 @@ const Expenses=lazy(()=>import('./expenses/ExpenseWorkspace'));
 
 type Row=Record<string,any>;
 type Props={
+ financeView?:string;navigate?:(tab:string)=>void;
  today:string;periodError:string;applyPeriod:(period:{from:string;through:string})=>void;
  revision:number;period:{from:string;through:string};loading:boolean;finance:Row|null;error:string;
  sources:Record<string,Row|null>;reload:()=>void;preset:(days:number)=>void;
@@ -24,10 +26,15 @@ const time=(v:string)=>new Date(v).toLocaleString('en-PK',{timeZone:'Asia/Karach
 function Metric({label,value,detail,href}:{label:string;value:unknown;detail:string;href:string}){
  return <a href={href} className={s.tile}><span>{label}</span><strong>{amount(value)}</strong><small>{detail}</small></a>;
 }
-export default function SimpleFinance({today,applyPeriod,periodError,revision,period,loading,finance,error,sources,reload,preset,month,branches,reports}:Props){
+export default function SimpleFinance({financeView,navigate,today,applyPeriod,periodError,revision,period,loading,finance,error,sources,reload,preset,month,branches,reports}:Props){
  const [snapshot,set]=useState<Snapshot|null>(null);
  const [problem,fail]=useState('');
- const [panel,select]=useState('Summary');
+ const [local,setLocal]=useState('Summary');
+ const panel=financeView||local;
+ function select(name:string){
+  const tab=financeTab(name);
+  if(navigate&&tab)navigate(tab);else setLocal(name);
+ }
  useEffect(()=>{
   fail('');set(null);
   const control=new AbortController();
@@ -55,11 +62,16 @@ export default function SimpleFinance({today,applyPeriod,periodError,revision,pe
  const sample=checks.some(r=>Number(r.sample)!==0);
  return <div className={s.wrap}>
   <div className={s.head}><div><small>OWNER · PKR</small><h2>Simple Finance</h2></div>
-   <div className={s.tools}><a href="/admin/system-configuration?section=setup">Client setup</a><a href="/admin/accounting-integration">Advanced Accounting ↗</a>
+   <div className={s.tools}><a href="/admin/system-configuration?section=setup">Client setup</a><details className={s.more}><summary>More controls</summary><div>
+    <a href="/admin/system-configuration?section=go-live">Readiness checks</a>
+    <a href="/admin/accounting-integration">Advanced accounting</a>
+    <a href="/admin/financial-statements">Full statements</a>
+    <a href="/admin/system-configuration?section=release">Release controls</a>
+   </div></details>
    <button type="button" disabled={loading} onClick={reload}>{loading?'Refreshing…':'Refresh'}</button></div>
   </div>
-  <div className={s.tools}>{['Summary','Reports','Customer Khata','Supplier Khata','Expenses','Cash & bank','Branches & stock','Balance checks','Automation'].map(tab=>
-   <button type="button" key={tab} aria-pressed={panel===tab} onClick={()=>select(tab)}>{tab}</button>)}</div>
+  <div className={s.tools} role="group" aria-label="Daily finance">{dailyFinance.map(([,tab])=>
+   <button type="button" key={tab} aria-pressed={panel===tab} onClick={()=>select(tab)}>{tab==='Reports'?'Profit & loss':tab}</button>)}</div>
   {problem&&<p role="alert" className={s.warn}>{problem}</p>}
   {snapshot?.errors.map(msg=><p className={s.warn} key={msg}>{msg}</p>)}
   {error&&<p role="alert" className={s.warn}>Statements unavailable. {error}</p>}

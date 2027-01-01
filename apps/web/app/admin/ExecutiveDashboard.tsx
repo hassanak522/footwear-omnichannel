@@ -401,13 +401,14 @@ function SalesTrend({
 }
 
 export default function ExecutiveDashboard({
- owner=false,onNavigate
+ owner=false,onNavigate,financeView
 }:{
- owner?:boolean;
+ owner?:boolean;financeView?:string;
  onNavigate?:(tab:string)=>void;
 }){
 
  const [view,setView]=useState(owner?'Simple Finance':'Overview');
+ useEffect(()=>{if(owner)setView('Simple Finance')},[financeView,owner]);
  const reportNames=['Commercial performance', 'Financial performance', 'Collections, obligations and liquidity', 'Inventory and stock health', 'Stock aging and replenishment', 'Procurement performance', 'Wholesale performance', 'Human resources and payroll', 'Operational control detail', 'Governance and access integrity'];
  const [reportIndex,setReportIndex]=useState(0);
  const [range,setRange]=useState(()=>owner?{from:businessToday(),through:businessToday()}:initialRange());
@@ -579,8 +580,9 @@ export default function ExecutiveDashboard({
 
  return <div style={{minWidth:0}}>
 
-  <SectionButtons label="Dashboard view" options={[...(owner?['Simple Finance']:[]),'Overview','Sales and branches','Detailed reports']}
-   value={view} onChange={setView}/>
+  {!financeView&&<SectionButtons label="Dashboard view" options={[...(owner?['Simple Finance']:[]),'Overview','Sales and branches','Detailed reports']}
+   value={view} onChange={setView}/>}
+  {financeView&&view!=='Simple Finance'&&<button type="button" onClick={()=>setView('Simple Finance')}>← Back to Simple Finance</button>}
   {view!=='Simple Finance'&&<Section
    title="Reporting period"
    actions={<button type="button" className="secondary"
@@ -676,7 +678,7 @@ export default function ExecutiveDashboard({
 
 
   {owner&&view==='Simple Finance'&&!!main.error&&<Status>{main.error}</Status>}
-  {owner&&view==='Simple Finance'&&<SimpleFinance revision={revision}
+  {owner&&view==='Simple Finance'&&<SimpleFinance financeView={financeView} navigate={onNavigate} revision={revision}
    period={range} applyPeriod={apply} periodError={error} today={businessToday()} loading={busy} finance={finance.value} error={finance.error}
    sources={{retail,wholesale,cash,aging,valuation,operations,receivables,procurement}}
    reload={()=>setRevision(v=>v+1)} preset={preset}
@@ -1450,7 +1452,7 @@ export default function ExecutiveDashboard({
   </Section>}
   </>}
   <p style={{...styles.muted,textAlign:'center'}}>
-   Read-only enterprise overview. Source sections are reconciled
+   Dashboard totals refresh independently. Source sections are reconciled
    independently and may have different observation times.
   </p>
 
