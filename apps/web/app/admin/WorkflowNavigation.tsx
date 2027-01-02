@@ -53,6 +53,14 @@ export function WorkflowTabs({
  return <div className="wf-r21b-workflow"
   role="group" aria-label={label}>
 
+  <select className="wf-task-picker" aria-label={label} value={current?value:''}
+   disabled={disabled} onChange={e=>onChange(e.target.value)}>
+   {!current&&<option value="" disabled>Choose a task</option>}
+   {visible.map(group=>group.tabs.length===1?
+    <option key={group.tabs[0]} value={group.tabs[0]}>{labels[group.tabs[0]]||group.tabs[0]}</option>:
+    <optgroup key={group.label} label={group.label}>{group.tabs.map(tab=>
+     <option key={tab} value={tab}>{labels[tab]||tab}</option>)}</optgroup>)}
+  </select>
   {(visible.length>1||!current)&&<div className="wf-r21b-primary-tabs">
    {visible.map(group=><button
     type="button"

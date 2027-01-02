@@ -684,6 +684,15 @@ export default function OperationalTable({
 
  }
 
+ const hasFilters=full&&!!(filters.query||filters.status||filters.location||filters.from||filters.to||useSharedPeriod);
+ function clearFilters(){
+  setUseSharedPeriod(false);
+  setFilters(old=>({...defaults,size:old.size}));
+  setPage(0);
+  invalidateSelection();
+  setNotice('Filters and row selection cleared for this table. Saved preferences are unchanged.');
+ }
+
  function reset(){
 
   setFilters({...defaults});
@@ -810,6 +819,7 @@ export default function OperationalTable({
 
    </>}
 
+   {hasFilters&&<button type="button" onClick={clearFilters}>Clear filters</button>}
    <button type="button" aria-haspopup="dialog"
     onClick={()=>{setNotice('');setSettingsOpen(true);}}>
     Table settings
@@ -945,7 +955,7 @@ export default function OperationalTable({
    </button>
 
    <button type="button" onClick={reset}>
-    Reset table
+    Reset table and saved preferences
    </button>
     </div>
    </div>
@@ -954,7 +964,7 @@ export default function OperationalTable({
   <div className="wf-op-summary">
 
    {supportsDate&&useSharedPeriod&&<span>Shared period · {period.from||'Any date'} – {period.to||'Any date'}</span>}
-   <span>
+   <span role="status" aria-atomic="true">
     {filtered.length} of {rows.length} loaded records
     {full&&activeSelection.size>0
      ?' / '+activeSelection.size+' selected':''}
@@ -1108,7 +1118,7 @@ export default function OperationalTable({
 
    {!visible.length&&
     <div className="wf-op-empty" role="status">
-     <strong>No matching records</strong>
+     <strong>{rows.length?'No matching records':'No records loaded'}</strong>
      <span>
       {rows.length
        ?'Adjust the loaded-record filters.'

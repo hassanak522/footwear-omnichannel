@@ -143,3 +143,19 @@
   padding:7px 9px;
  }
 }
+
+.wf-r21b-workflow > .wf-task-picker { display:none!important }
+.wf-r21b-workflow { grid-template-columns:minmax(0,1fr) }
+@media screen and (max-width:720px){
+ .wf-r21b-workflow > select.wf-task-picker {
+  display:block!important;
+  box-sizing:border-box;
+  width:100%;min-width:0;max-width:100%;min-height:44px;
+  background:#edf8f6;color:#104d49;border:1px solid #89bdb6;
+  border-radius:9px;padding:9px 12px;font:600 16px/1.3 system-ui,sans-serif;
+ }
+ .wf-r21b-workflow > .wf-task-picker ~ :is(.wf-r21b-primary-tabs,.wf-r21b-task-tabs) {
+  display:none!important;
+ }
+ .wf-task-picker:focus-visible { outline:3px solid #176ca6;outline-offset:2px }
+}
