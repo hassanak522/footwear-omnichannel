@@ -154,6 +154,7 @@ export function verify(csv:string,sites:Site[],skus:string[],client=false){
    const [location,role,ref,q,cost,d,c,party='',issued='',due='']=cells;
    if(cells.length!==fields.length||!sites.some(s=>s.code===location)||!roles.includes(role))throw Error('Check columns, location and role.');
    if(!ref||ref.length>160||/^[=+@-]/.test(ref))throw Error('Enter a safe SKU or reference.');
+   if(client&&/^TEST[-_]/i.test(ref))throw Error('Test references cannot be posted in client openings. Check the source document.');
    if(client&&isInvoice(role)){
     if(!extended)throw Error('Use the client template with party_code, invoice_date and due_date for open invoices.');
     if(!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(party))throw Error('Enter a customer or supplier code.');
@@ -179,7 +180,15 @@ export function verify(csv:string,sites:Site[],skus:string[],client=false){
    totals.set(summary,(totals.get(summary)??0)+amount);
   }catch(e){errors.push('Row '+(index+1)+' · '+(e instanceof Error?e.message:'Invalid row'))}
  });
- return {errors,debit,credit,stock,units,count,totals,invoices,balanced:count>0&&!errors.length&&debit===credit};
+ const locations=sites.map(({code})=>{
+  let dr=0,cr=0;
+  for(const role of roles){
+   const amount=totals.get(code+' / '+role)??0;
+   if(credits.has(role))cr+=amount;else dr+=amount;
+  }
+  return {code,dr,cr,difference:dr-cr};
+ });
+ return {errors,debit,credit,stock,units,count,totals,invoices,locations,balanced:count>0&&!errors.length&&debit===credit};
 }
 export function example(sites:Site[],skus:string[]){
  const wh=sites.find(s=>s.type==='WAREHOUSE'),branches=sites.filter(s=>s.type==='BRANCH');

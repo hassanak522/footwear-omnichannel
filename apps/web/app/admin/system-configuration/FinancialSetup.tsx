@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useRef} from 'react';
 import {propose,header,clientHeader,isInvoice,example,verify,money,credits,roles,chart,pos} from './setupModel';
 import type {Snapshot,Values} from './setupModel';
 import ClientOpening,{names,type Parties} from './ClientOpening';
@@ -39,6 +39,26 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
  const [day,date]=useState('');
  const [parties,setParties]=useState<Parties|null>(null);
  const [csv,setCsv]=useState('');
+ const [downloaded,mark]=useState('');
+ const draft=csv?JSON.stringify([csv,day,mode,test]):'';
+ const changed=!!draft&&draft!==downloaded;
+ useEffect(()=>{
+  if(!changed)return;
+  const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''};
+  window.addEventListener('beforeunload',warn);
+  return ()=>window.removeEventListener('beforeunload',warn);
+ },[changed]);
+ const editor=useRef<HTMLTextAreaElement>(null);
+ function focusRow(row:number){
+  const field=editor.current;
+  if(!field)return;
+  const section=field.closest('details');
+  if(section)section.open=true;
+  const lines=field.value.split('\n');
+  const start=lines.slice(0,row-1).reduce((n,line)=>n+line.length+1,0);
+  field.focus();field.setSelectionRange(start,start+(lines[row-1]?.length??0));
+  field.scrollIntoView({block:'center'});
+ }
  const [error,fail]=useState('');
  const [loading,wait]=useState(false);
  const [revision,reload]=useState(0);
@@ -71,6 +91,8 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
  let planning='',validation='';
  try{if(data)plan=propose(values,sites,core,payroll)}catch(e){planning=message(e)}
  try{if(csv&&data)summary=verify(csv,sites,skus,!test)}catch(e){validation=message(e)}
+ const imbalanced=summary?.locations.filter(l=>l.difference!==0)??[];
+ const remaining=data?.checks.filter(c=>!c.ready)??[];
  const locked=!editable||dirty||!data||version!==data.version||data.pending||loading;
  const previewReason=
   loading||!data?'Waiting for the saved configuration and catalog.':
@@ -113,6 +135,8 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
   <header><div><small>FINANCE · STEP {step+1} OF 5</small><h2>{sections[step]}</h2></div>
    <button disabled={loading} onClick={()=>reload(r=>r+1)}>Refresh checks</button></header>
   <nav>{sections.map((s,i)=><button key={s} aria-pressed={step===i} onClick={()=>next(i)}>{i+1}. {s}</button>)}</nav>
+  {csv&&<p role="status">{changed?'Worksheet changes in this tab. '+(test?'Download the CSV':'Download the dated draft')+' before leaving.':'Download requested. Check the saved file before leaving.'}
+   {step!==3&&<button type="button" onClick={()=>next(3)}>Return to worksheet</button>}</p>}
   {error&&<p role="alert">{error}</p>}
   {loading&&<p>Reading the current catalog and readiness checks…</p>}
   {data&&<>
@@ -124,9 +148,19 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
      <label>Worksheet purpose<select disabled={!!csv} value={test?'test':'live'} onChange={e=>(setTest(e.target.value==='test'),setRole(e.target.value==='test'?'STOCK':'RETAIL_CASH'),setParty(''),setRef(''),setQty(''),setValue(''),setIssued(''),setDue(''))}>
       <option value="test">Testing with sample figures</option><option value="live">Client preparation</option></select></label>
     </div>
-    {!test&&<button type="button" onClick={()=>next(3)}>Prepare opening balances →</button>}
+    <h3>Where to start</h3>
+    {dirty||data.pending||version!==data.version?<p role="alert">Resolve unsaved or pending configuration changes and refresh before previewing an opening.</p>:
+     !sites.length?<p>Add active locations before assigning accounts.</p>:
+     planning||plan?.additions.length?<p>Review account assignments for {sites.length} locations first.</p>:
+     <p>Review opening figures or resume your saved record. Check for existing activity before adding balances.</p>}
+    <div className={styles.group}>
+     <a href="/admin/locations" target="_blank" rel="noreferrer">Manage locations ↗</a>
+     <button type="button" onClick={()=>next(1)}>Accounts · {plan?plan.additions.length+' proposed additions':'review'}</button>
+     <button type="button" onClick={()=>next(3)}>{csv?'Resume worksheet':'Opening balances'}</button>
+     <button type="button" onClick={()=>next(4)}>Readiness · {remaining.length} flagged</button>
+    </div>
     <p>{mode==='Existing business'?'Reconcile existing stock, cash, bank and open invoices at one agreed date.':'Start with verified funding and any opening obligations. Record subsequent purchases through Procurement.'}</p>
-    <p>Client preparation checks your worksheet locally against saved lists. Save the dated draft before leaving. Testing uses the original sample format. The same database is connected. Approved configuration applies to this ERP. Client preview sends the worksheet to the connected ERP. Only a separate owner authorization saves records.</p>
+    <p>{test?'Testing uses the connected ERP. Only use sample balances on a test database.':'Drafts stay in this browser tab until downloaded. Preview sends the worksheet to this ERP. Saving records requires separate owner authorization.'}</p>
     <table><thead><tr><th>Active location</th><th>Units</th><th>Cashiers</th><th>Devices</th></tr></thead>
      <tbody>{sites.map(s=><tr key={s.id}><td>{s.name} · {s.code}</td><td>{s.units}</td><td>{s.type==='BRANCH'?s.cashiers:'—'}</td><td>{s.type==='BRANCH'?s.devices:'—'}</td></tr>)}</tbody></table>
     <p>{skus.length} active merchandise SKUs · {data.counts.purchaseOrders} purchase orders · {data.counts.receipts} receipts · {data.counts.journals} journals</p>
@@ -165,10 +199,8 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
    </>}
    {step===3&&<>
     {test?<p>{mode} · Testing · The test stock load requires separate authorization. Save a CSV before leaving this page.</p>:<small>{mode} · Client preparation</small>}
-    {!test&&<ClientOpening data={data} csv={csv} setCsv={setCsv} skus={skus} summary={summary}
+    {!test&&<ClientOpening data={data} csv={csv} setCsv={setCsv} skus={skus} summary={summary} onDownload={()=>mark(draft)}
      day={day} date={date} parties={parties} mode={mode} setMode={setMode} locked={locked}/>}
-    {!test&&<ClientPosting key={JSON.stringify([csv,day,version])} csv={csv} day={day} version={version} locked={locked}
-     balanced={!!summary?.balanced} restore={(contents,d)=>{setCsv(contents);date(d);fail('')}}/>}
     <details><summary>{test?'Enter a balance or stock line':'Add cash, a bank balance, an invoice or another item'}</summary>
      <div className={styles.group}>
       <label>Location<select value={location||sites[0]?.code||''} onChange={e=>locate(e.target.value)}>{sites.map(l=><option key={l.id}>{l.code}</option>)}</select></label>
@@ -203,14 +235,16 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
     {csv&&<>
      <button onClick={()=>{if(window.confirm('Clear this worksheet from the browser?')){setCsv('');date('');fail('')}}}>Clear worksheet</button>
      <details><summary>Review or edit CSV rows</summary>
-      <textarea aria-label="Opening worksheet" rows={10} style={{width:'100%',fontFamily:'monospace'}} maxLength={1000000} value={csv} onChange={e=>setCsv(e.target.value)}/>
+      <textarea ref={editor} wrap="off" aria-label="Opening worksheet" rows={10} style={{width:'100%',fontFamily:'monospace'}} maxLength={1000000} value={csv} onChange={e=>setCsv(e.target.value)}/>
      </details>
-     {validation&&<p role="alert">{validation}</p>}
+     {validation&&<p role="alert">{validation} <button type="button" onClick={()=>focusRow(1)}>Review file</button></p>}
      {summary&&<>
       <h3>{summary.balanced?'Debits equal credits · review checks separately':'Review required'} · {summary.count} valid rows</h3>
       <p>{summary.units} pairs or units · PKR {money(summary.stock)} stock</p>
       <p>Debits {money(summary.debit)} · Credits {money(summary.credit)} · Difference {money(summary.debit-summary.credit)}</p>
-      {summary.errors.length>0&&<p role="alert">{summary.errors.length} errors. {summary.errors.slice(0,6).join(' / ')}</p>}
+      {summary.errors.length>0&&<div role="alert">{summary.errors.length} invalid rows. Select an error to edit its line.
+       <div className={styles.scroll}>{summary.errors.map((problem,i)=>
+        <div key={i}><button type="button" onClick={()=>focusRow(Number(/^Row (\d+)/.exec(problem)?.[1]??1))}>{problem}</button></div>)}</div></div>}
       {test&&mode==='Existing business'&&(
        previewReason||locked?<div>
         <button type="button" disabled aria-describedby="stock-preview-reason">Preview test stock</button>
@@ -223,13 +257,22 @@ export default function FinancialSetup({values,version,core,editable,dirty,corre
        <tbody>{summary.invoices.map((r,i)=><tr key={i}><td>{r.location}</td><td>{r.role==='ACCOUNTS_RECEIVABLE'?'Customer':'Supplier'}</td><td>{r.party}</td><td>{r.ref}</td><td>{r.issued}</td><td>{r.due}</td><td>{money(r.amount)}</td></tr>)}</tbody></table></div>
       </details>}
       <p>Check references and amounts against source documents. A balanced worksheet does not establish customer or supplier balances in Walkify.</p>
-      <button disabled={!!summary.errors.length} onClick={()=>download((test?'TEST-':'CLIENT-')+'Walkify-opening-unposted.csv',csv)}>Save worksheet CSV</button>
+      <button disabled={!!summary.errors.length} onClick={()=>{download((test?'TEST-':'CLIENT-')+'Walkify-opening-unposted.csv',csv);if(test)mark(draft)}}>Save worksheet CSV</button>
      </>}
     </>}
+    {!test&&!!summary?.balanced&&imbalanced.length>0&&<p role="alert">Overall totals match, but {imbalanced.length} locations differ. Check the location table above before previewing.</p>}
+    {!test&&<ClientPosting key={JSON.stringify([csv,day,version])} csv={csv} day={day} version={version} locked={locked}
+     balanced={!!summary?.balanced&&!imbalanced.length} restore={(contents,d)=>{setCsv(contents);date(d);fail('')}}/>}
    </>}
    {step===4&&<>
     <p>Last checked {new Date(data.checkedAt).toLocaleString()} · Saved database state only. The worksheet is excluded.</p>
-    {data.checks.filter(c=>!c.ready).map(c=><p key={c.key}><b>{c.key}</b> · {c.detail}</p>)}
+    <h3>{remaining.length} of {data.checks.length} checks need attention</h3>
+    {remaining.map(c=><div key={c.key}><p><b>{c.key}</b> · {c.detail}</p>
+     {c.key==='accounting'&&<button type="button" onClick={()=>next(1)}>Review account setup</button>}
+     {c.key==='costing'&&<a target="_blank" rel="noreferrer" href="/admin/inventory-costing">Review inventory costing ↗</a>}
+     {c.key==='terminals'&&<button type="button" onClick={()=>next(0)}>Check branch devices and cashiers</button>}
+    </div>)}
+    <button type="button" onClick={()=>go('go-live')}>Open full readiness checks</button>
     {data.financialLocations.map(l=><p key={l.code}>{l.code} · {l.reviewed}/{l.required} documentary roles reviewed</p>)}
     <p>Verify physical counts, opening liabilities, backup and independent evidence before authorizing cutover. These links open the existing controlled workflows.</p>
     <button onClick={()=>go('financial')}>Financial controls</button><button onClick={()=>go('release')}>Financial release</button>

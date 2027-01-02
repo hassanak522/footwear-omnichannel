@@ -13,12 +13,12 @@ export const names:Record<string,string>={
 };
 type Props={data:Snapshot;csv:string;setCsv:(v:string)=>void;skus:string[];
  summary?:ReturnType<typeof verify>;day:string;date:(d:string)=>void;parties:Parties|null;
- mode:string;setMode:(m:string)=>void;locked:boolean};
+ onDownload:()=>void;mode:string;setMode:(m:string)=>void;locked:boolean};
 function validDate(day:string){
  const date=new Date(day+'T00:00:00Z');
  return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===day;
 }
-export default function ClientOpening({data,csv,setCsv,skus,summary,day,date,parties,mode,setMode,locked}:Props){
+export default function ClientOpening({data,csv,setCsv,skus,summary,day,date,parties,mode,setMode,locked,onDownload}:Props){
  const [site,choose]=useState(''),[query,find]=useState(''),[qty,units]=useState(''),[cost,price]=useState('');
  const [error,fail]=useState(''),[filter,search]=useState('');
  const sites=data.sites,term=query.trim().toLowerCase();
@@ -44,7 +44,7 @@ export default function ClientOpening({data,csv,setCsv,skus,summary,day,date,par
  function save(){
   const file=new Blob([JSON.stringify({format:'walkify-client-1',day,mode,csv})],{type:'application/json'});
   const url=URL.createObjectURL(file),a=document.createElement('a');
-  a.href=url;a.download='Walkify-client-'+day+'-draft.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  a.href=url;a.download='Walkify-client-'+day+'-draft.json';a.click();onDownload();setTimeout(()=>URL.revokeObjectURL(url),30000);
  }
  async function restore(file:File){
   try{
@@ -97,13 +97,21 @@ export default function ClientOpening({data,csv,setCsv,skus,summary,day,date,par
   </details>
   {error&&<p role="alert">{error}</p>}
   {summary&&<>
-   <h3>Review by location · PKR</h3>
+   <h3>Balance each location · PKR</h3>
+   <div className={s.scroll}><table><thead><tr><th>Location</th><th>Debit</th><th>Credit</th><th>Check</th></tr></thead>
+    <tbody>{summary.locations.map(({code,dr,cr,difference})=><tr key={code}>
+     <td>{code}</td><td>{money(dr)}</td><td>{money(cr)}</td>
+     <td>{!dr&&!cr?'No valid rows':difference===0?'Equal totals':
+      <strong style={{color:'#982828'}}>{difference>0?'Debits':'Credits'} higher by {money(Math.abs(difference))}</strong>}</td>
+    </tr>)}</tbody></table></div>
+   <p>Only valid rows are counted. Verify each location’s equity against the records before preview.</p>
+   <details><summary>See cash, invoices and stock by location</summary>
    <div className={s.scroll}><table><thead><tr><th>Location</th>{Object.entries(names).slice(0,6).map(([r,t])=><th key={r}>{t}</th>)}</tr></thead>
     <tbody>{sites.map(l=><tr key={l.id}><th>{l.code}</th>{Object.keys(names).slice(0,6).map(r=>{
      const v=summary.totals.get(l.code+' / '+r);return <td key={r}>{v===undefined?'—':money(v)}</td>
     })}</tr>)}</tbody></table></div>
    <p>Only valid lines appear here. A dash means no valid entry. Check missing items and confirm opening equity independently.</p>
-   {summary.count>0&&<p>Difference to investigate · PKR {money(Math.abs(summary.debit-summary.credit))}</p>}
+   </details>
    <details><summary>Find or remove a row</summary>
     <div className={s.group}><label>Search by invoice, SKU or location<input value={filter} onChange={e=>search(e.target.value)}/></label></div>
     <div className={s.scroll}>{rows.slice(0,100).map(r=><div key={r.i}><button type="button" onClick={()=>{
@@ -112,6 +120,8 @@ export default function ClientOpening({data,csv,setCsv,skus,summary,day,date,par
     {rows.length>100&&<p>Showing the first 100 of {rows.length}. Narrow your search.</p>}
    </details>
   </>}
-  {problems.length>0&&<div role="alert">{problems.slice(0,6).map((x,i)=><p key={i}>{x}</p>)}{problems.length>6&&<p>{problems.length-6} more checks remain.</p>}</div>}
+  {problems.length>0&&<div role="alert">{problems.slice(0,6).map((x,i)=><p key={i}>{x}</p>)}
+   {problems.length>6&&<details><summary>Show {problems.length-6} more checks</summary>
+    <div className={s.scroll}>{problems.slice(6).map((x,i)=><p key={i}>{x}</p>)}</div></details>}</div>}
  </>;
 }
