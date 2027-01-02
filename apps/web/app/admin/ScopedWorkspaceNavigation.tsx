@@ -3,7 +3,7 @@
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import {centralFinanceRole,centralFinanceTabs} from './FinanceNavigation';
 import PortalMenu from './PortalMenu';
-import {GROUPS,Icon} from './EnterpriseNavigationModel';
+import {GROUPS,Icon,taskLink,purchasingLinks} from './EnterpriseNavigationModel';
 
 import type {
  Group,
@@ -83,7 +83,7 @@ function hasAny(roles:string[],codes:string[]){
 }
 
 function link(label:string,href:string):Entry{
- return {label,href};
+ return href==='/admin/expenses'?{label,href}:taskLink(label,href);
 }
 
 export async function readCapability(
@@ -478,7 +478,7 @@ export function useScopedNavigation(
 
   }
 
-  return list;
+  return list.map(purchasingLinks);
 
  },[
   allowed,

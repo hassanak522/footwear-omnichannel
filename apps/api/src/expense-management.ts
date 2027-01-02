@@ -1,7 +1,7 @@
 import {clientRegister,withOpenings} from './opening-khata';
 import {financeItems} from './finance-items';
 import {compareBooks} from './simple-finance';
-import {simpleFinanceSnapshot} from './business-overview';
+import {simpleFinanceSnapshot,overdueRegister} from './business-overview';
 import {Header} from '@nestjs/common';
 import {runtimeSetting} from './runtime-configuration';
 import {financialReadiness,financialCutover,recordFinancialOwnerDecision,requireReference,assertHistoricalCaseEligible} from './financial-completion-release';
@@ -853,6 +853,16 @@ export class ExpenseManagementController{
      return {name,ledger,register,opening,gap:gap===null?null:new Prisma.Decimal(gap).minus(opening).toFixed(2)};
     })};
   });
+ }
+
+ @Get('overdue-register')
+ @Header('Cache-Control','private, no-store')
+ @Roles('SUPER_ADMIN')
+ async overdue(@CurrentUser() user:Principal,@Query('kind') kind:string,@Query('page') page='1'):Promise<unknown>{
+  if(!user.roles.includes('SUPER_ADMIN'))throw new ForbiddenException('Owner access required');
+  if((kind!=='orders'&&kind!=='invoices')||typeof page!=='string'||!(/^[1-9]\d{0,5}$/).test(page))
+   throw new BadRequestException('Check the overdue list and page number.');
+  return overdueRegister(this.db,kind,Number(page));
  }
 
  @Get('simple-finance')

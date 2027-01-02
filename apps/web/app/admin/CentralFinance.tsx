@@ -45,11 +45,19 @@ export default function CentralFinance({tab,navigate}:{tab:string;navigate:(t:st
  return <section className={s.wrap}>
   <div className={s.head}><div><small>CENTRAL OPERATIONS · PKR · {data?.site}</small><h2>Simple Finance</h2></div>
    {!selected&&tab!=='Daily expenses'&&<button type="button" onClick={reload}>Refresh</button>}</div>
-  {!selected&&<div className={s.tools}>{centralFinanceTabs.map(([key,,label])=>
-   <button key={key} type="button" aria-pressed={key===tab} onClick={()=>navigate(key)}>{key==='Finance home'?'Summary':label}</button>)}</div>}
+  {!selected&&!home&&<div className={s.tools}>
+   <button type="button" onClick={()=>navigate('Finance home')}>← Summary</button>
+   <label>Finance task <select value={tab} onChange={e=>navigate(e.target.value)}>
+    {centralFinanceTabs.map(([key,,label])=><option key={key} value={key}>{label}</option>)}
+   </select></label>
+  </div>}
   {problem?<p role="alert" className={s.warn}>{problem}</p>:!data?<p role="status">Loading warehouse balances…</p>:
    selected?<Money row={selected} buyer={buyer} close={reload}/>:
    tab==='Daily expenses'?<Suspense fallback={<p>Loading expenses…</p>}><Expenses simple/></Suspense>:<>
+    {home&&<nav className={s.shortcuts} aria-label="Warehouse finance">
+     {centralFinanceTabs.filter(([key])=>key!=='Finance home').map(([key,,label])=>
+      <button key={key} type="button" onClick={()=>navigate(key)}>{label}</button>)}
+    </nav>}
     {(home||side)&&<>
      <h3>{side?tab:'Outstanding invoices'}</h3>
      <div className={s.grid}>
@@ -77,7 +85,7 @@ export default function CentralFinance({tab,navigate}:{tab:string;navigate:(t:st
      <tbody>{data.checks.map(r=><tr key={r.name}><th>{r.name}</th><td>{fmt(r.ledger)}</td><td>{fmt(r.register)}</td><td>{fmt(r.opening)}</td><td>{fmt(r.gap)}</td></tr>)}</tbody></table></div>
      <small>Difference equals ledger less register and open client invoices. Check with the owner before entering adjustments.</small>
     </>}
-    {home&&<div className={s.tools}><a href="/admin/accounting-integration">Review accounting entries ↗</a><a href="/admin/finance-workspace">Finance workspace ↗</a></div>}
+    {home&&<div className={s.tools}><a href="/admin/accounting-integration">Review accounting entries ↗</a><a href="/admin/finance-workspace">Payables & period controls ↗</a></div>}
    </>}
  </section>;
 }

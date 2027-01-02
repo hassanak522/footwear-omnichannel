@@ -37,12 +37,34 @@ export const tabEntry=(tab:string,label=tab,keywords=''):Entry=>({
  tab,label,keywords
 });
 
+const taskNames:Record<string,string>={
+ '/admin/finance-reconciliation':'Review payments',
+ '/admin/financial-reconciliation':'Check ledger coverage',
+ '/admin/payment-reconciliation':'Resolve payment issues',
+ '/admin/finance-workspace':'Payables & period controls',
+ '/admin/accounting-integration':'Review accounting entries',
+ '/admin/finance-command-center':'Finance approvals & alerts',
+ '/admin/expenses':'Full expense controls',
+ '/admin/commercial-settlements':'Supplier settlements',
+ '/admin/financial-cutover':'Opening evidence & cutover',
+ '/admin/hr/lifecycle':'Staff changes',
+ '/admin/hr/workforce/resolution':'Resolve attendance & leave',
+ '/admin/hr/payroll/reporting':'Payroll reports',
+ '/admin/hr/workforce/reporting':'Workforce reports',
+ '/admin/retail':'Sales & returns',
+ '/retail-ops':'Retail operations',
+ '/admin/locations':'Warehouses & branches'
+};
+export const taskLink=(label:string,href:string):Entry=>({
+ label:taskNames[href]||label,href,keywords:label
+});
+
 const linkEntry=(
  label:string,
  href:string,
  access:'HQ'|'STAFF'='HQ',
  keywords=''
-):Entry=>({label,href,access,keywords});
+):Entry=>({...taskLink(label,href),access,keywords:label+' '+keywords});
 
 export const GROUPS:Group[]=[
 
@@ -51,7 +73,7 @@ export const GROUPS:Group[]=[
   title:'Overview',
   icon:'dashboard',
   entries:[
-   tabEntry('Overview','Business overview'),
+   tabEntry('Overview','Dashboard','business overview daily tasks results'),
    tabEntry('Attention','Operational priorities')
   ]
  },
@@ -90,7 +112,7 @@ export const GROUPS:Group[]=[
    tabEntry('Warehouse inventory'),
    linkEntry('Operational supplies','/admin/operational-supplies','STAFF'),
    tabEntry('Branch stock'),
-   tabEntry('Stock requests','Stock requests','branch pos carton request'),
+   tabEntry('Stock requests','Stock requests','branch pos carton stock requests'),
    tabEntry('Stock movements'),
    tabEntry('Transfers','Stock transfers'),
    tabEntry('Dispatch & receiving'),
@@ -99,7 +121,7 @@ export const GROUPS:Group[]=[
    tabEntry('Count history','Stock count history'),
    tabEntry('Stock adjustment'),
    tabEntry('Aging inventory'),
-   tabEntry('Replenishment','Branch stock requests'),
+   tabEntry('Replenishment','Review replenishment requests','branch stock requests'),
    tabEntry('Replenishment planner'),
    tabEntry('Replenishment approvals')
   ]

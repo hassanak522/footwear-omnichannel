@@ -580,8 +580,9 @@ export default function ExecutiveDashboard({
 
  return <div style={{minWidth:0}}>
 
-  {!financeView&&<SectionButtons label="Dashboard view" options={[...(owner?['Simple Finance']:[]),'Overview','Sales and branches','Detailed reports']}
-   value={view} onChange={setView}/>}
+  {!financeView&&<SectionButtons label="Dashboard view" options={[...(owner?['Daily tasks']:[]),'Business results','Sales and branches','Detailed reports']}
+   value={view==='Simple Finance'?'Daily tasks':view==='Overview'?'Business results':view}
+   onChange={name=>setView(name==='Daily tasks'?'Simple Finance':name==='Business results'?'Overview':name)}/>}
   {financeView&&view!=='Simple Finance'&&<button type="button" onClick={()=>setView('Simple Finance')}>← Back to Simple Finance</button>}
   {view!=='Simple Finance'&&<Section
    title="Reporting period"

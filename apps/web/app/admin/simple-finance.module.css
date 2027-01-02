@@ -48,3 +48,10 @@
 .more>div{display:grid;gap:5px;background:#f4f9f8;border:1px solid #cfe5df;padding:10px;border-radius:10px}
 .wrap .tools button[aria-pressed=true]{background:#087668!important;color:white!important;border-color:#087668!important}
 .wrap .tools button[aria-pressed=false]{background:#fff!important;color:#174054!important;border-color:#cbd9df!important}
+
+.shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:9px}
+.wrap .shortcuts button,.wrap .shortcuts a{background:#eff8f6;border:1px solid #bcded7;color:#07594f;border-radius:10px;text-align:left;display:flex;align-items:center;min-height:52px;padding:12px;font-size:14px;font-weight:650;text-decoration:none}
+.wrap .shortcuts :is(button,a):hover{background:#dff1ed;border-color:#10816e}
+.followup{display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:12px;background:#f8fafc;border:1px solid #dfe7ec;border-radius:12px;padding:14px}
+.tools select{max-width:100%;background:white;color:#153349;border:1px solid #b4c6d3;padding:9px;border-radius:8px}
+.wrap :is(a,button,select):focus-visible{outline:3px solid #007b72;outline-offset:3px}

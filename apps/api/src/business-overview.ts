@@ -953,3 +953,40 @@ export function simpleFinanceSnapshot(db:Db,side?:'customers'|'suppliers'){
   return {...comparison,checks,detail:extended,generatedAt:new Date().toISOString()};
  });
 }
+
+// Current obligations across all sites. Follow the same rules as the overview cards.
+export function overdueRegister(db:Db,kind:'orders'|'invoices',page:number){
+ return snapshot(db,async tx=>{
+  const limit=25,offset=(page-1)*limit;
+  type Due={reference:string;party:string;site:string;due:Date;amount:string;detail:string};
+  if(kind==='orders'){
+   const now=new Date();
+   const count=await tx.procurementOrderExecution.count({where:{
+    status:{in:['ISSUED','PARTIALLY_RECEIVED']},promisedDeliveryAt:{lt:now}
+   }});
+   const rows=await tx.$queryRaw<Due[]>`
+    SELECT p.reference AS reference,s.name AS party,l.code AS site,e."promisedDeliveryAt" AS due,
+     e."approvedTotal"::text AS amount,e.status::text AS detail
+    FROM "ProcurementOrderExecution" e JOIN "PurchaseOrder" p ON p.id=e."orderId"
+    JOIN "Supplier" s ON s.id=p."supplierId" JOIN "Location" l ON l.id=p."warehouseId"
+    WHERE e.status IN ('ISSUED','PARTIALLY_RECEIVED') AND e."promisedDeliveryAt"<${now}
+    ORDER BY e."promisedDeliveryAt",e.id LIMIT ${limit} OFFSET ${offset}`;
+   return {count,rows,total:null};
+  }
+  const ar=await receivables(tx);
+  if(!ar.reconciled)return {error:'Review wholesale balances before using the overdue list.'};
+  const [summary]=await tx.$queryRaw<{n:number}[]>`
+   SELECT COUNT(*)::int AS n FROM "WholesaleInvoice" i
+   JOIN "WholesaleInvoiceSettlementSummary" s ON s."invoiceId"=i.id
+   WHERE s.outstanding>0 AND i."dueAt"<CURRENT_TIMESTAMP`;
+  const rows=await tx.$queryRaw<Due[]>`
+   SELECT i."invoiceNumber" AS reference,c."businessName" AS party,l.code AS site,i."dueAt" AS due,
+    s.outstanding::text AS amount,s."pendingPayments"::text AS detail
+   FROM "WholesaleInvoice" i JOIN "WholesaleInvoiceSettlementSummary" s ON s."invoiceId"=i.id
+   JOIN "WholesaleOrder" o ON o.id=i."orderId" JOIN "Location" l ON l.id=o."warehouseId"
+   JOIN "WholesaleCustomer" c ON c.id=i."customerId"
+   WHERE s.outstanding>0 AND i."dueAt"<CURRENT_TIMESTAMP
+   ORDER BY i."dueAt",i.id LIMIT ${limit} OFFSET ${offset}`;
+  return {count:summary.n,rows,total:ar.overdue};
+ });
+}

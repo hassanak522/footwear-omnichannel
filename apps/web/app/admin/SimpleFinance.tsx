@@ -4,6 +4,7 @@ import {financeTab,dailyFinance} from './FinanceNavigation';
 import AccountingAutomation from './accounting-integration/AccountingAutomation';
 import {lazy,Suspense} from 'react';
 import ProfitReport from './ProfitReport';
+import OverdueList from './OverdueList';
 import Khata from './Khata';
 import s from './simple-finance.module.css';
 
@@ -31,6 +32,8 @@ export default function SimpleFinance({financeView,navigate,today,applyPeriod,pe
  const [problem,fail]=useState('');
  const [local,setLocal]=useState('Summary');
  const panel=financeView||local;
+ const [due,chooseDue]=useState<'invoices'|'orders'|null>(null);
+ useEffect(()=>chooseDue(null),[panel]);
  function select(name:string){
   const tab=financeTab(name);
   if(navigate&&tab)navigate(tab);else setLocal(name);
@@ -64,14 +67,19 @@ export default function SimpleFinance({financeView,navigate,today,applyPeriod,pe
   <div className={s.head}><div><small>OWNER · PKR</small><h2>Simple Finance</h2></div>
    <div className={s.tools}><a href="/admin/system-configuration?section=setup">Client setup</a><details className={s.more}><summary>More controls</summary><div>
     <a href="/admin/system-configuration?section=go-live">Readiness checks</a>
-    <a href="/admin/accounting-integration">Advanced accounting</a>
+    <a href="/admin/accounting-integration">Review accounting entries</a>
     <a href="/admin/financial-statements">Full statements</a>
+    <button type="button" onClick={()=>select('Automation')}>Automation</button>
     <a href="/admin/system-configuration?section=release">Release controls</a>
    </div></details>
    <button type="button" disabled={loading} onClick={reload}>{loading?'Refreshing…':'Refresh'}</button></div>
   </div>
-  <div className={s.tools} role="group" aria-label="Daily finance">{dailyFinance.map(([,tab])=>
-   <button type="button" key={tab} aria-pressed={panel===tab} onClick={()=>select(tab)}>{tab==='Reports'?'Profit & loss':tab}</button>)}</div>
+  {panel!=='Summary'&&<div className={s.tools}>
+   <button type="button" onClick={()=>navigate?navigate('Overview'):select('Summary')}>← Dashboard</button>
+   <label>Finance task <select value={panel} onChange={e=>select(e.target.value)}>
+    {dailyFinance.map(([,value,label])=><option value={value} key={value}>{label}</option>)}
+   </select></label>
+  </div>}
   {problem&&<p role="alert" className={s.warn}>{problem}</p>}
   {snapshot?.errors.map(msg=><p className={s.warn} key={msg}>{msg}</p>)}
   {error&&<p role="alert" className={s.warn}>Statements unavailable. {error}</p>}
@@ -92,19 +100,20 @@ export default function SimpleFinance({financeView,navigate,today,applyPeriod,pe
    <a href="/admin/accounting-integration">Review journals and historical entries ↗</a>
   </>}
   {panel==='Summary'&&<>
-   <div className={s.tools}>
-    <button type="button" onClick={()=>select('Customer Khata')}>Receive money →</button>
-    <button type="button" onClick={()=>select('Supplier Khata')}>Pay supplier →</button>
-    <button type="button" onClick={()=>select('Expenses')}>Expenses & petty cash →</button><a href="/admin/finance-command-center">Approvals &amp; finance ↗</a>
-    <a href={statements}>Profit &amp; loss ↗</a>
-   </div>
+   <nav className={s.shortcuts} aria-label="Daily tasks">
+    <button type="button" onClick={()=>select('Customer Khata')}>Receive money</button>
+    <button type="button" onClick={()=>select('Supplier Khata')}>Pay supplier</button>
+    <button type="button" onClick={()=>select('Expenses')}>Expenses & petty cash · {operations?.pendingExpenses??'—'} pending</button>
+    <a href="/admin/finance-command-center">Finance approvals & alerts ↗</a>
+   </nav>
+   <h3>Business performance</h3>
    <div className={s.tools}>
     <b>{period.from}{period.through!==period.from?' – '+period.through:''}</b>
     <button type="button" onClick={()=>preset(1)}>Today</button>
     <button type="button" onClick={()=>preset(7)}>7 days</button>
     <button type="button" onClick={month}>This month</button>
     <button type="button" onClick={()=>preset(30)}>30 days</button>
-    <button type="button" onClick={reports}>Detailed reports ↗</button>
+    {financeView&&<button type="button" onClick={reports}>Detailed reports ↗</button>}
    </div>
    <div className={s.grid}>
     <Metric label="Retail sales" value={retail?.gross} detail="Gross · Pakistan time" href="/admin/business-intelligence"/>
@@ -112,7 +121,7 @@ export default function SimpleFinance({financeView,navigate,today,applyPeriod,pe
     <Metric label="Operating expenses" value={pnl?.operatingExpenses} detail="Posted · UTC" href={statements}/>
     <button className={s.tile} type="button" onClick={()=>select('Reports')}><span>Net profit</span><strong>{amount(pnl?.netProfit)}</strong><small>Provisional · UTC · View report →</small></button>
    </div>
-   <small>Sales and posted results use different day boundaries. {blockers.length>0&&<a href={statements}>{blockers.length} period {blockers.length===1?'check':'checks'} outstanding.</a>}</small>
+   <small>Sales use Pakistan dates. Posted expenses and profit use UTC days, from 5 am to 5 am Pakistan time. {blockers.length>0&&<a href={statements}>{blockers.length} period {blockers.length===1?'check':'checks'} outstanding.</a>}</small>
    <h3>Current position</h3>
    <div className={s.grid}>
     <button type="button" className={s.tile} onClick={()=>select('Cash & bank')}><span>Retail & petty cash</span><strong>{amount(cash?.available?cash.cash:null)}</strong><small>Book balance · Cash & bank →</small></button>
@@ -120,11 +129,14 @@ export default function SimpleFinance({financeView,navigate,today,applyPeriod,pe
     <button type="button" className={s.tile} onClick={()=>select('Customer Khata')}><span>Customer balances</span><strong>{amount(checks[0]?.ledger)}</strong><small>Book balance · Customer Khata →</small></button>
     <button type="button" className={s.tile} onClick={()=>select('Supplier Khata')}><span>Supplier balances</span><strong>{amount(checks[1]?.ledger)}</strong><small>Book balance · Supplier Khata →</small></button>
    </div>
+   <h3>Follow up</h3>
    <div className={s.tools}>
-    <button type="button" onClick={()=>select('Expenses')}>Expenses awaiting action · {operations?.pendingExpenses??'Unavailable'}</button>
-    <a href="/wholesale">Overdue wholesale · {amount(receivables?.reconciled?receivables.overdue:null)}</a>
-    <a href="/procurement">Overdue orders · {procurement?.overdueOrders??'Unavailable'}</a>
+    <button type="button" aria-expanded={due==='invoices'} onClick={()=>chooseDue(due==='invoices'?null:'invoices')}>Overdue wholesale · PKR {amount(receivables?.reconciled?receivables.overdue:null)}</button>
+    <button type="button" aria-expanded={due==='orders'} onClick={()=>chooseDue(due==='orders'?null:'orders')}>Late purchase orders · {procurement?.overdueOrders??'Unavailable'}</button>
+    <button type="button" onClick={()=>select('Balance checks')}>Balance checks</button>
+    <button type="button" onClick={()=>select('Branches & stock')}>Branches & stock</button>
    </div>
+   {due&&<OverdueList key={due+revision} kind={due} close={()=>chooseDue(null)} customers={()=>select('Customer Khata')}/>}
    <small>Book net assets at period end (UTC) · {amount(valid?sheet.totalEquity:null)} PKR. Figures are provisional.</small>
   </>}
   {panel==='Balance checks'&&<>

@@ -31,7 +31,7 @@ const spec:Record<string,Cluster[]>={
  inventory:[
   {label:'Stock management',keys:[
    'Stock','Warehouse inventory','Branch stock',
-   'Stock movements','Aging inventory'
+   'Stock movements','Aging inventory','/admin/operational-supplies'
   ]},
   {label:'Stock requests',keys:['Stock requests']},
   {label:'Transfers & dispatch',keys:[
@@ -51,28 +51,17 @@ const spec:Record<string,Cluster[]>={
   {label:'Wholesale operations',keys:['/wholesale']}
  ],
  finance:[
-  {label:'Finance overview',keys:[
-   '/admin/finance-command-center','/admin/retail-finance',
-   '/admin/retail-finance/historical'
-  ]},
-  {label:'Sales & receivables',keys:[
-   '/admin/customer-finance','Clearance finance'
-  ]},
-  {label:'Purchases & payables',keys:[
-   '/admin/finance-workspace','/admin/finance-operations',
-   '/admin/commercial-settlements'
-  ]},
-  {label:'Expenses & cash',keys:['/admin/expenses']},
-  {label:'Reconciliation & cases',keys:[
-   '/admin/finance-reconciliation','/admin/financial-reconciliation',
-   '/admin/payment-reconciliation','/admin/finance-casework',
-   '/admin/retail-finance/cases','/admin/closing-oversight',
-   'Branch reconciliation'
-  ]},
-  {label:'Accounting & statements',keys:[
-   '/admin/financial-statements','/admin/accounting-integration',
-   '/admin/inventory-costing'
-  ]}
+  {label:'Simple Finance',keys:['Finance home']},
+  {label:'Customer Khata',keys:['Customer Khata']},
+  {label:'Supplier Khata',keys:['Supplier Khata']},
+  {label:'Expenses & petty cash',keys:['Daily expenses']},
+  {label:'Cash & bank',keys:['Cash and bank']},
+  {label:'Balance checks',keys:['Check balances']},
+  {label:'Reports & closing',keys:['Profit report','Finance stock','/admin/financial-statements','/admin/closing-oversight']},
+  {label:'Payments & cases',keys:['/admin/finance-reconciliation','/admin/payment-reconciliation','/admin/finance-casework','/admin/customer-finance','/admin/commercial-settlements']},
+  {label:'Retail accounts',keys:['/admin/retail-finance','/admin/retail-finance/cases','/admin/retail-finance/historical','Branch reconciliation','Clearance finance']},
+  {label:'Accounting & approvals',keys:['/admin/finance-command-center','/admin/accounting-integration','/admin/financial-reconciliation','/admin/finance-workspace','/admin/finance-operations','/admin/expenses']},
+  {label:'Setup & automation',keys:['/admin/system-configuration?section=setup','Finance automation','/admin/inventory-costing']}
  ],
  hr:[
   {label:'Employees',keys:[
@@ -108,6 +97,7 @@ const spec:Record<string,Cluster[]>={
  administration:[
   {label:'Users & staff access',keys:['Staff Management']},
   {label:'Governance',keys:['Governance']},
+  {label:'Business setup',keys:['/admin/locations','/admin/system-configuration','/admin/procurement-settings']},
   {label:'Advanced controls',keys:[
    '/admin/advanced','/admin/finance-controls',
    '/admin/financial-cutover'
@@ -164,14 +154,7 @@ export default function CompactWorkspaceNavigation({
  staff?:boolean;
  flat?:boolean;
 }){
- const ownerFinance=group.id==='finance'&&group.entries.some(e=>e.tab==='Finance home');
- const quick=group.entries.filter(e=>['Finance home','Customer Khata','Supplier Khata','Daily expenses','Cash and bank','Profit report'].includes(e.tab||''));
- const setup=group.entries.filter(e=>['Finance stock','Check balances','Finance automation'].includes(e.tab||'')||e.href==='/admin/system-configuration?section=setup');
- const clusters=ownerFinance?[
-  ...quick.map(e=>({label:e.label,entries:[e]})),
-  {label:'Review & setup',entries:setup},
-  {label:'Advanced accounting',entries:group.entries.filter(e=>!quick.includes(e)&&!setup.includes(e))}
- ].filter(c=>c.entries.length):compactClusters(group);
+ const clusters=compactClusters(group);
  const current=clusters.find(cluster=>
   cluster.entries.some(entry=>key(entry)===activeKey)
  );
