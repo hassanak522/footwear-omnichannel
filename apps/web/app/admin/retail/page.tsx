@@ -49,6 +49,9 @@ const summaryLabels:Record<string,string>={
 };
 export default function RetailOperations(){
  const [token,setToken]=useState('');
+ const [returnableOnly,setReturnableOnly]=useState(false);
+ const lineName=(l:Row)=>[l.sku||l.variantId,l.product,l.color,l.size].filter(Boolean).join(' · ');
+ const canReturn=(sale:Row)=>sale.status==='ACCEPTED'&&(sale.lines||[]).some((l:Row)=>l.quantity>l.returnedQty);
  const [receiptSearch,setReceiptSearch]=useState('');
  const [locations,setLocations]=useState<Row[]>([]),[location,setLocation]=useState('');
  const [sales,setSales]=useState<Row[]>([]),[returns,setReturns]=useState<Row[]>([]);
@@ -102,7 +105,8 @@ export default function RetailOperations(){
   setSales(s);setReturns(r);setSummary(d);setMessage('Refreshed');
  }catch(e){setMessage(String(e))}finally{setBusy(false)}}
  const wf30dSales=sales.filter(s=>
-  [s.localSaleId,s.id,shortId(s.id),s.status]
+  (!returnableOnly||canReturn(s))&&
+  [s.localSaleId,s.id,shortId(s.id),s.status,...(s.lines||[]).map((l:Row)=>lineName(l)+' '+(l.barcode||''))]
    .filter(Boolean)
    .join(' ')
    .toLowerCase()
@@ -131,6 +135,7 @@ export default function RetailOperations(){
    return;
   }
   if(!confirm(
+  lineName(line)+"\n"+(quarantine?"Quarantine requested":"Standard return")+"\n"+
   "Approve merchandise return for "+
   count+" unit(s)?\n\n"+
   "Stock will increase immediately unless the backend applies quarantine handling.\n"+
@@ -201,7 +206,7 @@ export default function RetailOperations(){
          style={control}
          value={location} disabled={busy}
          onChange={e=>{
-          setReceiptSearch('');setRecorded('');setMessage('');
+          setReturnableOnly(false);setReceiptSearch('');setRecorded('');setMessage('');
           setLocation(e.target.value);
           setSales([]);
           setReturns([]);
@@ -317,11 +322,13 @@ export default function RetailOperations(){
         </span>
        </div>
 
+       <label><input type="checkbox" checked={returnableOnly}
+        onChange={e=>{setReturnableOnly(e.target.checked);setSalesPage(0)}}/> Returnable receipts only ({sales.filter(canReturn).length})</label>
        <div className="wf30d-receipt-search">
         <input
          type="search"
-         aria-label="Search loaded sales by receipt or status"
-         placeholder="Search receipt number, sale ID or status"
+         aria-label="Search recent receipts by ID, SKU, product, barcode or status"
+         placeholder="Receipt, SKU, product, barcode or status"
          value={receiptSearch}
          onChange={e=>{setReceiptSearch(e.target.value);setSalesPage(0)}}
         />
@@ -370,6 +377,10 @@ export default function RetailOperations(){
           <tr key={s.id}>
            <td style={{padding:12}}>
             {s.localSaleId||shortId(s.id)}
+            <details><summary>Items ({s.lines?.length??0})</summary>
+             {(s.lines||[]).map((l:Row,i:number)=><p key={i}>{lineName(l)}<br/>
+              Sold {l.quantity} · Returned {l.returnedQty} · Unit price {money(l.unitPrice)}</p>)}
+            </details>
            </td>
 
            <td style={{padding:12}}>
@@ -396,9 +407,11 @@ export default function RetailOperations(){
             )}
            </td>
            <td style={{padding:12}}>
-            {s.status==='ACCEPTED'&&(s.lines||[]).some((l:Row)=>l.quantity>l.returnedQty)
+            {canReturn(s)
              ?<button type="button" style={primary} disabled={busy} onClick={()=>{
-               setMessage('');setSaleId(s.id);
+               const candidates=(s.lines||[]).filter((l:Row)=>l.quantity>l.returnedQty);
+               clearReturn();setMessage('');setSaleId(s.id);
+               if(candidates.length===1)setVariantId(candidates[0].variantId);
               }}>Return</button>:'—'}
            </td>
           </tr>
@@ -441,7 +454,7 @@ export default function RetailOperations(){
         <select
          style={control}
          value={variantId}
-         onChange={e=>setVariantId(e.target.value)}
+         onChange={e=>{setVariantId(e.target.value);setQuantity("1")}}
         >
          <option value="">Select SKU</option>
 
@@ -450,7 +463,7 @@ export default function RetailOperations(){
            key={l.variantId}
            value={l.variantId}
           >
-           {shortId(l.variantId)}
+           {lineName(l)}
            {" — "}
            {l.quantity-l.returnedQty}
            {" available to return"}

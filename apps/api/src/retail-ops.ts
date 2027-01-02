@@ -24,12 +24,14 @@ export class RetailOpsController {
     this.allowed(u,locationId);
     const rows=await this.db.posSale.findMany({
       where:{locationId},orderBy:{soldAt:'desc'},take:100,
-      include:{lines:true,tenders:true,returns:{include:{lines:true}}}
+      include:{lines:{include:{variant:{select:{sku:true,barcode:true,size:true,color:true,product:{select:{title:true}}}}}},tenders:true,returns:{include:{lines:true}}}
     });
     return rows.map(s=>({
       id:s.id,localSaleId:s.localSaleId,soldAt:s.soldAt,status:s.status,
       total:s.total.toString(),locationId:s.locationId,
-      lines:s.lines.map(l=>({variantId:l.variantId,quantity:l.quantity,unitPrice:l.unitPrice.toString(),
+      lines:s.lines.map(l=>({variantId:l.variantId,
+        sku:l.variant.sku,barcode:l.variant.barcode,product:l.variant.product.title,
+        size:l.variant.size,color:l.variant.color,quantity:l.quantity,unitPrice:l.unitPrice.toString(),
         returnedQty:s.returns.flatMap(r=>r.lines).filter(r=>r.variantId===l.variantId).reduce((n,r)=>n+r.quantity,0)})),
       tenders:s.tenders.map(t=>({type:t.type,amount:t.amount.toString()})),
       returns:s.returns.map(r=>({id:r.id,createdAt:r.createdAt,reason:r.reason,

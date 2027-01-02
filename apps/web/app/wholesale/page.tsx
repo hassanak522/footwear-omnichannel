@@ -2432,6 +2432,7 @@ export default function WholesalePage(){
  const [customers,setCustomers]=useState<Row[]>([]);
  const [catalog,setCatalog]=useState<Row[]>([]);
  const [orders,setOrders]=useState<Row[]>([]);
+ const [stage,setStage]=useState('');
  const [orderQuery,setOrderQuery]=useState('');
  const [orderPage,setOrderPage]=useState(0);
  const [invoices,setInvoices]=useState<Row[]>([]);
@@ -2680,6 +2681,7 @@ export default function WholesalePage(){
 
   setDraft(emptyWholesaleDraft());
   setOrderNotes('');
+  setStage('');setOrderQuery('');setOrderPage(0);
   setTask('');setMessage('Order created: '+order.orderNumber);
 
   await loadOrders();
@@ -2819,12 +2821,13 @@ export default function WholesalePage(){
   )}
  </select>;
 
- const matchingOrders=orders.filter(order=>[order.orderNumber,order.customerName,order.status].join(' ').toLowerCase().includes(orderQuery.trim().toLowerCase()));
+ const stages=Array.from(new Set<string>(orders.map(o=>String(o.status||'')).filter(Boolean))).sort();
+ const matchingOrders=orders.filter(order=>(!stage||order.status===stage)&&[order.orderNumber,order.customerName,order.status].join(' ').toLowerCase().includes(orderQuery.trim().toLowerCase()));
  const orderPageSize=25;
  const orderPages=Math.max(1,Math.ceil(matchingOrders.length/orderPageSize));
  const currentOrderPage=Math.min(orderPage,orderPages-1);
  const visibleOrders=matchingOrders.slice(currentOrderPage*orderPageSize,(currentOrderPage+1)*orderPageSize);
- useEffect(()=>{setOrderPage(0);},[warehouseId,orderQuery]);
+ useEffect(()=>{setOrderPage(0);},[warehouseId,orderQuery,stage]);
 
 
  const [task,setTask]=useState('');
@@ -2885,6 +2888,9 @@ export default function WholesalePage(){
       value={warehouseId}
       disabled={busy}
       onChange={e=>{
+       if((draft.groups.length||draft.loose.length||orderNotes.trim())&&
+          !window.confirm('Changing warehouse clears this order draft and notes. Continue?'))return;
+       setOrderNotes('');setStage('');setOrderQuery('');
        setWarehouseId(e.target.value);
        setOrderPage(0);
        setCatalog([]);
@@ -3123,6 +3129,8 @@ export default function WholesalePage(){
       </Field>
      </div>
 
+     {(!customerId||(!draft.groups.length&&!draft.loose.length))&&<p role="status">
+      {!customerId?'Select a customer. ':''}{!draft.groups.length&&!draft.loose.length?'Add a carton or loose pairs to continue.':''}</p>}
      <WholesalePacking
       key={warehouseId}
       catalog={catalog}
@@ -3132,7 +3140,7 @@ export default function WholesalePage(){
       api={api}
      />
      <button style={{...button,marginTop:16}}
-      disabled={busy} onClick={()=>run(createOrder)}>
+      disabled={busy||!warehouseId||!customerId||(!draft.groups.length&&!draft.loose.length)} onClick={()=>run(createOrder)}>
       Create {orderStatus.toLowerCase()}
      </button>
 
@@ -3140,6 +3148,12 @@ export default function WholesalePage(){
     </RecordWorkspace>
     <section data-wf-u2-panel="true" style={panel}>
      <h2>Order register</h2>
+     <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:12}}>
+      {['',...stages].map(value=><button type="button" key={value} aria-pressed={stage===value}
+       style={{...button,...(stage===value?{}:{background:'#eef2f7',color:'#14344b'})}}
+       onClick={()=>setStage(value)}>{value?value.replace(/_/g,' '):'All'} ({value?orders.filter(o=>o.status===value).length:orders.length})</button>)}
+     </div>
+     {stage&&!stages.includes(stage)&&<p>No loaded orders at {stage}. Select All to clear the filter.</p>}
      <button style={button}
       disabled={busy} onClick={()=>run(loadOrders)}>
       Load orders

@@ -13,6 +13,7 @@ type Variant={
  size:string;
  color:string;
  available:number;
+ wholesaleTiers?:{minimumQty:number;unitPrice:string}[];
 };
 
 type Member={
@@ -194,6 +195,16 @@ export default function WholesalePacking({
  ).entries()].sort((a,b)=>a[1].localeCompare(b[1]));
 
  const rows=aggregate(draft);
+ const reviewed=rows.map(row=>{
+  const variant=catalog.find(v=>v.id===row.variant.id)??row.variant;
+  const tiers:NonNullable<Variant['wholesaleTiers']>|undefined=variant.wholesaleTiers;
+  const sorted=tiers?.slice().sort((a,b)=>b.minimumQty-a.minimumQty);
+  const tier=sorted?.find(t=>t.minimumQty<=row.quantity);
+  const minimum=sorted?.[sorted.length-1]?.minimumQty;
+  return {...row,available:Number(variant.available),tier,minimum,known:Array.isArray(tiers)};
+ });
+ const shortages=reviewed.filter(r=>r.quantity>r.available).length;
+ const gaps=reviewed.filter(r=>r.known&&!r.tier).length;
 
  const cartonCount=draft.groups.reduce(
   (sum,group)=>sum+group.packQuantity,0
@@ -643,16 +654,17 @@ export default function WholesalePacking({
      <span className="wf30b-badge">{rows.length} SKUs</span>
     </div>
 
+   <p role="status">{shortages} SKUs short · {gaps} without a matching standard tier · {reviewed.filter(r=>!r.known).length} prices unchecked.
+    {' '}Customer prices may override or replace standard tiers.</p>
    <div style={{overflowX:'auto'}}>
     <table style={{width:'100%',textAlign:'left'}}>
      <thead><tr>
       <th>SKU</th><th>Size / color</th>
-      <th>Ordered</th><th>Available</th><th>Stock check</th>
+      <th>Ordered</th><th>Available</th><th>Stock check</th><th>Standard unit price (PKR)</th>
      </tr></thead>
      <tbody>
-      {rows.map(row=>{
-       const fresh=catalog.find(v=>v.id===row.variant.id);
-       const available=Number(fresh?.available??row.variant.available);
+      {reviewed.map(row=>{
+       const {available}=row;
        return <tr key={row.variant.id}>
         <td>{row.variant.sku}</td>
         <td>{row.variant.size} / {row.variant.color}</td>
@@ -662,6 +674,10 @@ export default function WholesalePacking({
          {row.quantity>available
           ?'Short '+(row.quantity-available)
           :'Available'}
+        </td>
+        <td style={{color:row.tier?'inherit':'#92400e'}}>
+         {row.tier?row.tier.unitPrice+' at '+row.tier.minimumQty+'+':
+          !row.known?'Unchecked':row.minimum?'Minimum '+row.minimum+' units':'No standard tier'}
         </td>
        </tr>;
       })}
