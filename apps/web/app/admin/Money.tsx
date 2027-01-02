@@ -12,13 +12,20 @@ function paisa(raw?:string|null){
 const format=(v:number)=>(v/100).toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});
 const nowPK=()=>new Date(Date.now()+18000000).toISOString().slice(0,16);
 
+export function paymentLimit(r:Item,buyer:boolean){
+ const opening=!!r.client||r.id==='opening';
+ const supplier=!buyer&&!opening;
+ const max=opening?paisa(r.open):buyer?paisa(r.open)-paisa(r.pending):Math.min(paisa(r.open),paisa(r.available));
+ const ready=max>0&&(opening?!!r.key:supplier?!!(r.parentId&&r.parentJournalId&&r.locationId):r.kind==='Wholesale');
+ return {max,ready,opening};
+}
+
 export default function Money({row:r,buyer,close}:{row:Item;buyer:boolean;close:()=>void}){
  const client=!!r.client;
  const opening=client||r.id==='opening';
  const phrase=client?'RECORD CLIENT SETTLEMENT':'RECORD TEST SETTLEMENT';
  const supplier=!buyer&&!opening;
- const max=opening?paisa(r.open):buyer?paisa(r.open)-paisa(r.pending):Math.min(paisa(r.open),paisa(r.available));
- const ready=max>0&&(opening?!!r.key:supplier?!!(r.parentId&&r.parentJournalId&&r.locationId):r.kind==='Wholesale');
+ const {max,ready}=paymentLimit(r,buyer);
  const [amount,change]=useState('');
  const [busy,wait]=useState(false);
  const [error,fail]=useState('');
@@ -71,6 +78,11 @@ export default function Money({row:r,buyer,close}:{row:Item;buyer:boolean;close:
    <form onSubmit={e=>{e.preventDefault();void save(e.currentTarget)}}>
     <fieldset disabled={busy}>
      <label>Amount received or paid (PKR)<input required inputMode="decimal" value={amount} onChange={e=>change(e.target.value)} placeholder="0.00"/></label>
+     <div className={s.tools}>
+      {max<=999999999999&&<button type="button" onClick={()=>change((max/100).toFixed(2))}>Use available amount</button>}
+      {amount&&<span role="status">{paisa(amount)>0&&paisa(amount)<=max?
+       'Unused limit after entry · PKR '+format(max-paisa(amount)):'Enter a positive amount within the available limit.'}</span>}
+     </div>
      <label>{opening?'Unique bank reference':'Payment reference'}<input name="reference" required minLength={opening?5:3} maxLength={opening?80:160}/></label>
      {!opening&&buyer&&<label>Received by<select name="method" required defaultValue=""><option value="">Choose method</option>
       <option value="CASH">Cash</option><option value="BANK_TRANSFER">Bank transfer</option><option value="CARD">Card</option><option value="CHEQUE">Cheque</option></select></label>}

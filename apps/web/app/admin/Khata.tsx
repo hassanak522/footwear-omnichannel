@@ -1,6 +1,7 @@
 'use client';
 import {useState,useEffect} from 'react';
 import Money from './Money';
+import KhataRegister,{useRegisterFilters} from './KhataRegister';
 import s from './simple-finance.module.css';
 
 export type Item={client?:boolean;paid?:string;parentId?:string;parentJournalId?:string;locationId?:string;available?:string;key?:string;id:string;party:string;reference:string;site:string;original:string;open:string;pending:string|null;due:string|null;kind:string};
@@ -13,9 +14,7 @@ export default function Khata({buyer,revision,reload}:{reload:()=>void;buyer:boo
  const [state,set]=useState<{data:Data;rows:Item[];warning:string}|null>(null);
  const [error,fail]=useState('');
  const [selected,pick]=useState<Item|null>(null);
- const [search,find]=useState('');
- const [page,go]=useState(0);
- const [kind,filter]=useState('All');
+ const filters=useRegisterFilters();
  const side=buyer?'customers':'suppliers';
  const index=buyer?0:1;
  useEffect(()=>{
@@ -53,11 +52,6 @@ export default function Khata({buyer,revision,reload}:{reload:()=>void;buyer:boo
   return ()=>req.abort();
  },[buyer,index,revision,side]);
  const rows=state?.rows??[];
- const term=search.trim().toLowerCase();
- const filtered=rows.filter(r=>(kind==='All'||(kind==='Openings')===(r.id==='opening'||!!r.client))&&
-  [r.party,r.site,r.reference,r.kind].join(' ').toLowerCase().includes(term));
- const last=Math.max(0,Math.ceil(filtered.length/20)-1);
- const current=Math.min(last,page);
  const check=state?.data.checks[index];
  if(selected)return <Money row={selected} buyer={buyer} close={()=>{pick(null);set(null);reload()}}/>;
  return <>
@@ -77,22 +71,7 @@ export default function Khata({buyer,revision,reload}:{reload:()=>void;buyer:boo
    {state.warning&&<p className={s.warn} role="alert">{state.warning}</p>}
    {check.gap!==check.sample&&<p className={s.warn}>A difference remains after opening invoices. Review Balance checks before posting.</p>}
    <small>All locations · Totals stay fixed when filtering. Client openings are separate from trading invoices. Record each payment only once. {buyer?'Pending receipts are still included in the amount owed.':'Includes landed costs. Check reserved payments before paying.'}</small>
-   <div className={s.tools}>
-    <input className={s.find} aria-label="Search open items" placeholder="Name, invoice or location" value={search} onChange={e=>{find(e.target.value);go(0)}}/>
-    {['All','Trading','Openings'].map(k=><button type="button" key={k} aria-pressed={kind===k} onClick={()=>{filter(k);go(0)}}>{k}</button>)}
-    <span>{filtered.length} open items</span>
-   </div>
-   {!filtered.length?<p>No matching items in the loaded records.</p>:<div className={s.scroll}>
-    <table><thead><tr><th>Party / location</th><th>Invoice</th><th>Original</th>{buyer&&<th>Pending</th>}<th>Outstanding</th><th>Action</th></tr></thead>
-    <tbody>{filtered.slice(current*20,current*20+20).map(r=><tr key={r.id}>
-     <th>{r.party}<br/><small>{r.site} · {r.kind}</small></th>
-     <td>{r.reference}{r.due&&<><br/><small>Due {r.due}{!r.client&&' UTC'}</small></>}</td>
-     <td>{money(r.original)}{r.client&&<small> · Paid {money(r.paid??'0')}</small>}</td>{buyer&&<td>{r.pending===null?'—':money(r.pending)}</td>}<td><b>{money(r.open)}</b></td>
-     <td><button type="button" onClick={()=>pick(r)}>{r.client?'Record bank settlement':r.id==='opening'?'Test settlement':buyer?'Record receipt':'Record payment'}</button></td>
-    </tr>)}</tbody></table>
-   </div>}
-   {last>0&&<div className={s.tools}><button type="button" disabled={!current} onClick={()=>go(current-1)}>Previous</button>
-    {current+1} / {last+1}<button type="button" disabled={current===last} onClick={()=>go(current+1)}>Next</button></div>}
+   <KhataRegister rows={rows} buyer={buyer} central={false} pick={pick} filters={filters}/>
   </>}
  </>;
 }

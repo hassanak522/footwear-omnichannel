@@ -3,6 +3,7 @@ import {lazy,Suspense,useEffect,useState} from 'react';
 import {centralFinanceTabs} from './FinanceNavigation';
 import {BankCheck} from './SimpleFinance';
 import Money from './Money';
+import KhataRegister,{useRegisterFilters} from './KhataRegister';
 import type {Item} from './Khata';
 import s from './simple-finance.module.css';
 
@@ -20,8 +21,7 @@ export default function CentralFinance({tab,navigate}:{tab:string;navigate:(t:st
  const [problem,fail]=useState('');
  const [revision,refresh]=useState(0);
  const [selected,pick]=useState<Item|null>(null);
- const [term,search]=useState('');
- const [page,go]=useState(0);
+ const filters=useRegisterFilters();
  const buyer=tab==='Customer Khata';
  const side=buyer?'customers':tab==='Supplier Khata'?'suppliers':'';
  function reload(){pick(null);set(null);fail('');refresh(n=>n+1)}
@@ -38,9 +38,6 @@ export default function CentralFinance({tab,navigate}:{tab:string;navigate:(t:st
   return ()=>c.abort();
  },[revision,side]);
  const cash=data?.locations[0];
- const rows=(data?.detail?.items??[]).filter(r=>[r.party,r.reference,r.kind].join(' ').toLowerCase().includes(term.trim().toLowerCase()));
- const last=Math.max(0,Math.ceil(rows.length/20)-1);
- const current=Math.min(page,last);
  const home=tab==='Finance home';
  return <section className={s.wrap}>
   <div className={s.head}><div><small>CENTRAL OPERATIONS · PKR · {data?.site}</small><h2>Simple Finance</h2></div>
@@ -55,24 +52,20 @@ export default function CentralFinance({tab,navigate}:{tab:string;navigate:(t:st
    selected?<Money row={selected} buyer={buyer} close={reload}/>:
    tab==='Daily expenses'?<Suspense fallback={<p>Loading expenses…</p>}><Expenses simple/></Suspense>:<>
     {home&&<nav className={s.shortcuts} aria-label="Warehouse finance">
-     {centralFinanceTabs.filter(([key])=>key!=='Finance home').map(([key,,label])=>
+     {centralFinanceTabs.filter(([key])=>!['Finance home','Customer Khata','Supplier Khata'].includes(key)).map(([key,,label])=>
       <button key={key} type="button" onClick={()=>navigate(key)}>{label}</button>)}
     </nav>}
     {(home||side)&&<>
      <h3>{side?tab:'Outstanding invoices'}</h3>
      <div className={s.grid}>
-      {(!side||buyer)&&<button className={s.tile} type="button" onClick={()=>navigate('Customer Khata')}>Customers owe<strong>{fmt(data.customers)}</strong></button>}
-      {(!side||!buyer)&&<button className={s.tile} type="button" onClick={()=>navigate('Supplier Khata')}>Supplier and landed costs due<strong>{fmt(data.suppliers)}</strong></button>}
+      {side&&<div className={s.tile}>{buyer?'Customers owe':'Supplier and landed costs due'}<strong>{fmt(buyer?data.customers:data.suppliers)}</strong></div>}
+      {home&&<button className={s.tile} type="button" onClick={()=>navigate('Customer Khata')}>Customers owe<strong>{fmt(data.customers)}</strong></button>}
+      {home&&<button className={s.tile} type="button" onClick={()=>navigate('Supplier Khata')}>Supplier and landed costs due<strong>{fmt(data.suppliers)}</strong></button>}
      </div>
      <small>Assigned warehouse only. Includes client openings. The owner records opening payments. Check pending receipts and payments before recording another.</small>
     </>}
     {side&&(!data.detail?.items?<p role="alert">{data.detail?.error||'Register unavailable.'}</p>:<>
-     <div className={s.tools}><input className={s.find} aria-label="Search invoices" placeholder="Name or invoice" value={term} onChange={e=>{search(e.target.value);go(0)}}/>{rows.length} matching items</div>
-     <div className={s.scroll}><table><thead><tr><th>Party</th><th>Reference</th><th>Outstanding</th><th>{buyer?'Pending / paid':'Available / paid'}</th><th>Action</th></tr></thead>
-     <tbody>{rows.slice(current*20,current*20+20).map(r=><tr key={r.id}><th>{r.party}</th><td>{r.reference}<br/>{r.kind}</td>
-      <td>{fmt(r.open)}</td><td>{r.client?'Paid '+fmt(r.paid):fmt(buyer?r.pending:r.available)}</td>
-      <td>{r.client?<span>Owner settlement</span>:<button type="button" onClick={()=>pick(r)}>{buyer?'Record receipt':'Record payment evidence'}</button>}</td></tr>)}</tbody></table></div>
-     {last>0&&<div className={s.tools}><button type="button" disabled={!current} onClick={()=>go(current-1)}>Previous</button>{current+1} / {last+1}<button type="button" disabled={current===last} onClick={()=>go(current+1)}>Next</button></div>}
+     <KhataRegister rows={data.detail.items} buyer={buyer} central pick={pick} filters={filters}/>
     </>)}
     {!side&&data.errors.map(error=><p className={s.warn} key={error}>{error}</p>)}
     {cash&&(home||tab==='Cash and bank')&&<>
