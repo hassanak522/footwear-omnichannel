@@ -1,3 +1,4 @@
+import {settleClient} from './opening-khata';
 import {ConflictException} from '@nestjs/common';
 import {Prisma} from '@prisma/client';
 import {createHash,randomUUID} from 'node:crypto';
@@ -97,6 +98,7 @@ const decimal=(v:number)=>(v/100).toFixed(2);
 export async function clientOpening(tx:Prisma.TransactionClient,user:Principal,values:Record<string,string|null>,version:number,body:any){
  requireCheck(await soleOwner(tx,user),'The sole active owner must review client openings.');
  const action=body?.action;
+ if(action==='SETTLE_CLIENT')return settleClient(tx,user,values,body);
  requireCheck(['LOAD','PREVIEW','STOCK','POST'].includes(action),'Unknown opening action.');
  const prior=await tx.auditLog.findFirst({where:{entityType:batch,action:batch+'_STOCK'}});
  const saved=await tx.auditLog.findFirst({where:{entityType:batch,action:batch+'_POSTED'}});
@@ -247,6 +249,18 @@ export async function clientOpening(tx:Prisma.TransactionClient,user:Principal,v
      accountCode:l.accountCode,description:'Opening '+l.role,debit:l.debit,credit:l.credit}))}},include:{lines:true}});
    requireCheck(journal.status==='POSTED'&&journal.lines.length===p.lines.length&&p.lines.every(line=>journal.lines.some(
     l=>l.accountCode===line.accountCode&&l.debit.eq(line.debit)&&l.credit.eq(line.credit))),'Posted opening could not be verified.');
+   const petty=p.lines.find(l=>l.role==='PETTY_CASH');
+   if(petty){
+    const evidence=body.cashCounts?.[p.site.id];
+    const ref=typeof evidence?.reference==='string'?evidence.reference.trim():'';
+    requireCheck(typeof evidence?.amount==='string'&&/^\d{1,12}(\.\d{1,2})?$/.test(evidence.amount)&&
+     new Prisma.Decimal(evidence.amount).eq(petty.debit)&&ref.length>=3&&ref.length<=160,
+     'Confirm the physical petty cash count and evidence for '+p.site.code);
+    await tx.$executeRaw`INSERT INTO "WFOpeningCash" ("journalId","locationId","accountCode",amount,evidence,"verifiedBy")
+     VALUES (${journal.id}::uuid,${p.site.id}::uuid,${petty.accountCode},${petty.debit}::numeric,${ref},${user.id}::uuid)`;
+    const [balance]=await tx.$queryRaw<{v:string}[]>`SELECT r12_petty_cash_balance(${p.site.id}::uuid)::text AS v`;
+    requireCheck(new Prisma.Decimal(balance.v).eq(petty.debit),'Opening cash could not be reconciled.');
+   }
    records.push({id:journal.id,site:p.site.code});
   }
  }

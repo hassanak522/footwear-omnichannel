@@ -1,3 +1,4 @@
+import {clientRegister,withOpenings} from './opening-khata';
 import {financeItems} from './finance-items';
 import {compareBooks} from './simple-finance';
 import {simpleFinanceSnapshot} from './business-overview';
@@ -842,8 +843,15 @@ export class ExpenseManagementController{
     AND (SELECT SUM(l.debit-l.credit) FROM "FinanceJournalLine" l WHERE l."journalId"=j.id) IS DISTINCT FROM 0`;
    const result=compareBooks([site],rows,funds,JSON.parse(runtimeSetting('R12_ACCOUNTING_ACCOUNT_MAP')||'{}'),
     JSON.parse(runtimeSetting('R12_STATEMENT_ACCOUNT_CLASS_MAP')||'{}'),ar.v,ap.v,integrity.bad);
-   return {site:site.code,customers:ar.v,suppliers:ap.v,detail,locations:result.locations,errors:result.errors,
-    checks:result.checks.map(({name,ledger,register,gap})=>({name,ledger,register,gap}))};
+   const {entries}=await clientRegister(tx,id);
+   const customers=withOpenings(entries,true,ar.v),suppliers=withOpenings(entries,false,ap.v);
+   const extra=items==='customers'?customers:suppliers;
+   const combined=detail?.items?{items:[...extra.rows.map(({key,partyId,account,...r})=>r),...detail.items]}:detail;
+   return {site:site.code,customers:customers.combined,suppliers:suppliers.combined,detail:combined,locations:result.locations,errors:result.errors,
+    checks:result.checks.map(({name,ledger,register,gap},i)=>{
+     const opening=i===0?customers.opening:i===1?suppliers.opening:'0.00';
+     return {name,ledger,register,opening,gap:gap===null?null:new Prisma.Decimal(gap).minus(opening).toFixed(2)};
+    })};
   });
  }
 

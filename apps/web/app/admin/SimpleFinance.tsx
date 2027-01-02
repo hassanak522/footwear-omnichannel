@@ -17,7 +17,7 @@ type Props={
  sources:Record<string,Row|null>;reload:()=>void;preset:(days:number)=>void;
  month:()=>void;branches:()=>void;reports:()=>void;
 };
-type Check={name:string;ledger:string;register:string|null;sample:string;gap:string|null};
+type Check={opening?:string;name:string;ledger:string;register:string|null;sample:string;gap:string|null};
 type Site={site:string;drawer:string;bank:string;petty:string;funded:string};
 type Snapshot={checks:Check[];locations:Site[];errors:string[];generatedAt:string};
 const ok=(n:unknown)=>n!=null&&String(n).trim()!==''&&Number.isFinite(Number(n));
@@ -129,9 +129,9 @@ export default function SimpleFinance({financeView,navigate,today,applyPeriod,pe
   </>}
   {panel==='Balance checks'&&<>
    <h3>Ledger and operating records</h3>
-   <small>Difference = ledger less register. Pending activity or separate opening items can explain differences. Check source records before entering any payment.</small>
-   {!!checks.length&&<div className={s.scroll}><table><thead><tr><th>Balance</th><th>Ledger</th><th>Register</th>{sample&&<th>Test portion of ledger</th>}<th>Difference</th><th>Comparison</th></tr></thead>
-    <tbody>{checks.map(c=><tr key={c.name}><th>{c.name}</th><td>{amount(c.ledger)}</td><td>{amount(c.register)}</td>{sample&&<td>{amount(c.sample)}</td>}
+   <small>Difference = ledger less register and outstanding client invoices. Pending activity or separate opening items can explain differences. Check source records before entering any payment.</small>
+   {!!checks.length&&<div className={s.scroll}><table><thead><tr><th>Balance</th><th>Ledger</th><th>Register</th><th>Client invoices</th>{sample&&<th>Test portion of ledger</th>}<th>Difference</th><th>Comparison</th></tr></thead>
+    <tbody>{checks.map(c=><tr key={c.name}><th>{c.name}</th><td>{amount(c.ledger)}</td><td>{amount(c.register)}</td><td>{amount(c.opening??'0')}</td>{sample&&<td>{amount(c.sample)}</td>}
      <td className={c.gap===null||Number(c.gap)!==0?s.flag:undefined}>{amount(c.gap)}</td><td>{c.gap==null?'Register unavailable':Number(c.gap)===0?'Equal totals':explained.includes(c)?'Equals test opening':'Review difference'}</td></tr>)}</tbody></table></div>}
    {sample&&<OpeningDetails key={snapshot?.generatedAt} checks={checks}/>}
    <div className={s.tools}><button type="button" onClick={()=>select('Cash & bank')}>Cash by location →</button></div>

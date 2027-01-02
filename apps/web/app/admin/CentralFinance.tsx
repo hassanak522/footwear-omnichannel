@@ -10,7 +10,7 @@ const Expenses=lazy(()=>import('./expenses/ExpenseWorkspace'));
 type Data={
  site:string;customers:string;suppliers:string;errors:string[];
  locations:{site:string;bank:string;drawer:string;petty:string;funded:string}[];
- checks:{name:string;ledger:string;register:string;gap:string}[];
+ checks:{opening:string;name:string;ledger:string;register:string;gap:string}[];
  detail:null|{items?:Item[];error?:string};
 };
 const fmt=(v?:string|null)=>v!=null&&Number.isFinite(Number(v))?Number(v).toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2}):'Unavailable';
@@ -51,19 +51,19 @@ export default function CentralFinance({tab,navigate}:{tab:string;navigate:(t:st
    selected?<Money row={selected} buyer={buyer} close={reload}/>:
    tab==='Daily expenses'?<Suspense fallback={<p>Loading expenses…</p>}><Expenses simple/></Suspense>:<>
     {(home||side)&&<>
-     <h3>{side?tab:'Outstanding trading invoices'}</h3>
+     <h3>{side?tab:'Outstanding invoices'}</h3>
      <div className={s.grid}>
       {(!side||buyer)&&<button className={s.tile} type="button" onClick={()=>navigate('Customer Khata')}>Customers owe<strong>{fmt(data.customers)}</strong></button>}
       {(!side||!buyer)&&<button className={s.tile} type="button" onClick={()=>navigate('Supplier Khata')}>Supplier and landed costs due<strong>{fmt(data.suppliers)}</strong></button>}
      </div>
-     <small>Assigned warehouse only. Separate opening entries are excluded. Check pending receipts and payments before recording another.</small>
+     <small>Assigned warehouse only. Includes client openings. The owner records opening payments. Check pending receipts and payments before recording another.</small>
     </>}
     {side&&(!data.detail?.items?<p role="alert">{data.detail?.error||'Register unavailable.'}</p>:<>
      <div className={s.tools}><input className={s.find} aria-label="Search invoices" placeholder="Name or invoice" value={term} onChange={e=>{search(e.target.value);go(0)}}/>{rows.length} matching items</div>
-     <div className={s.scroll}><table><thead><tr><th>Party</th><th>Reference</th><th>Outstanding</th><th>{buyer?'Pending':'Available'}</th><th>Action</th></tr></thead>
+     <div className={s.scroll}><table><thead><tr><th>Party</th><th>Reference</th><th>Outstanding</th><th>{buyer?'Pending / paid':'Available / paid'}</th><th>Action</th></tr></thead>
      <tbody>{rows.slice(current*20,current*20+20).map(r=><tr key={r.id}><th>{r.party}</th><td>{r.reference}<br/>{r.kind}</td>
-      <td>{fmt(r.open)}</td><td>{fmt(buyer?r.pending:r.available)}</td>
-      <td><button type="button" onClick={()=>pick(r)}>{buyer?'Record receipt':'Record payment evidence'}</button></td></tr>)}</tbody></table></div>
+      <td>{fmt(r.open)}</td><td>{r.client?'Paid '+fmt(r.paid):fmt(buyer?r.pending:r.available)}</td>
+      <td>{r.client?<span>Owner settlement</span>:<button type="button" onClick={()=>pick(r)}>{buyer?'Record receipt':'Record payment evidence'}</button>}</td></tr>)}</tbody></table></div>
      {last>0&&<div className={s.tools}><button type="button" disabled={!current} onClick={()=>go(current-1)}>Previous</button>{current+1} / {last+1}<button type="button" disabled={current===last} onClick={()=>go(current+1)}>Next</button></div>}
     </>)}
     {!side&&data.errors.map(error=><p className={s.warn} key={error}>{error}</p>)}
@@ -73,9 +73,9 @@ export default function CentralFinance({tab,navigate}:{tab:string;navigate:(t:st
      {tab==='Cash and bank'&&<BankCheck sites={[cash]}/>}
     </>}
     {tab==='Check balances'&&!!data.checks.length&&<>
-     <h3>Warehouse balance checks</h3><div className={s.scroll}><table><thead><tr><th>Balance</th><th>Ledger</th><th>Register</th><th>Difference</th></tr></thead>
-     <tbody>{data.checks.map(r=><tr key={r.name}><th>{r.name}</th><td>{fmt(r.ledger)}</td><td>{fmt(r.register)}</td><td>{fmt(r.gap)}</td></tr>)}</tbody></table></div>
-     <small>Opening entries or pending activity can explain differences. Check with the owner before entering adjustments.</small>
+     <h3>Warehouse balance checks</h3><div className={s.scroll}><table><thead><tr><th>Balance</th><th>Ledger</th><th>Register</th><th>Client invoices</th><th>Difference</th></tr></thead>
+     <tbody>{data.checks.map(r=><tr key={r.name}><th>{r.name}</th><td>{fmt(r.ledger)}</td><td>{fmt(r.register)}</td><td>{fmt(r.opening)}</td><td>{fmt(r.gap)}</td></tr>)}</tbody></table></div>
+     <small>Difference equals ledger less register and open client invoices. Check with the owner before entering adjustments.</small>
     </>}
     {home&&<div className={s.tools}><a href="/admin/accounting-integration">Review accounting entries ↗</a><a href="/admin/finance-workspace">Finance workspace ↗</a></div>}
    </>}

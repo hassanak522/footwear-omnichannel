@@ -38,6 +38,8 @@ export class FinanceManagementController {
 
   if(
 
+   /^WF_CLIENT_(OPEN_06|SETTLEMENT_10)/i.test(d.sourceType.trim())||
+   /^WF_CLIENT_(OPEN_06|SETTLEMENT_10)/i.test(d.externalKey.trim())||
    d.sourceType.trim().toUpperCase()
     .startsWith('R12_ACCOUNTING_')||
 
@@ -89,6 +91,8 @@ export class FinanceManagementController {
 
   if(
 
+   /^WF_CLIENT_(OPEN_06|SETTLEMENT_10)/i.test(j.sourceType.trim())||
+   /^WF_CLIENT_(OPEN_06|SETTLEMENT_10)/i.test(j.externalKey.trim())||
    j.sourceType.trim().toUpperCase()
     .startsWith('R12_ACCOUNTING_')||
 

@@ -3,8 +3,8 @@ import {useState,useEffect} from 'react';
 import Money from './Money';
 import s from './simple-finance.module.css';
 
-export type Item={parentId?:string;parentJournalId?:string;locationId?:string;available?:string;key?:string;id:string;party:string;reference:string;site:string;original:string;open:string;pending:string|null;due:string|null;kind:string};
-type Check={ledger:string;sample:string;gap:string|null;register:string|null};
+export type Item={client?:boolean;paid?:string;parentId?:string;parentJournalId?:string;locationId?:string;available?:string;key?:string;id:string;party:string;reference:string;site:string;original:string;open:string;pending:string|null;due:string|null;kind:string};
+type Check={opening?:string;ledger:string;sample:string;gap:string|null;register:string|null};
 type Data={checks:Check[];detail?:{items?:Item[];error?:string};generatedAt:string};
 const money=(x:string|null)=>x==null?'Unavailable':Number(x).toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});
 const link=(buyer:boolean)=>buyer?'/wholesale':'/admin/commercial-settlements';
@@ -54,7 +54,7 @@ export default function Khata({buyer,revision,reload}:{reload:()=>void;buyer:boo
  },[buyer,index,revision,side]);
  const rows=state?.rows??[];
  const term=search.trim().toLowerCase();
- const filtered=rows.filter(r=>(kind==='All'||(kind==='Openings')===(r.id==='opening'))&&
+ const filtered=rows.filter(r=>(kind==='All'||(kind==='Openings')===(r.id==='opening'||!!r.client))&&
   [r.party,r.site,r.reference,r.kind].join(' ').toLowerCase().includes(term));
  const last=Math.max(0,Math.ceil(filtered.length/20)-1);
  const current=Math.min(last,page);
@@ -64,18 +64,19 @@ export default function Khata({buyer,revision,reload}:{reload:()=>void;buyer:boo
   <div className={s.head}><h3>{buyer?'Money customers owe':'Money owed to suppliers'}</h3>
    <div className={s.tools}>
     <a href={link(buyer)}>{buyer?'Wholesale collections':'Supplier payments'} ↗</a>
-    <a href="/admin/financial-cutover">Test opening settlements ↗</a>
+    {Number(check?.sample)>0&&<a href="/admin/financial-cutover">Test opening settlements ↗</a>}
    </div>
   </div>
   {error?<p className={s.warn} role="alert">{error}</p>:!state?<p role="status">Checking outstanding invoices…</p>:check&&<>
    <div className={s.grid}>
     <div className={s.tile}><span>Ledger · PKR</span><strong>{money(check.ledger)}</strong></div>
     <div className={s.tile}><span>Trading register</span><strong>{money(check.register)}</strong></div>
-    <div className={s.tile}><span>Test portion of ledger</span><strong>{money(check.sample)}</strong></div>
+    <div className={s.tile}><span>Client openings outstanding</span><strong>{money(check.opening??'0')}</strong></div>
+    {Number(check.sample)>0&&<div className={s.tile}><span>Test portion of ledger</span><strong>{money(check.sample)}</strong></div>}
    </div>
    {state.warning&&<p className={s.warn} role="alert">{state.warning}</p>}
-   {check.gap!==check.sample&&<p className={s.warn}>The opening amount does not explain the ledger difference. Review Balance checks.</p>}
-   <small>All locations · Totals stay fixed when filtering. Test items use the separate opening register. {buyer?'Pending receipts are still included in the amount owed.':'Includes landed costs. Check reserved payments before paying.'}</small>
+   {check.gap!==check.sample&&<p className={s.warn}>A difference remains after opening invoices. Review Balance checks before posting.</p>}
+   <small>All locations · Totals stay fixed when filtering. Client openings are separate from trading invoices. Record each payment only once. {buyer?'Pending receipts are still included in the amount owed.':'Includes landed costs. Check reserved payments before paying.'}</small>
    <div className={s.tools}>
     <input className={s.find} aria-label="Search open items" placeholder="Name, invoice or location" value={search} onChange={e=>{find(e.target.value);go(0)}}/>
     {['All','Trading','Openings'].map(k=><button type="button" key={k} aria-pressed={kind===k} onClick={()=>{filter(k);go(0)}}>{k}</button>)}
@@ -85,9 +86,9 @@ export default function Khata({buyer,revision,reload}:{reload:()=>void;buyer:boo
     <table><thead><tr><th>Party / location</th><th>Invoice</th><th>Original</th>{buyer&&<th>Pending</th>}<th>Outstanding</th><th>Action</th></tr></thead>
     <tbody>{filtered.slice(current*20,current*20+20).map(r=><tr key={r.id}>
      <th>{r.party}<br/><small>{r.site} · {r.kind}</small></th>
-     <td>{r.reference}{r.due&&<><br/><small>Due {r.due} UTC</small></>}</td>
-     <td>{money(r.original)}</td>{buyer&&<td>{r.pending===null?'—':money(r.pending)}</td>}<td><b>{money(r.open)}</b></td>
-     <td><button type="button" onClick={()=>pick(r)}>{r.id==='opening'?'Test settlement':buyer?'Record receipt':'Record payment'}</button></td>
+     <td>{r.reference}{r.due&&<><br/><small>Due {r.due}{!r.client&&' UTC'}</small></>}</td>
+     <td>{money(r.original)}{r.client&&<small> · Paid {money(r.paid??'0')}</small>}</td>{buyer&&<td>{r.pending===null?'—':money(r.pending)}</td>}<td><b>{money(r.open)}</b></td>
+     <td><button type="button" onClick={()=>pick(r)}>{r.client?'Record bank settlement':r.id==='opening'?'Test settlement':buyer?'Record receipt':'Record payment'}</button></td>
     </tr>)}</tbody></table>
    </div>}
    {last>0&&<div className={s.tools}><button type="button" disabled={!current} onClick={()=>go(current-1)}>Previous</button>

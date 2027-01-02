@@ -1,3 +1,4 @@
+import {clientRegister,withOpenings} from './opening-khata';
 import {financeItems} from './finance-items';
 import {compareBooks} from './simple-finance';
 import {runtimeSetting} from './runtime-configuration';
@@ -943,6 +944,12 @@ export function simpleFinanceSnapshot(db:Db,side?:'customers'|'suppliers'){
    ar.reconciled?ar.outstanding:null,ap.outstanding,integrity.bad);
   const detail=side&&comparison.checks.length===3
    ?await financeItems(tx,side,comparison.checks[side==='customers'?0:1].register):null;
-  return {...comparison,detail,generatedAt:new Date().toISOString()};
+  const {entries}=await clientRegister(tx);
+  const checks=comparison.checks.map((c,i)=>{
+   const x=withOpenings(i<2?entries:[],i===0,c.register);
+   return {...c,opening:x.opening,gap:c.gap===null?null:new Prisma.Decimal(c.gap).minus(x.opening).toFixed(2)};
+  });
+  const extended=detail?.items&&side?{items:[...withOpenings(entries,side==='customers',null).rows,...detail.items]}:detail;
+  return {...comparison,checks,detail:extended,generatedAt:new Date().toISOString()};
  });
 }

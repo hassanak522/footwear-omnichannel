@@ -13,7 +13,9 @@ const format=(v:number)=>(v/100).toLocaleString('en-PK',{minimumFractionDigits:2
 const nowPK=()=>new Date(Date.now()+18000000).toISOString().slice(0,16);
 
 export default function Money({row:r,buyer,close}:{row:Item;buyer:boolean;close:()=>void}){
- const opening=r.id==='opening';
+ const client=!!r.client;
+ const opening=client||r.id==='opening';
+ const phrase=client?'RECORD CLIENT SETTLEMENT':'RECORD TEST SETTLEMENT';
  const supplier=!buyer&&!opening;
  const max=opening?paisa(r.open):buyer?paisa(r.open)-paisa(r.pending):Math.min(paisa(r.open),paisa(r.available));
  const ready=max>0&&(opening?!!r.key:supplier?!!(r.parentId&&r.parentJournalId&&r.locationId):r.kind==='Wholesale');
@@ -22,7 +24,7 @@ export default function Money({row:r,buyer,close}:{row:Item;buyer:boolean;close:
  const [error,fail]=useState('');
  const [result,finish]=useState('');
  const guard=useRef(false);
- const action=opening?'Post test bank settlement':buyer?'Record receipt':'Record supplier payment';
+ const action=client?(buyer?'Record opening receipt':'Record opening payment'):opening?'Post test bank settlement':buyer?'Record receipt':'Record supplier payment';
  const href=opening?'/admin/financial-cutover':buyer?'/wholesale':'/admin/commercial-settlements';
  async function save(form:HTMLFormElement){
   if(guard.current||!ready)return;
@@ -32,7 +34,7 @@ export default function Money({row:r,buyer,close}:{row:Item;buyer:boolean;close:
   const ref=read('reference');
   if(!/^\d{1,10}(\.\d{1,2})?$/.test(amount)||!(paisa(amount)>0&&paisa(amount)<=max)||ref.length<3)
    return fail('Check the amount and reference.');
-  if(opening&&(!/^[A-Za-z0-9][A-Za-z0-9._/-]{4,79}$/.test(ref)||read('note').length<10||read('confirm')!=='RECORD TEST SETTLEMENT'))
+  if(opening&&(!/^[A-Za-z0-9][A-Za-z0-9._/-]{4,79}$/.test(ref)||read('note').length<10||read('confirm')!==phrase))
    return fail('Check the bank reference, reason and confirmation phrase.');
   const date=new Date(read('date')+':00+05:00');
   if(supplier&&(!(date.getTime()<=Date.now())||read('proof').length<3||read('note').length<20))
@@ -40,9 +42,9 @@ export default function Money({row:r,buyer,close}:{row:Item;buyer:boolean;close:
   if(!window.confirm(action+' for PKR '+format(paisa(amount))+' · '+r.party+' · '+r.reference+'? No funds will be transferred.'))return;
   guard.current=true;wait(true);
   try{
-   const path=opening?'enterprise-configuration/runtime-settings/test-opening-ledger':supplier?'expenses/commercial-settlements':'wholesale/execution/invoices/'+encodeURIComponent(r.id)+'/payments';
+   const path=client?'enterprise-configuration/runtime-settings/client-opening':opening?'enterprise-configuration/runtime-settings/test-opening-ledger':supplier?'expenses/commercial-settlements':'wholesale/execution/invoices/'+encodeURIComponent(r.id)+'/payments';
    const common={amount,reference:ref,requestId:crypto.randomUUID()};
-   const body=opening?{action:'SETTLE',key:r.key,reference:r.reference,amount,bankReference:ref,reviewed:data.has('reviewed'),
+   const body=opening?{action:client?'SETTLE_CLIENT':'SETTLE',invoiceId:client?r.id:undefined,key:r.key,reference:r.reference,amount,bankReference:ref,reviewed:data.has('reviewed'),
     confirmation:read('confirm'),ownerPassword:data.get('password'),ownerReason:read('note'),ownerConfirmation:'AUTHORIZE AS OWNER'}:
     supplier?{...common,parentId:r.parentId,parentJournalId:r.parentJournalId,locationId:r.locationId,
      kind:r.kind==='Landed cost'?'LANDED_COST_SETTLEMENT':'DIRECT_SUPPLIER_SETTLEMENT',
@@ -56,7 +58,7 @@ export default function Money({row:r,buyer,close}:{row:Item;buyer:boolean;close:
     }
     throw Error();
    }
-   finish((opening?'Test bank journal posted.':supplier?'Payment evidence recorded. Journal posting is separate.':'Receipt '+saved.receiptNumber+' recorded for verification.')+' PKR '+format(paisa(amount))+' · '+ref);
+   finish((client?'Bank journal posted. Remaining PKR '+saved.remaining+'. Recorded':opening?'Test bank journal posted.':supplier?'Payment evidence recorded. Journal posting is separate.':'Receipt '+saved.receiptNumber+' recorded for verification.')+' PKR '+format(paisa(amount))+' · '+ref);
   }catch{finish('Result unknown for '+ref+'. Check the register before entering anything again.')}
   finally{const password=form.querySelector<HTMLInputElement>('input[type=password]');if(password)password.value='';wait(false)}
  }
@@ -65,7 +67,7 @@ export default function Money({row:r,buyer,close}:{row:Item;buyer:boolean;close:
   <div><b>{r.party}</b> · {r.reference} · {r.site} · {r.kind}</div>
   {result?<p className={s.warn} role="status">{result}</p>:!ready?<p role="alert">No available amount verified. Check pending entries in the register.</p>:<>
    <div>Outstanding PKR {format(paisa(r.open))} · Available to record <b>PKR {format(max)}</b></div>
-   <small>{opening?'Test opening only. This posts a bank journal in the connected database.':buyer?'Pending receipts are excluded from the limit. Verification follows in Wholesale.':'Record a payment already made. This saves evidence for review and does not send money or post a journal.'}</small>
+   <small>{client?'Record a completed bank transaction only. This posts one journal and does not transfer funds or create a trading invoice.':opening?'Test opening only. This posts a bank journal in the connected database.':buyer?'Pending receipts are excluded from the limit. Verification follows in Wholesale.':'Record a payment already made. This saves evidence for review and does not send money or post a journal.'}</small>
    <form onSubmit={e=>{e.preventDefault();void save(e.currentTarget)}}>
     <fieldset disabled={busy}>
      <label>Amount received or paid (PKR)<input required inputMode="decimal" value={amount} onChange={e=>change(e.target.value)} placeholder="0.00"/></label>
@@ -79,7 +81,7 @@ export default function Money({row:r,buyer,close}:{row:Item;buyer:boolean;close:
      </>}
      {opening&&<>
       <label>Reason (10+ characters)<textarea required name="note" minLength={10} maxLength={500}/></label>
-      <label>Type RECORD TEST SETTLEMENT<input name="confirm" required autoComplete="off"/></label>
+      <label>Type {phrase}<input name="confirm" required autoComplete="off"/></label>
       <label>Owner password<input name="password" type="password" required autoComplete="current-password"/></label>
      </>}
     </fieldset>
@@ -88,6 +90,6 @@ export default function Money({row:r,buyer,close}:{row:Item;buyer:boolean;close:
     <div className={s.tools}><button type="submit" disabled={busy}>{busy?'Saving…':action}</button></div>
    </form>
   </>}
-  {!busy&&<a href={href}>Open {opening?'test register':buyer?'Wholesale':'supplier settlements'} ↗</a>}
+  {!client&&!busy&&<a href={href}>Open {opening?'test register':buyer?'Wholesale':'supplier settlements'} ↗</a>}
  </div>;
 }

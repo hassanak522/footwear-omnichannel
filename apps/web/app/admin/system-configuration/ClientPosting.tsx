@@ -16,6 +16,8 @@ export default function ClientPosting({csv,day,version,locked,balanced,restore}:
   guard.current=true;wait(true);fail('');tell('');
   try{
    const payload=action==='LOAD'?{action}:{action,day,version,csv,...(entry?{
+    cashCounts:Object.fromEntries((view?.plan??[]).map((p:Row)=>[p.site.id,{
+     amount:entry.get('count-'+p.site.id),reference:entry.get('proof-'+p.site.id)}])),
     key:view?.key,confirmation:entry.get('confirmation'),ownerPassword:entry.get('password'),
     ownerReason:entry.get('reason'),ownerConfirmation:'AUTHORIZE AS OWNER',
     operationsPaused:entry.has('pause'),backupVerified:entry.has('backup'),reviewed:entry.has('review')
@@ -38,7 +40,7 @@ export default function ClientPosting({csv,day,version,locked,balanced,restore}:
  return <section>
   <h3>Owner review · live client database</h3>
   <p>Use a clean ERP with no test data. Balance each location separately, including its own opening equity. The opening date must match the Pakistan date of the approved accounting cutover. Save a dated draft before leaving.</p>
-  <p>Stock, when included, is loaded first, with valuation requests awaiting approval. Journal posting is separate. Petty cash is a ledger balance only. Opening invoices remain in the saved opening record. They do not create trading invoices or funded petty cash.</p>
+  <p>Stock, when included, is loaded first, with valuation requests awaiting approval. Journal posting is separate. At posting, confirm the physical petty cash at each location. It becomes available once. Do not fund it again. Opening invoices appear separately in Khata.</p>
   <div className={s.group}>
    <button type="button" disabled={busy} onClick={()=>run('LOAD')}>Load saved client record</button>
    <button type="button" disabled={locked||busy||!balanced||!day} onClick={()=>run('PREVIEW')}>Preview client opening</button>
@@ -65,6 +67,14 @@ export default function ClientPosting({csv,day,version,locked,balanced,restore}:
    {view.key&&<form onSubmit={e=>{e.preventDefault();void run(view.stage,e.currentTarget)}}>
     <fieldset disabled={busy||locked}>
      <legend>Authorize {view.stage==='STOCK'?'stock import only':'journal posting only'}</legend>
+     {view.stage==='POST'&&view.plan.map((p:Row)=>{
+      const cash=p.lines.find((l:Row)=>l.role==='PETTY_CASH');
+      return cash?<div key={p.site.id} className={s.group}>
+       <label>{p.site.code} · Counted petty cash (PKR) <input required inputMode="decimal" name={'count-'+p.site.id}/></label>
+       <label>Count sheet reference <input required minLength={3} maxLength={160} name={'proof-'+p.site.id}/></label>
+       <small>Count must equal PKR {cash.debit}. Stop and reconcile any difference before posting.</small>
+      </div>:null;
+     })}
      <label><input required type="checkbox" name="backup"/> I verified a restorable backup of the correct client database.</label>
      <label><input required type="checkbox" name="pause"/> Trading and all other stock and finance operations are paused.</label>
      <label><input required type="checkbox" name="review"/> I checked every location, account, balance and invoice against the client records.</label>
