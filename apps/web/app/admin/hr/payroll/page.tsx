@@ -86,6 +86,8 @@ function PayrollWorkspaceContent(){
 
  const [runId,setRunId]=useState('');
  const [selectedSlip,setSelectedSlip]=useState('');
+ const [paySearch,setPaySearch]=useState('');
+ const [employeeSearch,setEmployeeSearch]=useState('');
  const [payPage,setPayPage]=useState(0);
 
  async function api(path:string,body?:Row){
@@ -132,7 +134,7 @@ function PayrollWorkspaceContent(){
 
    if(result.runId){
     setPayPage(0);setSelectedSlip('');
-    setRunId(result.runId);
+    setPaySearch('');setRegister(null);setRunId(result.runId);
     setRegister(await api(
      'register?runId='+encodeURIComponent(result.runId)
     ));
@@ -147,7 +149,10 @@ function PayrollWorkspaceContent(){
   }
  }
 
- async function loadRegister(){
+ async function loadRegister(id=runId){
+  if(!id||busy)return;
+  setRunId(id);setRegister(null);setPaySearch('');
+  setTab('Payroll register');
   setError('');
   setBusy(true);
   setPayPage(0);
@@ -155,7 +160,7 @@ function PayrollWorkspaceContent(){
 
   try{
    setRegister(await api(
-    'register?runId='+encodeURIComponent(runId)
+    'register?runId='+encodeURIComponent(id)
    ));
   }catch(e:any){
    setRegister(null);
@@ -175,18 +180,25 @@ function PayrollWorkspaceContent(){
  const employeeName=(id:string)=>
   employees.find(e=>e.id===id)?.fullName||id;
 
- const employeeSelect=<select
+ const matchingEmployees=employees.filter(e=>[e.employeeNumber,e.fullName].join(' ').toLowerCase().includes(employeeSearch.trim().toLowerCase()));
+ const versions=periodId?runs.filter(r=>r.periodId===periodId).sort((a,b)=>Number(b.version)-Number(a.version)):[];
+ const period=periods.find(p=>p.id===periodId);
+ const monthLabel=period?period.year+'-'+String(period.month).padStart(2,'0'):'selected month';
+ const employeeSelect=<>
+ <input type="search" style={field} aria-label="Find employee by number or name" placeholder="Find by number or name"
+  value={employeeSearch} disabled={busy} onChange={e=>{setEmployeeSearch(e.target.value);setEmployeeId('')}}/>
+ <select aria-label="Select payroll employee" disabled={busy}
   style={field}
   value={employeeId}
   onChange={e=>setEmployeeId(e.target.value)}
  >
   <option value="">Select employee</option>
-  {employees.map(e=><option key={e.id} value={e.id}>
+  {matchingEmployees.map(e=><option key={e.id} value={e.id}>
    {e.employeeNumber} - {e.fullName}
   </option>)}
- </select>;
+ </select><small>{matchingEmployees.length} matches</small></>;
 
- const periodSelect=<select
+ const periodSelect=<select disabled={busy}
   style={field}
   value={periodId}
   onChange={e=>setPeriodId(e.target.value)}
@@ -206,7 +218,8 @@ function PayrollWorkspaceContent(){
 
  const rows:Row[]=register?.run?.employees||[];
  const slip=rows.find(r=>r.id===selectedSlip);
- const activePage=Math.min(payPage,Math.max(0,Math.ceil(rows.length/20)-1));
+ const matchedRows=rows.filter(r=>[r.employeeNumber,r.employeeName].join(' ').toLowerCase().includes(paySearch.trim().toLowerCase()));
+ const activePage=Math.min(payPage,Math.max(0,Math.ceil(matchedRows.length/20)-1));
 
  return <main data-wf-u2-page="admin/hr/payroll" style={{
   padding:24,
@@ -538,6 +551,12 @@ function PayrollWorkspaceContent(){
    <div className="wf30c-heading"><span className="wf30c-label">Calculation</span><h2>Generate draft payroll</h2></div>
 
    {periodSelect}
+   {versions.length>0&&<div role="status" style={{padding:12,background:'#fff7db',marginTop:10}}>
+    <p>{monthLabel} already has {versions.length} loaded payroll version(s). Check the latest before recalculating.</p>
+    <button type="button" style={button} disabled={busy} onClick={()=>void loadRegister(versions[0].id)}>
+     Open version {versions[0].version}
+    </button>
+   </div>}
 
    <p>
     Requires a completed month, available assignment history,
@@ -554,7 +573,7 @@ function PayrollWorkspaceContent(){
     style={button}
     disabled={busy||!periodId}
     onClick={()=>{
-     if(window.confirm('Generate a new draft payroll version?'))
+     if(window.confirm('Generate a new draft payroll version for '+monthLabel+'?'+(versions.length?' Existing versions will be retained.':'')))
       submit('calculate',{periodId});
     }}
    >Calculate draft payroll</button>
@@ -586,7 +605,7 @@ function PayrollWorkspaceContent(){
     <button
      style={button}
      disabled={busy||!runId}
-     onClick={loadRegister}
+     onClick={()=>void loadRegister()}
     >Load register</button>
    </section>
 
@@ -606,7 +625,13 @@ function PayrollWorkspaceContent(){
      </article>)}
     </section>
 
-    <RegisterPages page={activePage} count={rows.length} size={20} onPage={setPayPage}/>
+    <div style={panel}>
+     <strong>{register.run.period.year}-{String(register.run.period.month).padStart(2,'0')} · Version {register.run.version}</strong>
+     <input aria-label="Search payroll register" type="search" style={field} placeholder="Employee number or name"
+      value={paySearch} onChange={e=>{setPaySearch(e.target.value);setPayPage(0)}}/>
+     <span role="status">{matchedRows.length} of {rows.length} employees. Totals cover the full version.</span>
+    </div>
+    <RegisterPages page={activePage} count={matchedRows.length} size={20} onPage={setPayPage}/>
     <section data-wf-u2-tablewrap="true" style={{...panel,overflowX:'auto'}}>
      <table data-wf-u2-table="true" style={{
       width:'100%',
@@ -625,7 +650,7 @@ function PayrollWorkspaceContent(){
       </thead>
 
       <tbody>
-       {rows.slice(activePage*20,activePage*20+20).map(r=><tr key={r.id}>
+       {matchedRows.slice(activePage*20,activePage*20+20).map(r=><tr key={r.id}>
         <td style={{padding:10}}>
          {r.employeeNumber} - {r.employeeName}
         </td>

@@ -114,6 +114,8 @@ export default function EmployeePortal(){
  const [notice,setNotice]=useState('');
  const [revision,setRevision]=useState(0);
 
+ const [pendingOnly,setPendingOnly]=useState(false);
+ const [leaveStatus,setLeaveStatus]=useState('');
  const [selectedSlip,setSelectedSlip]=useState<string|null>(null);
 
  const [leaveTypeId,setLeaveTypeId]=useState('');
@@ -397,7 +399,7 @@ export default function EmployeePortal(){
 
  function navigate(value:Section){
 
-  setSection(value);
+  setPendingOnly(false);setLeaveStatus('');setSection(value);
   setSelectedSlip(null);
   setNotice('');
   setError('');
@@ -533,6 +535,10 @@ export default function EmployeePortal(){
  const allocations:Row[]=data?.allocations??[];
  const applications:Row[]=data?.applications??[];
  const rosters:Row[]=data?.effectiveAttendance??[];
+ const pending=rosters.filter(r=>!r.payrollReady);
+ const statuses=Array.from(new Set<string>(applications.map(a=>String(a.status||'')).filter(Boolean)));
+ const shown=applications.filter(a=>!leaveStatus||a.status===leaveStatus);
+ const newest=slips.slice().sort((a,b)=>Number(b.run.period.month)-Number(a.run.period.month))[0];
  const documents:Row[]=data?.documents??[];
 
  return (
@@ -596,7 +602,7 @@ export default function EmployeePortal(){
        Year
        <select
         value={year}
-        onChange={event=>setYear(Number(event.target.value))}
+        onChange={event=>{setYear(Number(event.target.value));setSelectedSlip(null);setPendingOnly(false);setLeaveStatus('')}}
        >
         {Array.from({length:7},(_,index)=>
          now.getUTCFullYear()+1-index
@@ -611,7 +617,7 @@ export default function EmployeePortal(){
         Month
         <select
          value={month}
-         onChange={event=>setMonth(Number(event.target.value))}
+         onChange={event=>{setMonth(Number(event.target.value));setPendingOnly(false)}}
         >
          {Array.from({length:12},(_,index)=>index+1)
           .map(value=>(
@@ -714,9 +720,12 @@ export default function EmployeePortal(){
       <div className={styles.panel}>
        <div className="wf30d-heading"><span>Payroll</span><h2>Authorized payslips</h2></div>
 
+       {newest&&!slip&&<button className={styles.secondary} onClick={()=>setSelectedSlip(newest.id)}>
+        Open latest payslip · {monthName(newest.run.period.month)} {newest.run.period.year}
+       </button>}
        {!slips.length?
         <Empty message="No authorized payslips for this year."/>
-        :<div className={styles.tableWrap}>
+        :!slip&&<div className={styles.tableWrap}>
          <table>
           <thead>
            <tr>
@@ -839,6 +848,9 @@ export default function EmployeePortal(){
      <div className={styles.panel}>
       <h2>{monthName(month)} {year} attendance</h2>
 
+      {!!rosters.length&&<label><input type="checkbox" checked={pendingOnly} onChange={e=>setPendingOnly(e.target.checked)}/>
+       Pending resolution only ({pending.length} of {rosters.length})</label>}
+      {pendingOnly&&!!rosters.length&&!pending.length&&<p>No attendance records pending resolution.</p>}
       {!rosters.length?
        <Empty message="No roster records for this month."/>
        :<div className={styles.tableWrap}>
@@ -857,7 +869,7 @@ export default function EmployeePortal(){
           </tr>
          </thead>
          <tbody>
-          {rosters.map(roster=>{
+          {(pendingOnly?pending:rosters).map(roster=>{
 
            const review=roster;
 
@@ -995,6 +1007,11 @@ export default function EmployeePortal(){
       <div className={styles.panel}>
        <div className="wf30d-heading"><span>Previous applications</span><h2>Leave application history</h2></div>
 
+       <label>Application status <select value={leaveStatus} onChange={e=>setLeaveStatus(e.target.value)}>
+        <option value="">All ({applications.length})</option>
+        {statuses.map(k=><option key={k} value={k}>{label(k)} ({applications.filter(a=>a.status===k).length})</option>)}
+       </select></label>
+       {!!applications.length&&!shown.length&&<p>No matching applications. Choose All to see the year.</p>}
        {!applications.length?
         <Empty message="No leave applications for this year."/>
         :<div className={styles.tableWrap}>
@@ -1009,7 +1026,7 @@ export default function EmployeePortal(){
            </tr>
           </thead>
           <tbody>
-           {applications.map(item=>(
+           {shown.map(item=>(
             <tr key={item.id}>
              <td>{item.rel_leaveTypeId?.name}</td>
              <td>{date(item.startDate)}</td>

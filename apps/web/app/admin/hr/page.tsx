@@ -150,6 +150,7 @@ export default function HrWorkspace(){
   setEmployeeFocus(consumeEmployeeFocus());
  },[]);
  const [locationFilter,setLocationFilter]=useState('');
+ const [unlinked,setUnlinked]=useState(false);
  const [statusFilter,setStatusFilter]=useState('');
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
@@ -232,10 +233,11 @@ export default function HrWorkspace(){
    employee.employeeNumber,
    employee.fullName,
    employee.department?.name,
+   employee.location?.name,employee.location?.code,employee.user?.email,
    employee.designation?.name
-  ].join(' ').toLowerCase().includes(search.toLowerCase());
+  ].join(' ').toLowerCase().includes(search.trim().toLowerCase());
 
-  return matches&&
+  return matches&&(!unlinked||!employee.user)&&
    (!locationFilter||employee.locationId===locationFilter)&&
    (!statusFilter||employee.status===statusFilter);
 
@@ -395,7 +397,7 @@ export default function HrWorkspace(){
      onChange={setTab}
      groups={[
       {label:'Employees',tabs:['Employees','Employee form']},
-      {label:'Organization',tabs:['Organization','Employment history']}
+      {label:'Organization',tabs:canViewHistory?['Organization','Employment history']:['Organization']}
      ]}
     />
 
@@ -422,14 +424,14 @@ export default function HrWorkspace(){
 
     <div style={grid}>
 
-     <input style={input}
+     <input style={input} disabled={!!employeeFocus}
       aria-label="Search employees"
-      placeholder="Search employees"
+      placeholder="ID, name, email, location or job"
       value={search}
       onChange={e=>setSearch(e.target.value)}/>
 
      <select style={input}
-      aria-label="Filter employees by location"
+      aria-label="Filter employees by location" disabled={!!employeeFocus}
       value={locationFilter}
       onChange={e=>setLocationFilter(e.target.value)}>
       <option value="">All locations</option>
@@ -439,7 +441,7 @@ export default function HrWorkspace(){
      </select>
 
      <select style={input}
-      aria-label="Filter employees by status"
+      aria-label="Filter employees by status" disabled={!!employeeFocus}
       value={statusFilter}
       onChange={e=>setStatusFilter(e.target.value)}>
       <option value="">All statuses</option>
@@ -450,6 +452,13 @@ export default function HrWorkspace(){
 
     </div>
 
+    <div style={{display:'flex',alignItems:'center',flexWrap:'wrap',gap:12,marginTop:12}}>
+     <strong role="status">{filtered.length} of {employees.length} loaded</strong>
+     {!employeeFocus&&<label><input type="checkbox" checked={unlinked} onChange={e=>setUnlinked(e.target.checked)}/> Without a linked login</label>}
+     <button type="button" disabled={busy} onClick={()=>{
+      setSearch('');setStatusFilter('');setLocationFilter('');setUnlinked(false);setEmployeeFocus('');
+     }}>Clear filters and focus</button>
+    </div>
     <div style={{
      display:'flex',gap:10,margin:'18px 0'
     }}>
@@ -840,10 +849,11 @@ export default function HrWorkspace(){
 
    {tab==='Employment history'&&canViewHistory&&<section data-wf-u2-panel="true" style={panel}>
 
+    <button type="button" style={button} disabled={busy} onClick={()=>setTab('Employees')}>Back to employee directory</button>
     <h2>Employment history {historyName&&'- '+historyName}</h2>
 
     {!history.length&&<p>
-     Select an employee from the directory to view history.
+     {historyName?'No history returned for this employee.':'Choose History beside an employee in the directory.'}
     </p>}
 
     {history.map(event=>
