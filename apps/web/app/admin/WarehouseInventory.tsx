@@ -70,7 +70,7 @@ export default function WarehouseInventory() {
   const [balances, setBalances] = useState<Balance[]>([]);
   const [search, setSearch] = useState('');
   const [threshold, setThreshold] = useState(5);
-  const [onlyLow, setOnlyLow] = useState(false);
+  const [stockFilter,setStockFilter]=useState<'all'|'low'|'empty'>('all');
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -153,6 +153,10 @@ export default function WarehouseInventory() {
     b.reservedOffline < 0 ||
     b.integrityValid!==true, []);
 
+  const retailUnits = useCallback((b:Balance) =>
+    b.tradeEligible===true && !hasIssue(b) && typeof b.retailAvailable==='number' &&
+    Number.isSafeInteger(b.retailAvailable) && b.retailAvailable>=0 ? b.retailAvailable : null,[hasIssue]);
+
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
 
@@ -166,12 +170,14 @@ export default function WarehouseInventory() {
       ].filter(Boolean).join(' ').toLowerCase();
 
       if (term && !searchable.includes(term)) return false;
-      if (onlyLow && getSellable(b) > threshold) return false;
+      const units=retailUnits(b);
+      if (stockFilter==='low' && (units===null || units>threshold)) return false;
+      if (stockFilter==='empty' && units!==0) return false;
       if (onlyIssues && !hasIssue(b)) return false;
 
       return true;
     });
-  }, [balances, search, onlyLow, onlyIssues, threshold, getSellable, hasIssue]);
+  }, [balances, search, stockFilter, onlyIssues, threshold, retailUnits, hasIssue]);
 
   const summary = useMemo(() => ({
     skus: balances.length,
@@ -179,13 +185,14 @@ export default function WarehouseInventory() {
     sellable: balances.reduce((n,b) => n+getSellable(b),0),
     replenishment:balances.reduce((n,b)=>n+b.reservedReplenish,0),
     quarantined:balances.reduce((n,b)=>n+b.quarantined,0),
-    low: balances.filter(b => getSellable(b)<=threshold).length,
+    low: balances.filter(b => (retailUnits(b)??Infinity)<=threshold).length,
+    empty: balances.filter(b => retailUnits(b)===0).length,
     issues: balances.filter(hasIssue).length,
-  }), [balances, threshold, getSellable, hasIssue]);
+  }), [balances, threshold, getSellable, hasIssue, retailUnits]);
 
 
  const [listIndex,setListIndex]=useState(0);
- useEffect(()=>setListIndex(0),[warehouseId,search,threshold,onlyLow,onlyIssues]);
+ useEffect(()=>setListIndex(0),[warehouseId,search,threshold,stockFilter,onlyIssues]);
  const listPage=Math.min(listIndex,Math.max(0,Math.ceil(filtered.length/20)-1));
  const pager=<RegisterPages page={listPage} count={filtered.length} size={20} onPage={setListIndex}/>;
   return (
@@ -198,7 +205,7 @@ export default function WarehouseInventory() {
      <span className="wf30b-badge">Read only</span>
     </div>
       <p className="muted">
-        Read-only warehouse stock visibility. Low-stock alerts use
+        Counts cover the warehouse before search. Low stock includes zero sellable units for valid retail items and uses
         a configurable sellable-unit threshold. Discrepancy indicators
         identify invalid stock balance relationships, not physical
         count differences.
@@ -252,12 +259,16 @@ export default function WarehouseInventory() {
 
       <div className="row" style={{flexWrap:'wrap',gap:16}}>
 
-        <button type="button" className="secondary" aria-pressed={onlyLow}
-         onClick={()=>setOnlyLow(value=>!value)}>Low stock ({summary.low})</button>
-        <button type="button" className="secondary" aria-pressed={onlyIssues}
-         onClick={()=>setOnlyIssues(value=>!value)}>Balance issues ({summary.issues})</button>
-        {(search||onlyLow||onlyIssues)&&<button type="button" className="secondary"
-         onClick={()=>{setSearch('');setOnlyLow(false);setOnlyIssues(false);}}>Clear filters</button>}
+        {(['all','empty','low','issues'] as const).map(key=>{
+          const active=onlyIssues?key==='issues':key===stockFilter;
+          return <button type="button" key={key} aria-pressed={active} className={active?'primary':'secondary'}
+           onClick={()=>{setOnlyIssues(key==='issues');setStockFilter(key==='issues'?'all':key);}}>
+           {key==='all'?'All ('+balances.length+')':key==='empty'?'None sellable ('+summary.empty+')':
+            key==='low'?'Low stock ('+summary.low+')':'Balance issues ('+summary.issues+')'}
+          </button>;
+        })}
+        {(search||stockFilter!=='all'||onlyIssues)&&<button type="button" className="secondary"
+         onClick={()=>{setSearch('');setStockFilter('all');setOnlyIssues(false);}}>Clear filters</button>}
         <button
           type="button"
           className="secondary"
@@ -327,7 +338,7 @@ export default function WarehouseInventory() {
                 {filtered.slice(listPage*20,listPage*20+20).map(b=>{
                   const sellable=getSellable(b);
                   const issue=hasIssue(b);
-                  const low=sellable<=threshold;
+                  const low=(retailUnits(b)??Infinity)<=threshold;
 
                   return (
                     <tr key={b.id}
@@ -350,7 +361,7 @@ export default function WarehouseInventory() {
                       </strong></td>
                       <td>
                         {issue ? 'Review balance' :
-                          b.tradeEligible!==true?'Not retail eligible':low ? 'Low stock' : 'Healthy'}
+                          b.tradeEligible!==true?'Not retail eligible':low ? 'Low stock' :retailUnits(b)===null?'Check availability':'Healthy'}
                       </td>
                     </tr>
                   );

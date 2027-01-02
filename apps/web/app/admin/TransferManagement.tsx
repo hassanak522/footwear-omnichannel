@@ -458,7 +458,8 @@ export default function TransferManagement({
       if(recordFocus?.kind==='transfer'){
        return t.id===recordFocus.id;
       }
-      if (status !== 'ALL' && t.status !== status) {
+      if (status==='IN_TRANSIT' ? !['DISPATCHED','PARTIALLY_RECEIVED'].includes(t.status) :
+          status !== 'ALL' && t.status !== status) {
         return false;
       }
 
@@ -1183,12 +1184,18 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
       <div style={panel}>
         <h3>{operationsOnly?'Open transfer work queue':'Transfer register'}</h3>
         <p className="muted">Showing up to 200 {operationsOnly?'open':'recent'} transfers accessible to your account. Open a record to approve, dispatch, receive or review exceptions according to your role.</p>
-        {operationsOnly&&<div className="grid">{[
-          ['Awaiting approval',transfers.filter(t=>t.status==='REQUESTED').length],
-          ['Ready to dispatch',transfers.filter(t=>t.status==='APPROVED').length],
-          ['Awaiting receipt',transfers.filter(t=>['DISPATCHED','PARTIALLY_RECEIVED'].includes(t.status)).length],
-          ['Outstanding pairs',transfers.reduce((sum,t)=>sum+asArray(t.items).reduce((n,l)=>n+remaining(l),0),0)]
-        ].map(([k,v])=><div className="card" key={String(k)}><span>{k}</span><strong className="metric">{v}</strong></div>)}</div>}
+        {recordFocus?.kind!=='transfer'&&<div className="row" style={{flexWrap:'wrap'}}>
+          {([['ALL','All'],['REQUESTED','Awaiting approval'],['APPROVED','Ready to dispatch'],
+             ['IN_TRANSIT','Awaiting receipt']] as const).map(([key,label])=>{
+            const count=transfers.filter(t=>key==='ALL'||(key==='IN_TRANSIT'?
+              ['DISPATCHED','PARTIALLY_RECEIVED'].includes(t.status):t.status===key)).length;
+            return <button key={key} type="button" className={status===key?'primary':'secondary'}
+             aria-pressed={status===key} onClick={()=>{setStatus(key);setPageIndex(0);setSearch('');}}>
+             {label} ({count})
+            </button>;
+          })}
+          {operationsOnly&&<strong>Outstanding pairs · {transfers.reduce((sum,t)=>sum+asArray(t.items).reduce((n,l)=>n+remaining(l),0),0)}</strong>}
+        </div>}
 
  <RecordFocusBanner
   active={recordFocus?.kind==='transfer'}
@@ -1221,6 +1228,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
             >
               {[
                 'ALL',
+                'IN_TRANSIT',
                 'REQUESTED',
                 'APPROVED',
                 'PICKING',
@@ -1230,7 +1238,7 @@ const payload={sourceId,destinationId,items:draft.items,...(stockChannel==='NON_
                 'SHORTAGE_CLOSED',
                 'CANCELLED',
               ].filter(s=>!operationsOnly||!['RECEIVED','SHORTAGE_CLOSED','CANCELLED'].includes(s)).map(s => (
-                <option key={s} value={s}>{s}</option>
+                <option key={s} value={s}>{s==='IN_TRANSIT'?'Awaiting receipt':s}</option>
               ))}
             </select>
           </label>

@@ -299,6 +299,16 @@ export default function ExecutionWorkspace({roles=[],catalog=[],onOrders,revisio
  const [view,setView]=useState('Order');
  const [orderPage,setOrderPage]=useState(0);
  const [search,setSearch]=useState('');
+ const taskTop=useRef<HTMLDivElement>(null);
+ function openOrder(id:string,next:string){
+  if(id!==selected){setReason('');setDocumentReference('');}
+  setSelected(id);
+  setView('Order');
+  setOrderOpen(Boolean(id)&&next==='Purchase orders');
+  setTab(next);
+  void run(()=>loadDetails(id),id?'Purchase order loaded':'Selection cleared',false);
+  if(next!=='Purchase orders')requestAnimationFrame(()=>taskTop.current?.focus());
+ }
  const [pendingOnly,setPendingOnly]=useState(false);
  const outstanding=(o:any)=>['ISSUED','PARTIALLY_RECEIVED'].includes(o.procurementExecution?.status)
   ?o.lines.reduce((sum:number,l:any)=>sum+Math.max(0,l.orderedQty-l.receivedQty),0):0;
@@ -378,16 +388,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[],onOrders,revisio
       style={control}
       value={selected}
       disabled={busy}
-      onChange={e=>{
-       const id=e.target.value;
-       setSelected(id);
-       if(id&&tab==='Purchase orders'){setView('Order');setOrderOpen(true);}
-       void run(
-        ()=>loadDetails(id),
-        'Purchase order loaded',
-        false
-       );
-      }}
+      onChange={e=>openOrder(e.target.value,tab)}
      >
       <option value="">Select purchase order</option>
       {orders.map(row=>
@@ -412,7 +413,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[],onOrders,revisio
      label="Purchase execution stages"
      available={tabs}
      value={tab}
-     onChange={setTab}
+     onChange={next=>{setOrderOpen(false);setTab(next);}}
      disabled={busy}
      groups={[
       {label:'Orders',tabs:['Purchase orders']},
@@ -435,6 +436,13 @@ export default function ExecutionWorkspace({roles=[],catalog=[],onOrders,revisio
 
   {(!orderOpen||!order)&&feedback}
   {tab!=='Purchase orders'&&tab!=='Barcodes'&&!selected&&<p>Select a purchase order above to see its records and available actions.</p>}
+  <div tabIndex={-1} ref={taskTop} style={{scrollMarginTop:100}}>
+   {order&&['Receiving','Invoices'].includes(tab)&&<div style={panel}>
+    <strong>{tab} · {order.reference??order.code??order.id} · {order.supplier?.name}</strong>
+    <p>{execution?.status} · {outstanding(order)} units awaiting posting. Check existing receipts and invoices before recording another.</p>
+    <button type="button" style={button} disabled={busy} onClick={()=>setTab('Purchase orders')}>Back to order list</button>
+   </div>}
+  </div>
   <ExecutionForms
    evidence={evidence}
    key={selected+':'+tab}
@@ -463,7 +471,7 @@ export default function ExecutionWorkspace({roles=[],catalog=[],onOrders,revisio
     <div style={{display:'flex',gap:16,flexWrap:'wrap',alignItems:'center'}}>
      <input aria-label="Search purchase orders" placeholder="Supplier, article or PO" style={{padding:10,minWidth:230}}
       value={search} onChange={e=>{setSearch(e.target.value);setOrderPage(0);}}/>
-     <label><input type="checkbox" checked={pendingOnly} onChange={e=>{setPendingOnly(e.target.checked);setOrderPage(0);}}/> Outstanding deliveries only</label>
+     <label><input type="checkbox" checked={pendingOnly} onChange={e=>{setPendingOnly(e.target.checked);setOrderPage(0);}}/> Awaiting posting ({orders.filter(o=>outstanding(o)>0).length})</label>
     </div>
 
     <Table
@@ -476,22 +484,18 @@ export default function ExecutionWorkspace({roles=[],catalog=[],onOrders,revisio
       row.supplier?.name,
       row.procurementExecution?.status,
       money(row.procurementExecution?.merchandiseTotal),String(outstanding(row)),
-      <button key={row.id}
-       style={button}
-       disabled={busy}
-       onClick={()=>{
-        setSelected(row.id);setView('Order');setOrderOpen(true);
-        void run(
-         ()=>loadDetails(row.id),
-         'Purchase order loaded',
-         false
-        );
-       }}
-      >Open</button>
+      <div key={row.id} style={{display:'flex',flexWrap:'wrap',gap:6}}>
+       <button type="button" style={button} disabled={busy} onClick={()=>openOrder(row.id,'Purchase orders')}>Open</button>
+       {warehouse&&outstanding(row)>0&&<button type="button" style={button} disabled={busy}
+        onClick={()=>openOrder(row.id,'Receiving')}>Receiving</button>}
+       {(commercial||finance)&&['ISSUED','PARTIALLY_RECEIVED','RECEIVED'].includes(row.procurementExecution?.status)&&
+        <button type="button" style={button} disabled={busy} onClick={()=>openOrder(row.id,'Invoices')}>Invoices</button>}
+      </div>
      ])}
     />
 
 
+    {!busy&&!filtered.length&&<p role="status">No matching orders in this list.</p>}
     <RegisterPages page={page} count={filtered.length} size={15} onPage={setOrderPage}/>
     {orderOpen&&order&&<RecordWorkspace title={String(order.reference??order.code??order.id)}
      subtitle={[order.supplier?.name,execution?.status].filter(Boolean).join(' · ')}

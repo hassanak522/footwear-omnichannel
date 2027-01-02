@@ -524,11 +524,11 @@ export default function CatalogManagement({
   <div className="row" style={{flexWrap:'wrap'}}>
    {['Product','Category','Variant / SKU','Catalog lists'].map(name=>
     <button type="button" key={name} disabled={busy} className={name==='Product'?'primary':'secondary'}
-     onClick={()=>startTask(name)}>{name==='Catalog lists'?name:'+ '+name}</button>)}
-   <button className="secondary" type="button" disabled={busy}
-    onClick={()=>setBulkPanel({productId:'',mode:'variants'})}>
-    {entryOnly?'Create multiple variants':'Bulk variants, pricing & cartons'}
-   </button>
+     onClick={()=>startTask(name)}>{name==='Catalog lists'?name:name==='Variant / SKU'?'+ Add variants':'+ '+name}</button>)}
+   {!entryOnly&&<button className="secondary" type="button" disabled={busy}
+    onClick={()=>setBulkPanel({productId:'',mode:'cartons'})}>
+    Pricing & cartons
+   </button>}
   </div>
   <datalist id="catalog-size">{sizes.map(x=><option key={x} value={x}/>)}</datalist>
   <datalist id="catalog-color">{colors.map(x=><option key={x} value={x}/>)}</datalist>
@@ -622,6 +622,15 @@ export default function CatalogManagement({
      <option value="">Select product</option>
      {products.filter(p=>!entryOnly||(p.active&&tradeItem(p.enterpriseItemClass))).map(p=><option key={p.id} value={p.id}>{p.title} · {p.article?.articleNumber||p.slug} {p.brand?.name}</option>)}
     </select></label>
+    {isTradeVariant&&<div className="row" style={{flexWrap:'wrap'}}>
+     <button type="button" className="secondary" disabled={busy||variantProduct?.active===false}
+      onClick={()=>{
+       setCreateTask('');
+       setBulkPanel({productId:newVariant.productId,mode:'variants'});
+      }}>Add multiple sizes & colors</button>
+     <span className="muted">The grid uses the selected product. Single SKU fields stay here.</span>
+    </div>}
+    <strong>Single SKU</strong>
     {(['sku','barcode','size','color','price','cost'] as const).filter(k=>isTradeVariant||k!=='price').map(k=>
       <label key={k}>{!isTradeVariant&&k==='size'?'Specification (optional)':!isTradeVariant&&k==='color'?'Finish / type (optional)':k.toUpperCase()}
       <input
@@ -746,7 +755,7 @@ export default function CatalogManagement({
        productId:p.id,
        mode:'variants'
      })}>
-     Add variants
+     Add sizes & colors
     </button>
 
     {!entryOnly&&<><button type="button" className="secondary"
